@@ -128,16 +128,25 @@ jobs:
             fi
 
             WIDGET_SRC="widget-originos/build/outputs/apk/release/widget-originos-release.apk"
-            WIDGET_DST="release-assets/melodist-originos-widget-${CLEAN_VERSION}-${VERSION_CODE}.apk"
+            WIDGET_VERSION_NAME=$(grep -m1 'versionName' widget-originos/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+            WIDGET_VERSION_CODE=$(grep -m1 'versionCode' widget-originos/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+            WIDGET_DST="release-assets/melodist-originos-widget-${WIDGET_VERSION_NAME:-1.0.0}-${WIDGET_VERSION_CODE:-100}.apk"
             if [ -f "$WIDGET_SRC" ]; then
               cp "$WIDGET_SRC" "$WIDGET_DST"
             fi
           fi
           
           if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" = "tag" ]; then
-            git tag -l --format='%(contents)' "$TAG_NAME" > release-notes.md
+            git for-each-ref --format='%(contents)' "refs/tags/${TAG_NAME}" > release-notes.md
           else
             : > release-notes.md
+          fi
+          if [ -s release-notes.md ]; then
+            echo "generate_notes=false" >> $GITHUB_OUTPUT
+            echo "Release notes from tag:"
+            cat release-notes.md
+          else
+            echo "generate_notes=true" >> $GITHUB_OUTPUT
           fi
 
           echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
@@ -158,7 +167,7 @@ jobs:
           draft: false
           prerelease: false
           body_path: release-notes.md
-          generate_release_notes: true
+          generate_release_notes: ${{ steps.prepare_asset.outputs.generate_notes }}
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
