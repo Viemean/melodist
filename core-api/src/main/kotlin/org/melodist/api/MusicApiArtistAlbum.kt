@@ -9,6 +9,7 @@ import org.melodist.model.Artist
 import org.melodist.model.ArtistDetail
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalStat
+import org.melodist.model.ArtistMedalSummary
 import org.melodist.model.Song
 
 /**
@@ -741,7 +742,27 @@ suspend fun MusicApiService.getArtistMedalInfo(singerMid: String): ArtistMedalIn
                     ?.getOrNull(1)
                     .orEmpty()
             if (medalId.isBlank()) return@withContext null
+            getArtistMedalInfoByMedalId(medalId)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtistAlbum", "getArtistMedalInfo failed: singerMid=$singerMid", e)
+            null
+        }
+    }
 
+/**
+ * 通过 `medalId` 获取歌手乐迷勋章详情（包含 `singerMid`、等级、乐迷值及榜单信息）。
+ */
+suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): ArtistMedalInfo? =
+    withContext(Dispatchers.IO) {
+        if (medalId.isBlank() || !UserSession.isLoggedIn) return@withContext null
+        ensureMusicKeySafe()
+
+        val uin = UserSession.profile.uin.ifBlank { "0" }
+        val authst = UserSession.profile.musicKey
+        val loginType = if (authst.startsWith("W_X")) 1 else 2
+
+        try {
             val medalPayload =
                 """
                 {
@@ -848,7 +869,12 @@ suspend fun MusicApiService.getArtistMedalInfo(singerMid: String): ArtistMedalIn
                     ?.jsonArray
                     ?.firstOrNull { it.jsonObject["Type"]?.jsonPrimitive?.intOrNull == 6 }
                     ?.jsonObject
-            val countyRankTitle = countyTab?.get("Name")?.jsonPrimitive?.contentOrNull.orEmpty()
+            val countyRankTitle =
+                countyTab
+                    ?.get("Name")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    .orEmpty()
             var countyRankText = ""
             if (countyRankTitle.isNotBlank()) {
                 val isFirstShow = countyTab?.get("FirstShow")?.jsonPrimitive?.booleanOrNull == true
@@ -889,19 +915,29 @@ suspend fun MusicApiService.getArtistMedalInfo(singerMid: String): ArtistMedalIn
                             ?.get("FixedInfo")
                             ?.jsonObject
                     }
-                val pos = fixedInfo?.get("Position")?.jsonPrimitive?.contentOrNull.orEmpty()
+                val pos =
+                    fixedInfo
+                        ?.get("Position")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        .orEmpty()
                 val descList =
                     fixedInfo
                         ?.get("DescList")
                         ?.jsonArray
-                        ?.mapNotNull { it.jsonObject["Desc"]?.jsonPrimitive?.contentOrNull?.takeIf { d -> d.isNotBlank() } }
-                        .orEmpty()
+                        ?.mapNotNull {
+                            it.jsonObject["Desc"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.takeIf { d -> d.isNotBlank() }
+                        }.orEmpty()
                 val posText = if (pos.isNotBlank() && pos != "-") "第${pos}名" else "暂未上榜"
                 countyRankText = (listOf(posText) + descList).joinToString(" · ")
             }
 
             ArtistMedalInfo(
                 medalId = medalId,
+                singerMid = basic["SingerMid"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 name = basic["Name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 picUrl = basic["PicURL"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                 level = basic["Level"]?.jsonPrimitive?.intOrNull ?: 0,
@@ -924,8 +960,80 @@ suspend fun MusicApiService.getArtistMedalInfo(singerMid: String): ArtistMedalIn
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtistAlbum", "getArtistMedalInfo failed: singerMid=$singerMid", e)
+            ApiLogger.w("MusicApiArtistAlbum", "getArtistMedalInfoByMedalId failed: medalId=$medalId", e)
             null
+        }
+    }
+
+/**
+ * 获取当前账号已拥有的全部歌手乐迷勋章列表（`TabID = 2`）。
+ */
+suspend fun MusicApiService.getAllArtistMedals(): List<ArtistMedalSummary> =
+    withContext(Dispatchers.IO) {
+        if (!UserSession.isLoggedIn) return@withContext emptyList()
+        ensureMusicKeySafe()
+
+        val uin = UserSession.profile.uin.ifBlank { "0" }
+        val authst = UserSession.profile.musicKey
+        val loginType = if (authst.startsWith("W_X")) 1 else 2
+        val payload =
+            """
+            {
+              "comm": {
+                "ct": 11,
+                "cv": "13020508",
+                "v": "13020508",
+                "tmeAppID": "qqmusic",
+                "tmeLoginType": $loginType,
+                "format": "json",
+                "uid": "$uin",
+                "qq": "$uin",
+                "authst": "$authst"
+              },
+              "tab2": {
+                "module": "music.medalHall.MedalHallHomepageSrv",
+                "method": "GetHomepageTabDetail",
+                "param": { "EncUin": "", "TabID": 2 }
+              }
+            }
+            """.trimIndent()
+        try {
+            val resp = postGateway(payload)
+            val modules =
+                Json
+                    .parseToJsonElement(resp)
+                    .jsonObject["tab2"]
+                    ?.jsonObject
+                    ?.get("data")
+                    ?.jsonObject
+                    ?.get("TabInfo")
+                    ?.jsonObject
+                    ?.get("ModuleList")
+                    ?.jsonArray ?: return@withContext emptyList()
+            modules
+                .flatMap { mod ->
+                    mod.jsonObject["MedalList"]?.jsonArray ?: emptyList()
+                }.mapNotNull { el ->
+                    val obj = el.jsonObject
+                    val medalId = obj["MedalID"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val level = obj["Level"]?.jsonPrimitive?.intOrNull ?: 0
+                    val name = obj["Name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    val picUrl = obj["PicURL"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    if (medalId.isBlank() || level <= 0 || name.isBlank()) {
+                        null
+                    } else {
+                        ArtistMedalSummary(
+                            medalId = medalId,
+                            name = name,
+                            picUrl = picUrl,
+                            level = level,
+                        )
+                    }
+                }.sortedByDescending { it.level }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtistAlbum", "getAllArtistMedals failed", e)
+            emptyList()
         }
     }
 

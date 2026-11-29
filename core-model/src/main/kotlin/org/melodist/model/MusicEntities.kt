@@ -233,8 +233,17 @@ data class ArtistMedalStat(
 )
 
 @Serializable
+data class ArtistMedalSummary(
+    val medalId: String = "",
+    val name: String = "",
+    val picUrl: String = "",
+    val level: Int = 0,
+)
+
+@Serializable
 data class ArtistMedalInfo(
     val medalId: String = "",
+    val singerMid: String = "",
     val name: String = "",
     val picUrl: String = "",
     val level: Int = 0,
