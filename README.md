@@ -5,7 +5,7 @@
 - 支持 Android 8.0+ 与 Android TV 8.0+ (API 26+)
   - 标准版：支持 `arm64-v8a`
   - OriginOS：支持 `arm64-v8a`（通过伪装包名支持 OriginOS 与 ColorOS 媒体控制中心）
-  - originos-widget：OriginOS 桌面原子组件，用于桌面与智慧桌面显示及控制当前播放音乐
+  - originos-widget：OriginOS 桌面原子组件，需要打开关联启动权限，否则被系统杀死或者冻结后无法响应歌曲信息
   - Android TV：支持 `arm64-v8a`、`armeabi-v7a`
 - 杜比需要手机或TV支持对应的解码器才会显示。DTS仅在TV可用
 
