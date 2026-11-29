@@ -104,6 +104,7 @@ fun PlayerContainer(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val containerMaxWidth = maxWidth
         val screenHeightPx = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
         val thresholdPx = with(density) { 72.dp.toPx() }
@@ -302,7 +303,8 @@ fun PlayerContainer(
                                     Modifier
                                         .then(
                                             if (isLandscape) {
-                                                Modifier.widthIn(max = 560.dp)
+                                                val landscapeMaxWidth = (containerMaxWidth * 0.68f).coerceIn(520.dp, 920.dp)
+                                                Modifier.widthIn(max = landscapeMaxWidth)
                                             } else {
                                                 Modifier.fillMaxWidth()
                                             },
@@ -367,6 +369,7 @@ fun PlayerContainer(
                     isPlaying = isPlaying,
                     loopMode = loopMode,
                     lyrics = lyrics,
+                    isFullyExpanded = effectiveExpanded && panelOffsetY == 0,
                     onCollapse = {
                         scope.launch {
                             sheetOffsetY.animateTo(screenHeightPx, tween(240, easing = FastOutSlowInEasing))

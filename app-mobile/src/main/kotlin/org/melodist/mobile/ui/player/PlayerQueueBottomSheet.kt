@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.components.CommonSongList
+import org.melodist.mobile.ui.components.HideDialogStatusBarEffect
 import org.melodist.mobile.ui.components.SongActionSheet
 import org.melodist.mobile.ui.components.SongListDeleteType
 import org.melodist.model.Song
@@ -154,15 +154,15 @@ fun PlayerQueueBottomSheet(
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         modifier = modifier,
     ) {
+        HideDialogStatusBarEffect(hideStatusBar = isLandscape)
+
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .then(
                         if (isLandscape) {
-                            Modifier
-                                .fillMaxHeight()
-                                .statusBarsPadding()
+                            Modifier.fillMaxHeight()
                         } else {
                             Modifier.fillMaxHeight(0.75f)
                         },

@@ -310,6 +310,7 @@ fun SongActionSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
         dragHandle = {
+            HideDialogStatusBarEffect(hideStatusBar = isFromPlayer && isLandscape)
             Box(
                 modifier =
                     Modifier

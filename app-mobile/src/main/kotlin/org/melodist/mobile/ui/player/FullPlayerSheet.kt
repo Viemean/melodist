@@ -142,6 +142,7 @@ fun FullPlayerSheet(
     onDragDown: ((Float) -> Unit)? = null,
     onDragDownEnd: ((Float) -> Unit)? = null,
     onDragDownCancel: (() -> Unit)? = null,
+    isFullyExpanded: Boolean = true,
 ) {
     val context = LocalContext.current
     val durationMs by PlaybackManager.durationMs.collectAsState()
@@ -232,7 +233,9 @@ fun FullPlayerSheet(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
-    DisposableEffect(window, view, isDark, isLandscape) {
+    val shouldHideStatusBar = isLandscape && isFullyExpanded
+
+    DisposableEffect(window, view, isDark, shouldHideStatusBar) {
         if (window != null && !view.isInEditMode) {
             val controller = WindowInsetsControllerCompat(window, view)
             val originalStatus = controller.isAppearanceLightStatusBars
@@ -240,7 +243,7 @@ fun FullPlayerSheet(
             val originalBehavior = controller.systemBarsBehavior
             controller.isAppearanceLightStatusBars = !isDark
             controller.isAppearanceLightNavigationBars = !isDark
-            if (isLandscape) {
+            if (shouldHideStatusBar) {
                 controller.systemBarsBehavior =
                     WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 controller.hide(WindowInsetsCompat.Type.statusBars())
@@ -248,7 +251,7 @@ fun FullPlayerSheet(
             onDispose {
                 controller.isAppearanceLightStatusBars = originalStatus
                 controller.isAppearanceLightNavigationBars = originalNav
-                if (isLandscape) {
+                if (shouldHideStatusBar) {
                     controller.systemBarsBehavior = originalBehavior
                     controller.show(WindowInsetsCompat.Type.statusBars())
                 }
