@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,7 +57,6 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +70,7 @@ import org.melodist.api.deletePlaylist
 import org.melodist.api.renamePlaylist
 import org.melodist.api.setPlaylistPrivacy
 import org.melodist.data.UserLibraryCacheManager
+import org.melodist.mobile.ui.components.AdaptiveHeroCardRow
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CreatePlaylistDialog
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
@@ -169,18 +168,12 @@ fun LibraryScreen(
         ) {
             // 特色卡片横向并排区域（“我的喜欢”与“收藏专辑”）
             item(key = "library_hero_cards_row") {
-                val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                val cardWidth = (screenWidth - 44.dp).coerceIn(280.dp, 360.dp)
-                val heroCardsScrollState = remember { RotatingCardCoordinator.getOrCreateLazyListState("library_hero_cards_row") }
-
-                LazyRow(
-                    state = heroCardsScrollState,
-                    modifier = Modifier.fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    item(key = "library_favorite_music_card") {
-                        val effectiveFavCount = if (favoriteCount > 0) favoriteCount else favoriteMids.size
+                val effectiveFavCount = if (favoriteCount > 0) favoriteCount else favoriteMids.size
+                AdaptiveHeroCardRow(
+                    scrollKey = "library_hero_cards_row",
+                    firstKey = "library_favorite_music_card",
+                    secondKey = "library_favorite_albums_card",
+                    firstCard = { cardModifier ->
                         FavoriteMusicCard(
                             totalCount = effectiveFavCount,
                             onCardClick = {
@@ -193,19 +186,18 @@ fun LibraryScreen(
                                     )
                                 onOpenPlaylist(favPlaylist)
                             },
-                            modifier = Modifier.width(cardWidth),
+                            modifier = cardModifier,
                         )
-                    }
-
-                    item(key = "library_favorite_albums_card") {
+                    },
+                    secondCard = { cardModifier ->
                         FavoriteAlbumsCard(
                             onCardClick = {
                                 navigation.navigateToFavoriteAlbums()
                             },
-                            modifier = Modifier.width(cardWidth),
+                            modifier = cardModifier,
                         )
-                    }
-                }
+                    },
+                )
             }
 
             // 歌单标题

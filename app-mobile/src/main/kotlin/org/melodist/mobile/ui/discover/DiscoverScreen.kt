@@ -37,6 +37,7 @@ import org.melodist.data.DailyRecommendCacheManager
 import org.melodist.data.GuessRecommendManager
 import org.melodist.data.MillionRecommendManager
 import org.melodist.data.RecommendFeedManager
+import org.melodist.mobile.ui.components.AdaptiveHeroCardRow
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.playback.PlaybackManager
@@ -109,29 +110,20 @@ fun DiscoverScreen(
                     ),
                 headerItems = {
                     item(key = "discover_hero_carousel") {
-                        val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp
-                        val cardWidth = (screenWidth - 44.dp).coerceIn(280.dp, 360.dp)
-                        val carouselScrollState = remember { RotatingCardCoordinator.getOrCreateLazyListState("discover_hero_carousel") }
-
-                        androidx.compose.foundation.lazy.LazyRow(
-                            state = carouselScrollState,
-                            modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            item(key = "hero_guess_card") {
-                                GuessRecommendCard(
-                                    modifier = Modifier.width(cardWidth),
-                                )
-                            }
-
-                            item(key = "hero_million_card") {
+                        AdaptiveHeroCardRow(
+                            scrollKey = "discover_hero_carousel",
+                            firstKey = "hero_guess_card",
+                            secondKey = "hero_million_card",
+                            firstCard = { cardModifier ->
+                                GuessRecommendCard(modifier = cardModifier)
+                            },
+                            secondCard = { cardModifier ->
                                 MillionRecommendCard(
                                     onRequireLogin = onRequireLogin,
-                                    modifier = Modifier.width(cardWidth),
+                                    modifier = cardModifier,
                                 )
-                            }
-                        }
+                            },
+                        )
                     }
 
                     if (shelves.isNotEmpty()) {

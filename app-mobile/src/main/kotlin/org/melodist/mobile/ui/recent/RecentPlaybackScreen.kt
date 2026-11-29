@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
@@ -34,9 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -45,6 +42,7 @@ import org.melodist.api.RecentPlaylistItem
 import org.melodist.api.UserSession
 import org.melodist.data.AppLifecycleManager
 import org.melodist.data.RecentPlaybackManager
+import org.melodist.mobile.ui.components.AdaptiveHeroCardRow
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.SongListDeleteType
@@ -94,9 +92,6 @@ fun RecentPlaybackScreen(
             headerItems = {
                 // 特色卡片横向并排区域（“最近专辑”与“最近歌单”）
                 item(key = "recent_hero_cards_row") {
-                    val screenWidth = LocalConfiguration.current.screenWidthDp.dp
-                    val cardWidth = (screenWidth - 44.dp).coerceIn(280.dp, 360.dp)
-
                     val filteredPlaylists =
                         remember(recentPlaylists) {
                             recentPlaylists.filterNot { item ->
@@ -105,30 +100,25 @@ fun RecentPlaybackScreen(
                             }
                         }
 
-                    val heroCardsScrollState = remember { RotatingCardCoordinator.getOrCreateLazyListState("recent_hero_cards_row") }
-
-                    LazyRow(
-                        state = heroCardsScrollState,
-                        modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        item(key = "recent_hero_album_card") {
+                    AdaptiveHeroCardRow(
+                        scrollKey = "recent_hero_cards_row",
+                        firstKey = "recent_hero_album_card",
+                        secondKey = "recent_hero_playlist_card",
+                        firstCard = { cardModifier ->
                             RecentAlbumsHeroCard(
                                 recentAlbums = recentAlbums,
-                                cardWidth = cardWidth,
                                 onCardClick = { navigation.navigateToRecentAlbums() },
+                                modifier = cardModifier,
                             )
-                        }
-
-                        item(key = "recent_hero_playlist_card") {
+                        },
+                        secondCard = { cardModifier ->
                             RecentPlaylistsHeroCard(
                                 playlists = filteredPlaylists,
-                                cardWidth = cardWidth,
                                 onCardClick = { navigation.navigateToRecentPlaylists() },
+                                modifier = cardModifier,
                             )
-                        }
-                    }
+                        },
+                    )
                 }
 
                 item(key = "recent_section_header") {
@@ -242,8 +232,8 @@ private const val PLAYLIST_PHASE_OFFSET_MS = 10_000L
 @Composable
 private fun RecentAlbumsHeroCard(
     recentAlbums: List<RecentAlbumItem>,
-    cardWidth: Dp,
     onCardClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val isForeground by AppLifecycleManager.isForeground.collectAsState()
 
@@ -290,15 +280,15 @@ private fun RecentAlbumsHeroCard(
         onAccentContainerColor = MaterialTheme.colorScheme.onPrimaryContainer,
         onPlayClick = null,
         onCardClick = onCardClick,
-        modifier = Modifier.width(cardWidth),
+        modifier = modifier,
     )
 }
 
 @Composable
 private fun RecentPlaylistsHeroCard(
     playlists: List<RecentPlaylistItem>,
-    cardWidth: Dp,
     onCardClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val isForeground by AppLifecycleManager.isForeground.collectAsState()
 
@@ -349,6 +339,6 @@ private fun RecentPlaylistsHeroCard(
         onAccentContainerColor = MaterialTheme.colorScheme.onSecondaryContainer,
         onPlayClick = null,
         onCardClick = onCardClick,
-        modifier = Modifier.width(cardWidth),
+        modifier = modifier,
     )
 }
