@@ -3,9 +3,10 @@ package com.tme.vivowidget
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.provider.Settings
+import android.os.Parcel
 import android.widget.RemoteViews
 import org.json.JSONArray
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -47,23 +48,36 @@ internal object VivoMaterialHelper {
     private const val BLUR_STYLE_DAY_11 = 11
     private const val BLUR_STYLE_DAY_13 = 13
 
+    private const val MATERIAL_PREFS_NAME = "melodist_origin_material_prefs"
+    private const val KEY_LAST_RADIUS_PX = "last_radius_px"
+    private const val KEY_RADIUS_PREFIX = "radius_"
+    private const val MATERIAL_FILE_PREFIX = "origin_material_"
+    private const val MATERIAL_FILE_SUFFIX = ".bin"
+
     private val widgetBundles = ConcurrentHashMap<Int, Bundle>()
     private val widgetRadii = ConcurrentHashMap<Int, Float>()
 
     @Volatile
+    private var radiiLoaded = false
+
+    @Volatile
     private var lastRadiusPx: Float = DEFAULT_CORNER_PX
 
-    fun handleMaterialUpdate(intent: Intent): IntArray? {
+    fun handleMaterialUpdate(
+        context: Context,
+        intent: Intent,
+    ): IntArray? {
         val widgetType = intent.getIntExtra(EXTRA_WIDGET_TYPE, -1)
         if (widgetType != WIDGET_TYPE_MATERIAL && widgetType != WIDGET_TYPE_RADIUS) {
             return null
         }
         val extras = intent.extras ?: return null
         val appWidgetIds = extras.getIntArray(EXTRA_APP_WIDGET_IDS) ?: return null
+        ensureRadiiLoaded(context)
 
         val radiusJson = extras.getString(EXTRA_RADIUS_CHANGED)
         if (!radiusJson.isNullOrBlank()) {
-            parseOuterCornerRadii(radiusJson, appWidgetIds)
+            parseOuterCornerRadii(context, radiusJson, appWidgetIds)
         }
 
         if (widgetType == WIDGET_TYPE_MATERIAL) {
@@ -71,13 +85,23 @@ internal object VivoMaterialHelper {
             if (bundle != null) {
                 for (id in appWidgetIds) {
                     widgetBundles[id] = bundle
+                    saveMaterialBundle(context, id, bundle)
                 }
             }
         }
         return appWidgetIds
     }
 
-    fun getMaterialBundle(widgetId: Int): Bundle? = widgetBundles[widgetId]
+    fun getMaterialBundle(
+        context: Context,
+        widgetId: Int,
+    ): Bundle? {
+        ensureRadiiLoaded(context)
+        widgetBundles[widgetId]?.let { return it }
+        val loaded = loadMaterialBundle(context, widgetId) ?: return null
+        widgetBundles[widgetId] = loaded
+        return loaded
+    }
 
     fun applyMaterialToRoot(
         views: RemoteViews,
@@ -168,6 +192,7 @@ internal object VivoMaterialHelper {
     }
 
     private fun parseOuterCornerRadii(
+        context: Context,
         raw: String,
         appWidgetIds: IntArray,
     ) {
@@ -179,9 +204,11 @@ internal object VivoMaterialHelper {
                 for (id in appWidgetIds) {
                     widgetRadii[id] = single
                 }
+                saveRadii(context, appWidgetIds, single)
                 return
             }
             val arr = JSONArray(trimmed)
+            val updatedIds = mutableListOf<Int>()
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
                 val value = obj.optDouble("outerCornerValue", -1.0).toFloat()
@@ -190,14 +217,103 @@ internal object VivoMaterialHelper {
                 val id = obj.optInt("id", -1)
                 if (id > 0) {
                     widgetRadii[id] = value
+                    updatedIds.add(id)
                 } else {
                     for (targetId in appWidgetIds) {
                         widgetRadii[targetId] = value
+                        updatedIds.add(targetId)
                     }
                 }
             }
+            if (updatedIds.isNotEmpty()) {
+                saveRadiiMap(context, updatedIds)
+            }
         } catch (_: Exception) {
             // Ignore malformed corner radius payload.
+        }
+    }
+
+    private fun ensureRadiiLoaded(context: Context) {
+        if (radiiLoaded) return
+        synchronized(this) {
+            if (radiiLoaded) return
+            val prefs = context.applicationContext.getSharedPreferences(MATERIAL_PREFS_NAME, Context.MODE_PRIVATE)
+            lastRadiusPx = prefs.getFloat(KEY_LAST_RADIUS_PX, DEFAULT_CORNER_PX)
+            for ((key, value) in prefs.all) {
+                if (key.startsWith(KEY_RADIUS_PREFIX) && value is Float && value > 0f) {
+                    val widgetId = key.removePrefix(KEY_RADIUS_PREFIX).toIntOrNull() ?: continue
+                    widgetRadii[widgetId] = value
+                }
+            }
+            radiiLoaded = true
+        }
+    }
+
+    private fun saveRadii(
+        context: Context,
+        appWidgetIds: IntArray,
+        radius: Float,
+    ) {
+        val prefs = context.applicationContext.getSharedPreferences(MATERIAL_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putFloat(KEY_LAST_RADIUS_PX, lastRadiusPx)
+            for (id in appWidgetIds) {
+                putFloat("$KEY_RADIUS_PREFIX$id", radius)
+            }
+            apply()
+        }
+    }
+
+    private fun saveRadiiMap(
+        context: Context,
+        widgetIds: List<Int>,
+    ) {
+        val prefs = context.applicationContext.getSharedPreferences(MATERIAL_PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().apply {
+            putFloat(KEY_LAST_RADIUS_PX, lastRadiusPx)
+            for (id in widgetIds) {
+                widgetRadii[id]?.let { putFloat("$KEY_RADIUS_PREFIX$id", it) }
+            }
+            apply()
+        }
+    }
+
+    private fun saveMaterialBundle(
+        context: Context,
+        widgetId: Int,
+        bundle: Bundle,
+    ) {
+        val parcel = Parcel.obtain()
+        try {
+            bundle.writeToParcel(parcel, 0)
+            val bytes = parcel.marshall()
+            val file = File(context.applicationContext.filesDir, "$MATERIAL_FILE_PREFIX$widgetId$MATERIAL_FILE_SUFFIX")
+            file.writeBytes(bytes)
+        } catch (_: Exception) {
+            // Ignore non-parcelable or disk write errors.
+        } finally {
+            parcel.recycle()
+        }
+    }
+
+    private fun loadMaterialBundle(
+        context: Context,
+        widgetId: Int,
+    ): Bundle? {
+        val file = File(context.applicationContext.filesDir, "$MATERIAL_FILE_PREFIX$widgetId$MATERIAL_FILE_SUFFIX")
+        if (!file.exists()) return null
+        val parcel = Parcel.obtain()
+        return try {
+            val bytes = file.readBytes()
+            parcel.unmarshall(bytes, 0, bytes.size)
+            parcel.setDataPosition(0)
+            Bundle.CREATOR.createFromParcel(parcel).apply {
+                classLoader = context.applicationContext.classLoader
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            parcel.recycle()
         }
     }
 }

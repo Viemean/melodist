@@ -72,6 +72,7 @@ object MelodistWidgetUpdater {
     private const val REQ_CODE_NEXT = 4
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val originSyncDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     @Volatile
     private var initialized = false
@@ -418,7 +419,7 @@ object MelodistWidgetUpdater {
                 putString("host_package", context.packageName)
             }
         val appContext = context.applicationContext
-        scope.launch(Dispatchers.IO) {
+        scope.launch(originSyncDispatcher) {
             val syncedViaProvider =
                 try {
                     appContext.contentResolver.call(

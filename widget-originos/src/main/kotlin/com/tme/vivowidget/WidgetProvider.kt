@@ -60,11 +60,9 @@ class WidgetProvider : AppWidgetProvider() {
         intent: Intent,
     ) {
         if (intent.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE) {
-            val materialIds = VivoMaterialHelper.handleMaterialUpdate(intent)
+            val materialIds = VivoMaterialHelper.handleMaterialUpdate(context, intent)
             if (materialIds != null) {
-                if (getState(context).title.isBlank()) {
-                    requestHostSync(context)
-                }
+                requestHostSyncThrottled(context)
                 renderAll(context, materialIds)
                 return
             }
@@ -85,10 +83,12 @@ class WidgetProvider : AppWidgetProvider() {
         context: Context,
         bundle: Bundle,
     ) {
-        val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
-        val parsed = parseSyncState(bundle, coverBytes)
-        cachedState = parsed
-        saveState(context, parsed, coverBytes)
+        synchronized(stateLock) {
+            val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
+            val parsed = parseSyncState(bundle, coverBytes)
+            cachedState = parsed
+            saveState(context, parsed, coverBytes)
+        }
         renderAll(context)
     }
 
@@ -137,7 +137,7 @@ class WidgetProvider : AppWidgetProvider() {
         val state = getState(context)
         val hostPkg = resolveHostPackage(context, state.hostPackage)
         for (widgetId in targetIds) {
-            val materialBundle = VivoMaterialHelper.getMaterialBundle(widgetId)
+            val materialBundle = VivoMaterialHelper.getMaterialBundle(context, widgetId)
             val views = buildRemoteViews(context, widgetId, state, hostPkg, materialBundle)
             manager.updateAppWidget(widgetId, views)
         }
@@ -318,6 +318,13 @@ class WidgetProvider : AppWidgetProvider() {
         )
     }
 
+    private fun requestHostSyncThrottled(context: Context) {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastSyncRequestElapsedMs < SYNC_REQUEST_THROTTLE_MS) return
+        lastSyncRequestElapsedMs = now
+        requestHostSync(context)
+    }
+
     private fun requestHostSync(context: Context) {
         val hostPkg = resolveHostPackage(context, getState(context).hostPackage)
         val syncIntent =
@@ -468,6 +475,12 @@ class WidgetProvider : AppWidgetProvider() {
 
         private const val PREFS_NAME = "melodist_origin_widget_state"
         private const val COVER_CACHE_FILE = "widget_cover.png"
+        private const val SYNC_REQUEST_THROTTLE_MS = 2_000L
+
+        private val stateLock = Any()
+
+        @Volatile
+        private var lastSyncRequestElapsedMs: Long = 0L
 
         @Volatile
         private var cachedState: OriginWidgetState? = null
