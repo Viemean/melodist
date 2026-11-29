@@ -28,6 +28,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Set up JDK 21
         uses: actions/setup-java@v5
@@ -136,6 +137,10 @@ jobs:
             fi
           fi
           
+          if [[ "${GITHUB_REF}" == refs/tags/* ]] && [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" != "tag" ]; then
+            git fetch --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" || true
+          fi
+
           if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" = "tag" ]; then
             git for-each-ref --format='%(contents)' "refs/tags/${TAG_NAME}" > release-notes.md
           else
