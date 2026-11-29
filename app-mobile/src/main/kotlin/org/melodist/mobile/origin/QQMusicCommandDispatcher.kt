@@ -188,7 +188,12 @@ class QQMusicCommandDispatcher(
                 }
 
                 "playSongIdAtIndex", "playSongMidAtIndex" -> {
-                    handlePlaySongAtIndex(params)
+                    handlePlaySongAtIndex(params, defaultIndex = -1)
+                    Bundle().apply { putInt("code", 0) }
+                }
+
+                "playSongId", "playSongMid" -> {
+                    handlePlaySongAtIndex(params, defaultIndex = 0)
                     Bundle().apply { putInt("code", 0) }
                 }
 
@@ -402,17 +407,27 @@ class QQMusicCommandDispatcher(
             else -> ""
         }
 
-    private fun handlePlaySongAtIndex(params: Bundle?) {
+    private fun handlePlaySongAtIndex(
+        params: Bundle?,
+        defaultIndex: Int = -1,
+    ) {
         val index =
             when {
-                params?.containsKey("index") == true -> params.getInt("index", -1)
-                params?.containsKey("playIndex") == true -> params.getInt("playIndex", -1)
-                params?.containsKey("musicIndex") == true -> params.getInt("musicIndex", -1)
-                else -> -1
+                params?.containsKey("index") == true -> params.getInt("index", defaultIndex)
+                params?.containsKey("playIndex") == true -> params.getInt("playIndex", defaultIndex)
+                params?.containsKey("musicIndex") == true -> params.getInt("musicIndex", defaultIndex)
+                else -> defaultIndex
             }
         val midList = params?.getStringArrayList("midList")
         val songIdList = params?.getStringArrayList("songIdList")
-        val targetIdentifiers = midList ?: songIdList
+        val singleId =
+            params?.getString("mid")
+                ?: params?.getString("songMid")
+                ?: params?.getString("songId")
+        val targetIdentifiers =
+            midList
+                ?: songIdList
+                ?: singleId?.takeIf { it.isNotBlank() }?.let { arrayListOf(it) }
 
         runOnMain {
             if (index >= 0) {
