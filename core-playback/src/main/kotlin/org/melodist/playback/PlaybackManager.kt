@@ -1315,7 +1315,7 @@ object PlaybackManager {
         _isCurrentTrackFromCache.value = isDirectCachedInit
         _fileCacheFraction.value = if (isDirectCachedInit) 1f else 0f
         val policyTier = policyCoordinator.resolveInitialTier(effectiveSong, targetTierInit)
-        _currentTier.value = policyTier ?: (initialCachedTier ?: targetTierInit)
+        (policyTier ?: initialCachedTier)?.let { _currentTier.value = it }
 
         updateCurrentMediaMetadata(effectiveSong)
         org.melodist.data.RecentPlaybackManager
