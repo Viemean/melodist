@@ -82,6 +82,14 @@ fun resolveTvMonetColors(seed: MonetSeed): TvMonetColors {
     )
 }
 
+fun resolveTvHighlightColor(surfaceColor: Color): Color {
+    val hsv = FloatArray(3)
+    android.graphics.Color.colorToHSV(surfaceColor.toArgb(), hsv)
+    val hue = hsv[0]
+    val sat = (hsv[1] * 1.15f).coerceIn(0.40f, 0.68f)
+    return Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, 0.94f)))
+}
+
 object MonetColorExtractor {
     private val seedCache = android.util.LruCache<String, MonetSeed>(128)
     private val colorCache = android.util.LruCache<String, Color>(128)
@@ -91,6 +99,11 @@ object MonetColorExtractor {
     fun getCachedColor(url: String?): Color? {
         if (url.isNullOrBlank()) return null
         return colorCache.get(url)
+    }
+
+    fun getCachedSeed(url: String?): MonetSeed? {
+        if (url.isNullOrBlank()) return null
+        return seedCache.get(url)
     }
 
     suspend fun extractSeedFromUrl(

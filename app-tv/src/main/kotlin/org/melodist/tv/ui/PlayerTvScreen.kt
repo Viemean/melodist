@@ -111,13 +111,8 @@ fun PlayerTvScreen(
     val coverUrl = activeSong?.coverUrl ?: ""
     val themeHighlightColor =
         remember(surfaceColor) {
-            val hsv = FloatArray(3)
-            android.graphics.Color.colorToHSV(surfaceColor.toArgb(), hsv)
-            val hue = hsv[0]
-            val rawSat = hsv[1]
-            val sat = (rawSat * 1.15f).coerceIn(0.40f, 0.68f)
-            val value = 0.94f
-            Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
+            org.melodist.tv.ui.theme
+                .resolveTvHighlightColor(surfaceColor)
         }
 
     val canFavorite = PlaybackManager.isSongFavoriteSupported(activeSong)
