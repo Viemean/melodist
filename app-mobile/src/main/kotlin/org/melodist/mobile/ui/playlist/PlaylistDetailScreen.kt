@@ -221,8 +221,10 @@ fun PlaylistDetailScreen(
     val isMillionLoading by MillionRecommendManager.isLoadingFlow.collectAsState()
 
     val listState =
-        remember(playlist.dirId, playlist.tid) {
-            RotatingCardCoordinator.getOrCreateLazyListState("playlist_${playlist.dirId}_${playlist.tid}")
+        remember(playlist.dirId, playlist.tid, playlist.ownerUin) {
+            RotatingCardCoordinator.getOrCreateLazyListState(
+                "playlist_${playlist.ownerUin}_${playlist.dirId}_${playlist.tid}",
+            )
         }
     val showTopBarTitle by remember {
         derivedStateOf {
@@ -231,11 +233,13 @@ fun PlaylistDetailScreen(
     }
 
     val playlistTag =
-        remember(playlist.dirId, playlist.tid, playlist.isFav, playlist.isMyFavorite, playlist.isMillionRecommend) {
+        remember(playlist.dirId, playlist.tid, playlist.ownerUin, playlist.isFav, playlist.isMyFavorite, playlist.isMillionRecommend) {
             if (playlist.isMyFavorite) {
                 "favorites"
             } else if (playlist.isMillionRecommend) {
                 "million_recommend"
+            } else if (playlist.ownerUin > 0L) {
+                "playlist_${playlist.ownerUin}_${playlist.dirId}_${playlist.tid}"
             } else {
                 "playlist_${playlist.dirId}_${playlist.tid}"
             }

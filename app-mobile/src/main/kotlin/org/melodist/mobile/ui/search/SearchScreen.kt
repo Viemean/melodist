@@ -183,6 +183,7 @@ class SearchScreenState {
     var activeQuery by mutableStateOf("")
     var loadedTabs by mutableStateOf<Set<SearchTab>>(emptySet())
     var isLoading by mutableStateOf(false)
+    val preloadedUserPlaylists = mutableMapOf<String, List<Playlist>>()
     var hasSearched by mutableStateOf(false)
     var suggestions by mutableStateOf<List<String>>(emptyList())
     var showSuggestions by mutableStateOf(false)
@@ -395,7 +396,7 @@ fun SearchScreen(
     var userSheetTitle by remember { mutableStateOf("") }
     var userSheetPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var isLoadingUserSheet by remember { mutableStateOf(false) }
-    val preloadedUserPlaylists = remember { mutableMapOf<String, List<Playlist>>() }
+    val preloadedUserPlaylists = searchState.preloadedUserPlaylists
 
     val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
     val followedArtistMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
@@ -619,36 +620,32 @@ fun SearchScreen(
                                         )
                                     }
                                 val userPls = userPlDeferred.await()
-                                val publicPl = publicPlDeferred.await()?.playlist
                                 if (userPls.isNotEmpty()) {
-                                    val merged =
-                                        if (publicPl != null && userPls.none { it.tid == publicPl.tid || it.dirId == publicPl.dirId }) {
-                                            listOf(publicPl) + userPls
-                                        } else {
-                                            userPls
-                                        }
                                     val uinStr = numeric.id.toString()
-                                    preloadedUserPlaylists[uinStr] = merged
+                                    preloadedUserPlaylists[uinStr] = userPls
                                     userResults =
                                         listOf(
                                             UserSummary(
                                                 name = "QQ $uinStr",
                                                 uin = uinStr,
-                                                avatarUrl = merged.firstOrNull { it.picUrl.isNotBlank() }?.thumbnailPicUrl.orEmpty(),
-                                                playlistCount = merged.size,
+                                                avatarUrl = userPls.firstOrNull { it.picUrl.isNotBlank() }?.thumbnailPicUrl.orEmpty(),
+                                                playlistCount = userPls.size,
                                             ),
                                         )
                                     hasMoreUsers = false
-                                } else if (publicPl != null) {
-                                    withContext(Dispatchers.Main) {
-                                        navController.navigateToPlaylist(publicPl)
-                                    }
-                                    userResults = emptyList()
-                                    hasMoreUsers = false
                                 } else {
-                                    val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
-                                    userResults = list
-                                    hasMoreUsers = list.size >= 30
+                                    val publicPl = publicPlDeferred.await()?.playlist
+                                    if (publicPl != null) {
+                                        withContext(Dispatchers.Main) {
+                                            navController.navigateToPlaylist(publicPl)
+                                        }
+                                        userResults = emptyList()
+                                        hasMoreUsers = false
+                                    } else {
+                                        val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
+                                        userResults = list
+                                        hasMoreUsers = list.size >= 30
+                                    }
                                 }
                             } else {
                                 val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
