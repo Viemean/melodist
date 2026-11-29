@@ -18,7 +18,7 @@ object LyricCacheManager {
     private const val OFFSET_FILE_NAME = "lyric_offsets.json"
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
 
     private var lyricsDir: File? = null
     private var baseCacheDir: File? = null

@@ -40,7 +40,7 @@ data class LocalPlaybackDelta(
  */
 object ListeningStatsManager {
     private val apiService = MusicApiService()
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
     private val zoneUtc8: ZoneId = ZoneId.of("GMT+8")
     private const val RECENT_DATA_TTL_MS = 5 * 60 * 1000L
 

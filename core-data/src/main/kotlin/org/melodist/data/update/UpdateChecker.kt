@@ -84,7 +84,7 @@ object UpdateChecker {
             .build()
     }
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
 
     suspend fun checkUpdate(
         currentVersion: String,

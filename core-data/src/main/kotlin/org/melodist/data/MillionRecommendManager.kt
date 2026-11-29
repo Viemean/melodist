@@ -36,7 +36,6 @@ object MillionRecommendManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val _resultFlow = MutableStateFlow(MillionRecommendResult())
     val resultFlow: StateFlow<MillionRecommendResult> = _resultFlow.asStateFlow()
@@ -75,65 +74,35 @@ object MillionRecommendManager {
     }
 
     private fun deleteCurrentCacheFile() {
-        try {
-            getTodayCacheFile()?.delete()
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("MillionRecommendData", "Operation failed", e)
-        }
+        JsonCacheFileHelper.deleteQuietly(getTodayCacheFile(), "MillionRecommendData")
     }
 
     private fun cleanupOldCacheFiles(currentDateStr: String) {
-        val dir = cacheDirectory ?: return
-        try {
-            val files =
-                dir.listFiles { _, name ->
-                    name.startsWith("million_recommend_") && name.endsWith(".json")
-                } ?: return
-            for (file in files) {
-                if (file.name != "million_recommend_$currentDateStr.json") {
-                    file.delete()
-                }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("MillionRecommendData", "Operation failed", e)
-        }
+        JsonCacheFileHelper.cleanupDatedFiles(
+            dir = cacheDirectory,
+            prefix = "million_recommend_",
+            keepDateStr = currentDateStr,
+            tag = "MillionRecommendData",
+        )
     }
 
     private fun loadFromDisk() {
         scope.launch {
-            try {
-                val file = getTodayCacheFile() ?: return@launch
-                if (file.exists() && file.length() > 0) {
-                    val content = file.readText()
-                    val data = json.decodeFromString<MillionRecommendData>(content)
-                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
-                    if (isCacheValidInCycle(data, currentUin)) {
-                        currentData = data
-                        _resultFlow.value = data.result
-                        pickRandomDisplaySong()
-                    }
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MillionRecommendData", "Operation failed", e)
+            val data = JsonCacheFileHelper.read(getTodayCacheFile(), MillionRecommendData.serializer(), "MillionRecommendData") ?: return@launch
+            val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            if (isCacheValidInCycle(data, currentUin)) {
+                currentData = data
+                _resultFlow.value = data.result
+                pickRandomDisplaySong()
             }
         }
     }
 
     private fun saveToDisk(data: MillionRecommendData) {
         scope.launch {
-            try {
-                val todayStr = DailyRecommendCacheManager.getUtc8DateString()
-                cleanupOldCacheFiles(todayStr)
-                val file = getTodayCacheFile() ?: return@launch
-                val content = json.encodeToString(MillionRecommendData.serializer(), data)
-                file.writeText(content)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MillionRecommendData", "Operation failed", e)
-            }
+            val todayStr = DailyRecommendCacheManager.getUtc8DateString()
+            cleanupOldCacheFiles(todayStr)
+            JsonCacheFileHelper.write(getTodayCacheFile(), MillionRecommendData.serializer(), data, "MillionRecommendData")
         }
     }
 

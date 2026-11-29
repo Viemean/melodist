@@ -24,7 +24,7 @@ internal object DownloadStorageStore {
     const val KEY_COMPLETED = "completed_downloads_json"
     const val KEY_ACTIVE_TASKS = "active_downloads_json"
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
 
     fun hasStoragePermission(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {

@@ -106,11 +106,7 @@ class TvConnectServer(
     var actualPort: Int = port
         private set
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val json = org.melodist.model.MelodistJson.withDefaults
 
     private var server: InternalWebSocketServer? = null
 

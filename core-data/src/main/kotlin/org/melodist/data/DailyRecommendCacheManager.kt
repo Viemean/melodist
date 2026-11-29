@@ -51,7 +51,6 @@ object DailyRecommendCacheManager {
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json = Json { ignoreUnknownKeys = true }
     private val _recommendFlow = MutableStateFlow(DailyRecommendData())
     val recommendFlow: StateFlow<DailyRecommendData> = _recommendFlow.asStateFlow()
     private val _isLoadingFlow = MutableStateFlow(false)
@@ -99,34 +98,17 @@ object DailyRecommendCacheManager {
     }
 
     private fun deleteCurrentCacheFile() {
-        try {
-            getTodayCacheFile()?.delete()
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("DailyRecommendData", "Operation failed", e)
-        }
+        JsonCacheFileHelper.deleteQuietly(getTodayCacheFile(), "DailyRecommendData")
     }
 
     private fun cleanupOldCacheFiles(currentDateStr: String) {
-        val dir = cacheDirectory ?: return
-        try {
-            val legacyFile = File(dir, "daily_recommend_cache.json")
-            if (legacyFile.exists()) {
-                legacyFile.delete()
-            }
-            val files =
-                dir.listFiles { _, name ->
-                    name.startsWith("daily_recommend_") && name.endsWith(".json")
-                } ?: return
-            for (file in files) {
-                if (file.name != "daily_recommend_$currentDateStr.json") {
-                    file.delete()
-                }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("DailyRecommendData", "Operation failed", e)
-        }
+        JsonCacheFileHelper.cleanupDatedFiles(
+            dir = cacheDirectory,
+            prefix = "daily_recommend_",
+            keepDateStr = currentDateStr,
+            tag = "DailyRecommendData",
+            legacyFileName = "daily_recommend_cache.json",
+        )
     }
 
     private fun triggerPreload(songs: List<Song>) {
@@ -137,34 +119,20 @@ object DailyRecommendCacheManager {
 
     private fun loadFromDisk() {
         scope.launch {
-            try {
-                val file = getTodayCacheFile() ?: return@launch
-                if (file.exists() && file.length() > 0) {
-                    val content = file.readText()
-                    val data = json.decodeFromString<DailyRecommendData>(content)
-                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
-                    if (isCacheValidInCycle(data, currentUin)) {
-                        _recommendFlow.value = data
-                        triggerPreload(data.songs)
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.w("DailyRecommendCache", "Failed to load cache from disk", e)
+            val data = JsonCacheFileHelper.read(getTodayCacheFile(), DailyRecommendData.serializer(), "DailyRecommendCache") ?: return@launch
+            val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            if (isCacheValidInCycle(data, currentUin)) {
+                _recommendFlow.value = data
+                triggerPreload(data.songs)
             }
         }
     }
 
     private fun saveToDisk(data: DailyRecommendData) {
         scope.launch {
-            try {
-                val todayStr = getUtc8DateString()
-                cleanupOldCacheFiles(todayStr)
-                val file = getTodayCacheFile() ?: return@launch
-                val content = json.encodeToString(DailyRecommendData.serializer(), data)
-                file.writeText(content)
-            } catch (e: Exception) {
-                android.util.Log.w("DailyRecommendCache", "Failed to save cache to disk", e)
-            }
+            val todayStr = getUtc8DateString()
+            cleanupOldCacheFiles(todayStr)
+            JsonCacheFileHelper.write(getTodayCacheFile(), DailyRecommendData.serializer(), data, "DailyRecommendCache")
         }
     }
 

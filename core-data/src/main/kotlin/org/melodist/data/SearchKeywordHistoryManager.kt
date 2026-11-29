@@ -13,7 +13,7 @@ object SearchKeywordHistoryManager {
     private const val MAX_HISTORY_ITEMS = 30
 
     private var prefs: SharedPreferences? = null
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
 
     fun init(context: Context) {
         if (prefs == null) {

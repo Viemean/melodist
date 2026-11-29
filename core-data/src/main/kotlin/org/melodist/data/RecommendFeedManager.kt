@@ -37,7 +37,6 @@ object RecommendFeedManager {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
-    private val json = Json { ignoreUnknownKeys = true }
 
     private val _shelvesFlow = MutableStateFlow<List<RecommendShelf>>(emptyList())
     val shelvesFlow: StateFlow<List<RecommendShelf>> = _shelvesFlow.asStateFlow()
@@ -59,34 +58,18 @@ object RecommendFeedManager {
 
     private fun loadFromDisk() {
         scope.launch {
-            try {
-                val file = cacheFile ?: return@launch
-                if (file.exists() && file.length() > 0) {
-                    val content = file.readText()
-                    val data = json.decodeFromString<RecommendFeedData>(content)
-                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
-                    if (data.accountUin == currentUin && data.shelves.isNotEmpty()) {
-                        _shelvesFlow.value = data.shelves
-                        lastFetchTimestamp = data.fetchTimestamp
-                    }
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Failed to load recommend feed cache from disk", e)
+            val data = JsonCacheFileHelper.read(cacheFile, RecommendFeedData.serializer(), TAG) ?: return@launch
+            val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            if (data.accountUin == currentUin && data.shelves.isNotEmpty()) {
+                _shelvesFlow.value = data.shelves
+                lastFetchTimestamp = data.fetchTimestamp
             }
         }
     }
 
     private fun saveToDisk(data: RecommendFeedData) {
         scope.launch {
-            try {
-                val file = cacheFile ?: return@launch
-                val content = json.encodeToString(RecommendFeedData.serializer(), data)
-                file.writeText(content)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "Failed to save recommend feed cache to disk", e)
-            }
+            JsonCacheFileHelper.write(cacheFile, RecommendFeedData.serializer(), data, TAG)
         }
     }
 

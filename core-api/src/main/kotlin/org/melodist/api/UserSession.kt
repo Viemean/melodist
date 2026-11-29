@@ -184,11 +184,7 @@ object UserSession {
         return profile.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
 
-    private val jsonHelper =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val jsonHelper = org.melodist.model.MelodistJson.withDefaults
 
     /**
      * 将当前用户会话配置导出为 JSON 字符串。

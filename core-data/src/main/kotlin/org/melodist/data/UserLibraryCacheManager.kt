@@ -64,7 +64,7 @@ object UserLibraryCacheManager {
     private const val CACHE_FILE_NAME = "user_library_cache.json"
     private const val FAV_SONGS_CACHE_FILE_NAME = "favorite_songs_cache.json"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
 
     private val _libraryFlow = MutableStateFlow(UserLibraryData())
     val libraryFlow: StateFlow<UserLibraryData> = _libraryFlow.asStateFlow()

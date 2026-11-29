@@ -280,11 +280,7 @@ object PlaybackCredentialsManager {
         val ar: Boolean = false,
     )
 
-    private val jsonHelper =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = false
-        }
+    private val jsonHelper = org.melodist.model.MelodistJson.default
 
     private const val MAGIC_HEADER: Byte = 0x4D // 'M'
     private const val VERSION: Byte = 0x01

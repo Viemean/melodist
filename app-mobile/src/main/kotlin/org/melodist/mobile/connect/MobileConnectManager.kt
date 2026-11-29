@@ -43,11 +43,7 @@ import org.melodist.playback.PlaybackManager
 
 object MobileConnectManager {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val json = org.melodist.model.MelodistJson.withDefaults
 
     private var storageManager: ConnectStorageManager? = null
     private var connectClient: MobileConnectClient? = null

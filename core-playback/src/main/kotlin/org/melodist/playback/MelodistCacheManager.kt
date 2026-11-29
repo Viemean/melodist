@@ -42,11 +42,7 @@ object MelodistCacheManager : MediaCacheExporter {
     const val STORAGE_SAFE_RATIO = 0.20
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            prettyPrint = false
-        }
+    private val json = org.melodist.model.MelodistJson.default
 
     @Volatile
     private var simpleCache: SimpleCache? = null

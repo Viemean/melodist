@@ -47,11 +47,7 @@ data class CachedLyricLine(
  */
 object LocalLyricAutoMatcher {
     private const val TAG = "LocalLyricAutoMatcher"
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            prettyPrint = false
-        }
+    private val json = org.melodist.model.MelodistJson.default
     private val acrClient = AcousticRecognizeClient()
     private val apiService = MusicApiService()
 

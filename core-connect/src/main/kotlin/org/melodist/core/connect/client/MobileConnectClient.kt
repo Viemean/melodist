@@ -84,11 +84,7 @@ class MobileConnectClient(
             .build(),
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val json = org.melodist.model.MelodistJson.withDefaults
 
     @Volatile
     private var activeSocket: WebSocket? = null

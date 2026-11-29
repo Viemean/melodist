@@ -98,11 +98,7 @@ object LocalMusicManager {
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
     private var coversDir: File? = null
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            prettyPrint = false
-        }
+    private val json = org.melodist.model.MelodistJson.default
     private var inMemoryConfig = LocalMusicConfig()
     private val _scannedSongsFlow = MutableStateFlow<List<Song>>(emptyList())
     val scannedSongsFlow: StateFlow<List<Song>> = _scannedSongsFlow.asStateFlow()

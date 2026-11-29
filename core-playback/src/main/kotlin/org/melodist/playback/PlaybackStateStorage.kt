@@ -27,11 +27,7 @@ object PlaybackStateStorage {
     private const val TAG = "PlaybackStateStorage"
     private const val PREFS_NAME = "melodist_playback_prefs"
     private const val QUEUE_FILE_NAME = "playback_queue_v2.json"
-    private val jsonHelper =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val jsonHelper = org.melodist.model.MelodistJson.withDefaults
 
     fun getPrefs(context: Context?): SharedPreferences? = context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 

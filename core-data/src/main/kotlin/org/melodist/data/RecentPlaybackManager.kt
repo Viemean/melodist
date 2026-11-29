@@ -39,7 +39,7 @@ object RecentPlaybackManager {
     private const val FILE_NAME = "recent_playback_history.json"
     private const val SYNC_THROTTLE_MS = 30_000L
 
-    private val json = Json { ignoreUnknownKeys = true }
+    private val json = org.melodist.model.MelodistJson.default
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val apiService by lazy { MusicApiService() }
 

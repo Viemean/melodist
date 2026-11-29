@@ -20,11 +20,7 @@ class ConnectStorageManager(
     private val prefs: SharedPreferences =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
+    private val json = org.melodist.model.MelodistJson.withDefaults
 
     private val _pairedDevicesFlow = MutableStateFlow<List<ConnectDevice>>(loadPairedDevices())
     val pairedDevicesFlow: StateFlow<List<ConnectDevice>> = _pairedDevicesFlow.asStateFlow()

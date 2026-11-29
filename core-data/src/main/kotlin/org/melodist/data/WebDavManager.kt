@@ -31,11 +31,7 @@ object WebDavManager {
     private var cacheDir: File? = null
     private var coversDir: File? = null
     private var lyricsDir: File? = null
-    private val json =
-        Json {
-            ignoreUnknownKeys = true
-            prettyPrint = false
-        }
+    private val json = org.melodist.model.MelodistJson.default
     private val webDavService = WebDavService()
 
     private var inMemoryConfig = WebDavConfig()
