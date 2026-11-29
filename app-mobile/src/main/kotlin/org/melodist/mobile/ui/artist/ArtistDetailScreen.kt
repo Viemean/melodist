@@ -4,6 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -418,6 +421,13 @@ fun ArtistDetailScreen(
         }
     }
 
+    val activeListState = if (contentTab == ArtistContentTab.Songs) songListState else albumListState
+    val showTopBarTitle by remember(activeListState) {
+        derivedStateOf {
+            activeListState.firstVisibleItemIndex > 0 || activeListState.firstVisibleItemScrollOffset > 200
+        }
+    }
+
     val topBarState =
         org.melodist.mobile.ui.components
             .rememberLandscapeCollapsibleTopBarState()
@@ -426,7 +436,15 @@ fun ArtistDetailScreen(
         topBar = {
             org.melodist.mobile.ui.components.LandscapeCollapsibleTopBar(visible = topBarState.isVisible) {
                 TopAppBar(
-                    title = { Text("歌手页面", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        AnimatedVisibility(
+                            visible = showTopBarTitle,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(

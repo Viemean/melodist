@@ -1,6 +1,9 @@
 package org.melodist.mobile.ui.album
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +48,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +107,11 @@ fun AlbumDetailScreen(
     var showArtistSelectDialog by remember { mutableStateOf(false) }
 
     val listState = remember(albumMid) { RotatingCardCoordinator.getOrCreateLazyListState("album_$albumMid") }
+    val showTopBarTitle by remember(listState) {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 200
+        }
+    }
 
     val displayName = albumDetail?.name ?: albumName.ifBlank { "专辑详情" }
     val artistName = albumDetail?.artist.orEmpty()
@@ -211,7 +220,15 @@ fun AlbumDetailScreen(
         topBar = {
             org.melodist.mobile.ui.components.LandscapeCollapsibleTopBar(visible = topBarState.isVisible) {
                 TopAppBar(
-                    title = { Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    title = {
+                        AnimatedVisibility(
+                            visible = showTopBarTitle,
+                            enter = fadeIn(),
+                            exit = fadeOut(),
+                        ) {
+                            Text(displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    },
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
