@@ -225,3 +225,28 @@ sealed interface CommentTarget {
         override val subtitle: String get() = creatorNick
     }
 }
+
+@Serializable
+data class ArtistMedalStat(
+    val title: String = "",
+    val value: String = "",
+)
+
+@Serializable
+data class ArtistMedalInfo(
+    val medalId: String = "",
+    val name: String = "",
+    val picUrl: String = "",
+    val level: Int = 0,
+    val sectionAlias: String = "",
+    val proportionText: String = "",
+    val currentValue: Int = 0,
+    val upperLimit: Int = 0,
+    val btnState: Int = 0,
+    val accTitle: String = "",
+    val stats: List<ArtistMedalStat> = emptyList(),
+    val honors: List<String> = emptyList(),
+    val countyRankTitle: String = "",
+    val countyRankText: String = "",
+    val followDate: String = "",
+)

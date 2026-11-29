@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,23 +33,30 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,8 +78,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
+import org.melodist.api.getArtistMedalInfo
+import org.melodist.api.receiveArtistMedal
 import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.FavoriteArtistsManager
 import org.melodist.mobile.ui.components.AlbumArtImage
@@ -80,6 +93,7 @@ import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
 import org.melodist.model.ArtistDetail
+import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
@@ -145,6 +159,7 @@ fun ArtistDetailScreen(
 ) {
     val navController = LocalAppNavigation.current
     val context = LocalContext.current
+    val apiService = remember { MusicApiService() }
     val scope = rememberCoroutineScope()
 
     val followedMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
@@ -172,6 +187,29 @@ fun ArtistDetailScreen(
     var hasMoreAlbums by rememberSaveable { mutableStateOf(cachedState?.hasMoreAlbums ?: false) }
 
     var isBriefExpanded by rememberSaveable { mutableStateOf(cachedState?.isBriefExpanded ?: false) }
+
+    var showMedalSheet by remember { mutableStateOf(false) }
+    var medalInfo by remember(artistMid) { mutableStateOf<ArtistMedalInfo?>(null) }
+    var isLoadingMedal by remember { mutableStateOf(false) }
+    var isClaimingMedal by remember { mutableStateOf(false) }
+
+    fun openMedalSheet() {
+        if (!UserSession.isLoggedIn) {
+            Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showMedalSheet = true
+        if (!isLoadingMedal) {
+            isLoadingMedal = medalInfo == null
+            scope.launch {
+                val latest = withContext(Dispatchers.IO) { apiService.getArtistMedalInfo(artistMid) }
+                if (latest != null || medalInfo == null) {
+                    medalInfo = latest
+                }
+                isLoadingMedal = false
+            }
+        }
+    }
 
     val songListState =
         rememberLazyListState(
@@ -520,6 +558,7 @@ fun ArtistDetailScreen(
                                     onOrderChange = { isHotOrder = it },
                                     totalAlbums = effectiveDisplayAlbums,
                                     isFollowed = isFollowed,
+                                    onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                 )
                                 Box(
@@ -564,6 +603,7 @@ fun ArtistDetailScreen(
                                             onOrderChange = { isHotOrder = it },
                                             totalAlbums = effectiveDisplayAlbums,
                                             isFollowed = isFollowed,
+                                            onOpenMedal = ::openMedalSheet,
                                             onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                         )
                                     }
@@ -607,6 +647,7 @@ fun ArtistDetailScreen(
                                     onOrderChange = { isHotOrder = it },
                                     totalAlbums = effectiveDisplayAlbums,
                                     isFollowed = isFollowed,
+                                    onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                 )
                                 Box(
@@ -643,6 +684,7 @@ fun ArtistDetailScreen(
                                         onOrderChange = { isHotOrder = it },
                                         totalAlbums = effectiveDisplayAlbums,
                                         isFollowed = isFollowed,
+                                        onOpenMedal = ::openMedalSheet,
                                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                     )
                                 }
@@ -699,6 +741,31 @@ fun ArtistDetailScreen(
             }
         }
     }
+
+    if (showMedalSheet) {
+        ArtistMedalBottomSheet(
+            artistName = displayName,
+            medalInfo = medalInfo,
+            isLoading = isLoadingMedal,
+            isClaiming = isClaimingMedal,
+            onClaimMedal = { targetMedalId ->
+                if (!isClaimingMedal) {
+                    isClaimingMedal = true
+                    scope.launch {
+                        val success = withContext(Dispatchers.IO) { apiService.receiveArtistMedal(targetMedalId) }
+                        if (success) {
+                            Toast.makeText(context, "领取成功", Toast.LENGTH_SHORT).show()
+                            medalInfo = withContext(Dispatchers.IO) { apiService.getArtistMedalInfo(artistMid) }
+                        } else {
+                            Toast.makeText(context, "领取失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                        }
+                        isClaimingMedal = false
+                    }
+                }
+            },
+            onDismissRequest = { showMedalSheet = false },
+        )
+    }
 }
 
 @Composable
@@ -716,6 +783,7 @@ private fun ArtistHeader(
     onOrderChange: (Boolean) -> Unit,
     totalAlbums: Int,
     isFollowed: Boolean,
+    onOpenMedal: () -> Unit,
     onToggleFollow: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -884,6 +952,21 @@ private fun ArtistHeader(
 
             Spacer(modifier = Modifier.width(8.dp))
 
+            FilledTonalButton(
+                onClick = onOpenMedal,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WorkspacePremium,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("徽章", style = MaterialTheme.typography.labelMedium)
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+
             if (isFollowed) {
                 FilledTonalButton(
                     onClick = onToggleFollow,
@@ -976,6 +1059,329 @@ private fun AlbumListItem(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+        }
+    }
+}
+
+private fun mapMedalBtnStateText(btnState: Int): String =
+    when (btnState) {
+        1 -> "佩戴中"
+        2 -> "未佩戴"
+        3 -> "加速中"
+        4 -> "未加速"
+        5 -> "关注后领取"
+        6, 7, 8 -> "未领取"
+        else -> ""
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ArtistMedalBottomSheet(
+    artistName: String,
+    medalInfo: ArtistMedalInfo?,
+    isLoading: Boolean,
+    isClaiming: Boolean,
+    onClaimMedal: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            when {
+                isLoading -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(140.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                    }
+                }
+
+                medalInfo == null -> {
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .height(120.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "该歌手暂未开放乐迷勋章",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (medalInfo.picUrl.isNotBlank()) {
+                            AlbumArtImage(
+                                coverUrl = medalInfo.picUrl,
+                                contentDescription = medalInfo.name.ifBlank { artistName },
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.size(56.dp),
+                            )
+                        } else {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier.size(56.dp),
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.MilitaryTech,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(28.dp),
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = medalInfo.name.ifBlank { artistName },
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            val currentAccText =
+                                medalInfo.accTitle
+                                    .substringBefore("，")
+                                    .substringBefore(",")
+                                    .trim()
+                            if (currentAccText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = currentAccText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
+                    val levelText =
+                        if (medalInfo.level > 0) {
+                            if (medalInfo.sectionAlias.isNotBlank()) {
+                                "Lv.${medalInfo.level} · ${medalInfo.sectionAlias}"
+                            } else {
+                                "Lv.${medalInfo.level}"
+                            }
+                        } else {
+                            "未获得"
+                        }
+                    val fanValueText =
+                        medalInfo.proportionText.ifBlank {
+                            if (medalInfo.upperLimit > 0) {
+                                "${medalInfo.currentValue}/${medalInfo.upperLimit}"
+                            } else {
+                                "${medalInfo.currentValue}"
+                            }
+                        }
+                    val stateText = mapMedalBtnStateText(medalInfo.btnState)
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "勋章等级",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = levelText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "乐迷值",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(
+                            text = fanValueText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+
+                    if (medalInfo.upperLimit > 0) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val progress = (medalInfo.currentValue.toFloat() / medalInfo.upperLimit.toFloat()).coerceIn(0f, 1f)
+                        LinearProgressIndicator(
+                            progress = { progress },
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    if (stateText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "状态",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = stateText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (medalInfo.honors.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "地区排行",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = medalInfo.honors.joinToString(" · "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (medalInfo.countyRankTitle.isNotBlank() && medalInfo.countyRankText.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = medalInfo.countyRankTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = medalInfo.countyRankText,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (medalInfo.followDate.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "关注日期",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                text = medalInfo.followDate,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+
+                    if (medalInfo.stats.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 12.dp, horizontal = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                medalInfo.stats.forEach { stat ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = stat.value,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = stat.title,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    val showDisabledClaim = medalInfo.btnState == 5
+                    val showEnabledClaim = medalInfo.btnState in 6..8
+                    if (showDisabledClaim || showEnabledClaim) {
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Button(
+                            onClick = { onClaimMedal(medalInfo.medalId) },
+                            enabled = showEnabledClaim && !isClaiming,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text =
+                                    when {
+                                        isClaiming -> "领取中..."
+                                        showDisabledClaim -> "关注后领取"
+                                        else -> "领取勋章"
+                                    },
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
             }
         }
     }
