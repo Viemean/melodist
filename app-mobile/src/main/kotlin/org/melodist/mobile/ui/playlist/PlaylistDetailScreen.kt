@@ -230,6 +230,17 @@ fun PlaylistDetailScreen(
         }
     }
 
+    val playlistTag =
+        remember(playlist.dirId, playlist.tid, playlist.isFav, playlist.isMyFavorite, playlist.isMillionRecommend) {
+            if (playlist.isMyFavorite) {
+                "favorites"
+            } else if (playlist.isMillionRecommend) {
+                "million_recommend"
+            } else {
+                "playlist_${playlist.dirId}_${playlist.tid}"
+            }
+        }
+
     // Favorite playlist: subscribe to cache flow; fall back to full network load when empty
     if (playlist.isMyFavorite) {
         LaunchedEffect(cachedFavSongs) {
@@ -298,15 +309,69 @@ fun PlaylistDetailScreen(
                     currentPlaylist = detailResult.playlist
                     UserLibraryCacheManager.saveCachedPlaylistMetadata(detailResult.playlist)
                     if (detailResult.songs.isNotEmpty()) {
-                        songs = detailResult.songs
-                        totalCount = if (detailResult.playlist.songCount > 0) detailResult.playlist.songCount else detailResult.songs.size
-                        hasMore = false
-                        UserLibraryCacheManager.savePlaylistSongsCache(
-                            playlist.dirId,
-                            playlist.tid,
-                            detailResult.songs,
-                            detailResult.songs.size,
-                        )
+                        val firstPage = detailResult.songs
+                        val resolvedTotal = if (detailResult.playlist.songCount > 0) detailResult.playlist.songCount else firstPage.size
+                        val mayHaveMore =
+                            firstPage.size >= 100 &&
+                                (detailResult.playlist.songCount <= 0 || firstPage.size < detailResult.playlist.songCount)
+                        songs = firstPage
+                        totalCount = resolvedTotal
+                        currentPage = 1
+                        hasMore = mayHaveMore
+                        if (!mayHaveMore) {
+                            UserLibraryCacheManager.savePlaylistSongsCache(
+                                playlist.dirId,
+                                playlist.tid,
+                                firstPage,
+                                firstPage.size,
+                            )
+                        } else {
+                            syncJob?.cancel()
+                            syncJob =
+                                scope.launch(Dispatchers.IO) {
+                                    var p = 2
+                                    var more = true
+                                    while (more && isActive) {
+                                        val nextSongs =
+                                            try {
+                                                apiService.getPlaylistSongs(
+                                                    dirId = playlist.dirId,
+                                                    tid = playlist.tid,
+                                                    isFav = playlist.isFav,
+                                                    page = p,
+                                                    pageSize = 100,
+                                                )
+                                            } catch (e: CancellationException) {
+                                                throw e
+                                            } catch (e: Exception) {
+                                                Log.w("PlaylistDetail", "Failed to load remaining playlist songs: dirId=${playlist.dirId}, page=$p", e)
+                                                return@launch
+                                            }
+                                        if (nextSongs.isEmpty()) break
+                                        more = nextSongs.size >= 100
+                                        withContext(Dispatchers.Main) {
+                                            val existingMids = songs.map { it.songMid }.toSet()
+                                            val toAdd = nextSongs.filter { it.songMid.isNotBlank() && !existingMids.contains(it.songMid) }
+                                            if (toAdd.isNotEmpty()) {
+                                                songs = songs + toAdd
+                                                PlaybackManager.appendPlaylist(toAdd, targetTag = playlistTag)
+                                            }
+                                            currentPage = p
+                                            hasMore = more
+                                        }
+                                        p++
+                                    }
+                                    withContext(Dispatchers.Main) {
+                                        hasMore = false
+                                        UserLibraryCacheManager.savePlaylistSongsCache(
+                                            playlist.dirId,
+                                            playlist.tid,
+                                            songs,
+                                            songs.size,
+                                        )
+                                    }
+                                }
+                        }
                     }
                 } else {
                     val fetched =
@@ -352,17 +417,6 @@ fun PlaylistDetailScreen(
             totalItems > 0 && lastVisibleIndex >= totalItems - 4
         }
     }
-
-    val playlistTag =
-        remember(playlist.dirId, playlist.tid, playlist.isFav, playlist.isMyFavorite, playlist.isMillionRecommend) {
-            if (playlist.isMyFavorite) {
-                "favorites"
-            } else if (playlist.isMillionRecommend) {
-                "million_recommend"
-            } else {
-                "playlist_${playlist.dirId}_${playlist.tid}"
-            }
-        }
 
     val playlistSourceContext =
         remember(playlist.dirId, playlist.tid, playlist.isFav, playlist.isMyFavorite, playlist.isMillionRecommend) {

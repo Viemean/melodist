@@ -530,18 +530,83 @@ fun PlaylistTvScreen(
                                 }
                             }
                         } else {
-                            val pSongs =
-                                UserLibraryCacheManager.probeAndSyncPlaylistFirstPage(
-                                    apiService,
+                            kotlinx.coroutines.delay(150L)
+                            val firstPage =
+                                apiService.getPlaylistSongs(
+                                    dirId = targetDirId,
+                                    tid = targetTid,
+                                    isFav = targetIsFav,
+                                    page = 1,
+                                    pageSize = 100,
+                                )
+                            val mayHaveMore =
+                                firstPage.size >= 100 &&
+                                    (targetCount <= 0 || firstPage.size < targetCount)
+                            playlistSongs = firstPage
+                            totalCount = if (targetCount > 0) targetCount else firstPage.size
+                            currentPage = 1
+                            hasMore = mayHaveMore
+                            if (!mayHaveMore) {
+                                UserLibraryCacheManager.savePlaylistSongsCache(
                                     targetDirId,
                                     targetTid,
-                                    targetIsFav,
-                                    targetCount,
+                                    firstPage,
+                                    firstPage.size,
                                 )
-                            playlistSongs = pSongs
-                            totalCount = if (targetCount > 0) targetCount else pSongs.size
-                            hasMore = false
-                            saveToCache(pSongs, totalCount, false)
+                                saveToCache(firstPage, totalCount, false)
+                            } else {
+                                saveToCache(firstPage, totalCount, true)
+                                syncJob =
+                                    coroutineScope.launch(Dispatchers.IO) {
+                                        var p = 2
+                                        var more = true
+                                        while (more && coroutineContext[kotlinx.coroutines.Job]?.isActive != false) {
+                                            val moreSongs =
+                                                apiService.getPlaylistSongs(
+                                                    dirId = targetDirId,
+                                                    tid = targetTid,
+                                                    isFav = targetIsFav,
+                                                    page = p,
+                                                    pageSize = 100,
+                                                )
+                                            if (moreSongs.isEmpty()) break
+                                            more = moreSongs.size >= 100
+                                            withContext(Dispatchers.Main) {
+                                                val existingMids = playlistSongs.map { it.songMid }.toSet()
+                                                val toAdd =
+                                                    moreSongs.filter {
+                                                        it.songMid.isNotBlank() && !existingMids.contains(it.songMid)
+                                                    }
+                                                if (toAdd.isNotEmpty()) {
+                                                    playlistSongs = playlistSongs + toAdd
+                                                    val curQueue = PlaybackManager.playlist.value
+                                                    if (curQueue.isNotEmpty() &&
+                                                        playlistSongs.any {
+                                                            it.songMid == curQueue.firstOrNull()?.songMid ||
+                                                                it.songMid == PlaybackManager.currentSong.value?.songMid
+                                                        }
+                                                    ) {
+                                                        PlaybackManager.appendPlaylist(toAdd)
+                                                    }
+                                                }
+                                                currentPage = p
+                                                hasMore = more
+                                            }
+                                            p++
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            hasMore = false
+                                            totalCount = playlistSongs.size
+                                            UserLibraryCacheManager.savePlaylistSongsCache(
+                                                targetDirId,
+                                                targetTid,
+                                                playlistSongs,
+                                                playlistSongs.size,
+                                            )
+                                            saveToCache(playlistSongs, playlistSongs.size, false)
+                                        }
+                                    }
+                            }
                         }
                     } else {
                         playlistSongs = emptyList()
