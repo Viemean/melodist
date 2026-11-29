@@ -33,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -129,7 +128,6 @@ fun PlayerCoverCarousel(
             modifier =
                 Modifier
                     .fillMaxSize()
-                    .clipToBounds()
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -300,6 +298,14 @@ fun PlayerCoverCarousel(
                             }
 
                         val dragFraction = (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
+                        val cardAlpha =
+                            when {
+                                isCenter -> 1f - ((dragFraction - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                isPrev -> if (offsetVal > 0f) (offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
+                                isNext -> if (offsetVal < 0f) (-offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
+                                else -> 0f
+                            }
+
                         val overlayComposable: (@Composable BoxScope.() -> Unit)? =
                             if (isCenter && bottomOverlay != null) {
                                 {
@@ -326,6 +332,10 @@ fun PlayerCoverCarousel(
                             shadowTint = shadowTint,
                             isDark = isDark,
                             overlay = overlayComposable,
+                            modifier =
+                                Modifier.graphicsLayer {
+                                    alpha = cardAlpha
+                                },
                         )
                     }
                 }
