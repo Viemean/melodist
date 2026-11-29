@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
@@ -249,10 +250,12 @@ private fun LyricLineItem(
             Text(
                 text = line.text,
                 color = color,
+                style = MaterialTheme.typography.titleLarge,
                 fontSize = fontSp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 lineHeight = lineHeightSp,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
