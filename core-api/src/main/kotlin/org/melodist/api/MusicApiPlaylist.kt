@@ -295,7 +295,7 @@ suspend fun MusicApiService.getPlaylistSongs(
     playlist: Playlist,
     page: Int = 1,
     pageSize: Int = 50,
-): List<Song> = getPlaylistSongs(playlist.dirId, playlist.tid, playlist.isFav, page, pageSize)
+): List<Song> = getPlaylistSongs(playlist.dirId, playlist.tid, playlist.isFav, page, pageSize, playlist.ownerUin)
 
 /**
  * 分页获取指定目录或外部歌单 ID 下的歌曲列表。
@@ -313,15 +313,18 @@ suspend fun MusicApiService.getPlaylistSongs(
     isFav: Boolean = false,
     page: Int = 1,
     pageSize: Int = 50,
+    ownerUin: Long = 0L,
 ): List<Song> =
     withContext(Dispatchers.IO) {
-        ensureMusicKeySafe()
+        if (ownerUin <= 0L) {
+            ensureMusicKeySafe()
+        }
 
-        val uin = UserSession.profile.uin.ifBlank { "0" }
+        val uin = if (ownerUin > 0L) ownerUin.toString() else UserSession.profile.uin.ifBlank { "0" }
         val authst = UserSession.profile.musicKey
 
-        if ((!isFav || dirId == 201L) && dirId > 0L) {
-            // 自建歌单或默认我喜欢
+        if (((!isFav || dirId == 201L || ownerUin > 0L) && dirId > 0L && tid <= 0L) || (!isFav && dirId > 0L)) {
+            // 自建歌单、他人公开自建歌单或我喜欢
             val payload =
                 """
                 {
@@ -399,11 +402,14 @@ suspend fun MusicApiService.getPlaylistDetail(
     isFav: Boolean = false,
     page: Int = 1,
     pageSize: Int = 100,
+    ownerUin: Long = 0L,
 ): PlaylistDetailResult? =
     withContext(Dispatchers.IO) {
-        ensureMusicKeySafe()
+        if (ownerUin <= 0L) {
+            ensureMusicKeySafe()
+        }
 
-        val uin = UserSession.profile.uin.ifBlank { "0" }
+        val uin = if (ownerUin > 0L) ownerUin.toString() else UserSession.profile.uin.ifBlank { "0" }
         val authst = UserSession.profile.musicKey
 
         if (!isFav && tid <= 0L) {
@@ -1320,3 +1326,129 @@ suspend fun MusicApiService.deleteSongFromFavorite(
     songId: Long,
     songMid: String,
 ): Boolean = deleteSongFromPlaylist(dirId = 201L, songId = songId, songMid = songMid)
+
+/**
+ * 通过数字 QQ 号获取该用户的公开歌单列表。
+ */
+suspend fun MusicApiService.getUserPlaylistsByUin(uin: Long): List<Playlist> =
+    withContext(Dispatchers.IO) {
+        if (uin <= 0L) return@withContext emptyList()
+        val commUin = UserSession.profile.uin.ifBlank { "0" }
+        val payload =
+            """
+            {
+              "comm": { "uin": "$commUin", "format": "json", "ct": 19, "cv": 1, "authst": "" },
+              "user_playlists": {
+                "module": "music.musicasset.PlaylistBaseRead",
+                "method": "GetPlaylistByUin",
+                "param": { "uin": "$uin" }
+              }
+            }
+            """.trimIndent()
+
+        try {
+            val respJson = postGateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val arr =
+                root["user_playlists"]
+                    ?.jsonObject
+                    ?.get("data")
+                    ?.jsonObject
+                    ?.get("v_playlist")
+                    ?.jsonArray ?: return@withContext emptyList()
+
+            arr.mapNotNull { element ->
+                val obj = element.jsonObject
+                val dirId = obj["dirId"]?.jsonPrimitive?.longOrNull ?: 0L
+                if (dirId <= 0L) return@mapNotNull null
+                val rawName = obj["dirName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name =
+                    when {
+                        dirId == 201L && rawName.isBlank() -> "我喜欢"
+                        rawName.isBlank() -> "未命名歌单"
+                        else -> rawName
+                    }
+                val count = obj["songNum"]?.jsonPrimitive?.intOrNull ?: 0
+                val tid = obj["tid"]?.jsonPrimitive?.longOrNull ?: 0L
+                val picUrl = obj["picUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                Playlist(
+                    dirId = dirId,
+                    name = name,
+                    songCount = count,
+                    tid = tid,
+                    isFav = false,
+                    picUrl = picUrl,
+                    ownerUin = uin,
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiPlaylist", "getUserPlaylistsByUin failed: uin=$uin", e)
+            emptyList()
+        }
+    }
+
+/**
+ * 通过 encryptUin 获取用户公开歌单列表。
+ */
+suspend fun MusicApiService.getUserPlaylistsByEuin(encryptUin: String): List<Playlist> =
+    withContext(Dispatchers.IO) {
+        if (encryptUin.isBlank()) return@withContext emptyList()
+        val escapedEuin = Json.encodeToString(encryptUin)
+        val payload =
+            """
+            {
+              "req": {
+                "module": "music.UnifiedHomepage.UnifiedHomepageSrv",
+                "method": "GetHomepageTabDetail",
+                "param": {
+                  "uin": $escapedEuin,
+                  "IsQueryTabDetail": 1,
+                  "TabID": "disc",
+                  "PageNum": 0,
+                  "PageSize": 30,
+                  "Order": 0
+                }
+              }
+            }
+            """.trimIndent()
+        try {
+            val respJson = postAg1Gateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val reqObj = root["req"]?.jsonObject ?: return@withContext emptyList()
+            if (reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return@withContext emptyList()
+            val listArray =
+                reqObj["data"]
+                    ?.jsonObject
+                    ?.get("DiscTab")
+                    ?.jsonObject
+                    ?.get("List")
+                    ?.jsonArray ?: return@withContext emptyList()
+            listArray.mapNotNull { element ->
+                val item = element.jsonObject
+                val dissid = item["Dissid"]?.jsonPrimitive?.longOrNull ?: 0L
+                if (dissid <= 0L) return@mapNotNull null
+                val title = item["Title"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() } ?: "歌单 $dissid"
+                val pic = item["Picurl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val subtitle = item["Subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val count =
+                    Regex("""^\s*(\d+)""")
+                        .find(subtitle)
+                        ?.groupValues
+                        ?.getOrNull(1)
+                        ?.toIntOrNull() ?: 0
+                Playlist(
+                    dirId = dissid,
+                    name = title,
+                    songCount = count,
+                    tid = dissid,
+                    isFav = true,
+                    picUrl = pic,
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiPlaylist", "getUserPlaylistsByEuin failed", e)
+            emptyList()
+        }
+    }

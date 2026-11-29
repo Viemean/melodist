@@ -9,6 +9,7 @@ import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
 import org.melodist.model.Song
+import org.melodist.model.UserSummary
 
 /*
  * 搜索领域扩展：单曲、专辑、歌单检索
@@ -306,5 +307,145 @@ suspend fun MusicApiService.getSearchSuggestions(query: String): List<String> =
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             emptyList()
+        }
+    }
+
+/**
+ * 搜索用户 (search_type: 8)
+ */
+suspend fun MusicApiService.searchUsers(
+    query: String,
+    page: Int = 1,
+    pageSize: Int = 30,
+): List<UserSummary> =
+    withContext(Dispatchers.IO) {
+        if (query.isBlank()) return@withContext emptyList()
+        val escapedQuery = Json.encodeToString(query)
+        val payload =
+            """
+            {
+              "music.search.SearchCgiService": {
+                "module": "music.search.SearchCgiService",
+                "method": "DoSearchForQQMusicDesktop",
+                "param": {
+                  "query": $escapedQuery,
+                  "page_num": $page,
+                  "num_per_page": $pageSize,
+                  "search_type": 8
+                }
+              }
+            }
+            """.trimIndent()
+
+        try {
+            val respJson = postAg1Gateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val userList =
+                root["music.search.SearchCgiService"]
+                    ?.jsonObject
+                    ?.get("data")
+                    ?.jsonObject
+                    ?.get("body")
+                    ?.jsonObject
+                    ?.get("user")
+                    ?.jsonObject
+                    ?.get("list")
+                    ?.jsonArray ?: return@withContext emptyList()
+
+            userList.mapNotNull { element ->
+                val obj = element.jsonObject
+                val name = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val encryptUin = obj["encrypt_uin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val uin = obj["uin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (name.isBlank() || (encryptUin.isBlank() && uin.isBlank())) {
+                    return@mapNotNull null
+                }
+                val avatarUrl =
+                    obj["docid_pic"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["headurl"]?.jsonPrimitive?.contentOrNull
+                        ?: obj["pic"]?.jsonPrimitive?.contentOrNull
+                        ?: ""
+                UserSummary(
+                    name = name,
+                    encryptUin = encryptUin,
+                    uin = uin,
+                    avatarUrl = avatarUrl,
+                    fansNum = obj["fans_num"]?.jsonPrimitive?.intOrNull ?: 0,
+                    playlistCount = obj["diss_num"]?.jsonPrimitive?.intOrNull ?: 0,
+                    isMyself = obj["is_myself"]?.jsonPrimitive?.booleanOrNull ?: false,
+                    identify = obj["identify_title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                )
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            emptyList()
+        }
+    }
+
+/**
+ * 通过 songMid 或 songId 获取单曲详情（用于音乐分享链接直达播放）。
+ */
+suspend fun MusicApiService.getSongDetail(
+    songMid: String = "",
+    songId: Long = 0L,
+): Song? =
+    withContext(Dispatchers.IO) {
+        if (songMid.isBlank() && songId <= 0L) return@withContext null
+        val paramJson =
+            if (songMid.isNotBlank()) {
+                """{"song_mid": ${Json.encodeToString(songMid)}}"""
+            } else {
+                """{"song_id": $songId}"""
+            }
+        val payload =
+            """
+            {
+              "comm": { "ct": 24, "cv": 0 },
+              "songinfo": {
+                "module": "music.pf_song_detail_svr",
+                "method": "get_song_detail_yqq",
+                "param": $paramJson
+              }
+            }
+            """.trimIndent()
+
+        try {
+            val respJson = postGateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val data = root["songinfo"]?.jsonObject?.get("data")?.jsonObject ?: return@withContext null
+            val trackInfo = data["track_info"]?.jsonObject ?: return@withContext null
+            MusicApiService.parseSongFromElement(trackInfo)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
+        }
+    }
+
+/**
+ * 展开 `c6.y.qq.com` 分享短链并返回重定向目标 URL。
+ */
+suspend fun MusicApiService.resolveShortShareLink(shortUrl: String): String? =
+    withContext(Dispatchers.IO) {
+        if (shortUrl.isBlank()) return@withContext null
+        try {
+            val noRedirectClient =
+                client
+                    .newBuilder()
+                    .followRedirects(false)
+                    .followSslRedirects(false)
+                    .build()
+            val req =
+                okhttp3.Request
+                    .Builder()
+                    .url(shortUrl)
+                    .header("User-Agent", "Mozilla/5.0 (Linux; Android 16; Melodist) AppleWebKit/537.36")
+                    .get()
+                    .build()
+            noRedirectClient.newCall(req).execute().use { resp ->
+                resp.header("Location")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            null
         }
     }

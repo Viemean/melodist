@@ -303,6 +303,7 @@ fun PlaylistDetailScreen(
                             isFav = playlist.isFav,
                             page = 1,
                             pageSize = 100,
+                            ownerUin = playlist.ownerUin,
                         )
                     }
                 if (detailResult != null) {
@@ -340,6 +341,7 @@ fun PlaylistDetailScreen(
                                                     isFav = playlist.isFav,
                                                     page = p,
                                                     pageSize = 100,
+                                                    ownerUin = playlist.ownerUin,
                                                 )
                                             } catch (e: CancellationException) {
                                                 throw e
@@ -451,6 +453,7 @@ fun PlaylistDetailScreen(
                                         isFav = playlist.isFav,
                                         page = nextPage,
                                         pageSize = 100,
+                                        ownerUin = playlist.ownerUin,
                                     )
                                 } catch (e: CancellationException) {
                                     throw e

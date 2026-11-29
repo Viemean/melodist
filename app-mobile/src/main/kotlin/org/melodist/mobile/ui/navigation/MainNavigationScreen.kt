@@ -1201,6 +1201,7 @@ private fun RenderAppScreen(
                     contentPadding = innerPadding,
                     onBack = onBackFromSearch,
                     searchState = searchState,
+                    onOpenPlayer = onOpenPlayer,
                     modifier =
                         Modifier
                             .fillMaxSize()

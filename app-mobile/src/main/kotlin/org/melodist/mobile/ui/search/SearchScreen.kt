@@ -1,8 +1,10 @@
 package org.melodist.mobile.ui.search
 
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,6 +24,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -36,13 +40,17 @@ import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,6 +66,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -67,17 +76,25 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.QQMusicLinkParser
+import org.melodist.api.getPlaylistDetail
 import org.melodist.api.getSearchSuggestions
+import org.melodist.api.getSongDetail
+import org.melodist.api.getUserPlaylistsByEuin
+import org.melodist.api.getUserPlaylistsByUin
+import org.melodist.api.resolveShortShareLink
 import org.melodist.api.search
 import org.melodist.api.searchAlbums
 import org.melodist.api.searchArtists
 import org.melodist.api.searchPlaylists
+import org.melodist.api.searchUsers
 import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
@@ -86,6 +103,9 @@ import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
 import org.melodist.model.Song
+import org.melodist.model.UserSummary
+import org.melodist.playback.ListenTogetherManager
+import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
 
 enum class SearchTab(
@@ -95,6 +115,7 @@ enum class SearchTab(
     Playlist("歌单"),
     Album("专辑"),
     Artist("歌手"),
+    User("用户"),
 }
 
 class SearchScreenState {
@@ -115,26 +136,33 @@ class SearchScreenState {
     val artistListState =
         androidx.compose.foundation.lazy
             .LazyListState()
+    val userListState =
+        androidx.compose.foundation.lazy
+            .LazyListState()
 
     var songResults by mutableStateOf<List<Song>>(emptyList())
     var playlistResults by mutableStateOf<List<Playlist>>(emptyList())
     var albumResults by mutableStateOf<List<Album>>(emptyList())
     var artistResults by mutableStateOf<List<Artist>>(emptyList())
+    var userResults by mutableStateOf<List<UserSummary>>(emptyList())
 
     var songPage by mutableIntStateOf(1)
     var playlistPage by mutableIntStateOf(1)
     var albumPage by mutableIntStateOf(1)
     var artistPage by mutableIntStateOf(1)
+    var userPage by mutableIntStateOf(1)
 
     var hasMoreSongs by mutableStateOf(true)
     var hasMorePlaylists by mutableStateOf(true)
     var hasMoreAlbums by mutableStateOf(true)
     var hasMoreArtists by mutableStateOf(true)
+    var hasMoreUsers by mutableStateOf(true)
 
     var isLoadingMoreSongs by mutableStateOf(false)
     var isLoadingMorePlaylists by mutableStateOf(false)
     var isLoadingMoreAlbums by mutableStateOf(false)
     var isLoadingMoreArtists by mutableStateOf(false)
+    var isLoadingMoreUsers by mutableStateOf(false)
 
     var activeQuery by mutableStateOf("")
     var loadedTabs by mutableStateOf<Set<SearchTab>>(emptySet())
@@ -159,19 +187,23 @@ class SearchScreenState {
         playlistResults = emptyList()
         albumResults = emptyList()
         artistResults = emptyList()
+        userResults = emptyList()
         loadedTabs = emptySet()
         songPage = 1
         playlistPage = 1
         albumPage = 1
         artistPage = 1
+        userPage = 1
         hasMoreSongs = true
         hasMorePlaylists = true
         hasMoreAlbums = true
         hasMoreArtists = true
+        hasMoreUsers = true
         isLoadingMoreSongs = false
         isLoadingMorePlaylists = false
         isLoadingMoreAlbums = false
         isLoadingMoreArtists = false
+        isLoadingMoreUsers = false
     }
 
     fun reset() {
@@ -234,15 +266,17 @@ private class SearchSongPaginationSource(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, FlowPreview::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun SearchScreen(
     contentPadding: PaddingValues,
     onBack: (() -> Unit)? = null,
     searchState: SearchScreenState = remember { SearchScreenState() },
+    onOpenPlayer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
@@ -310,31 +344,73 @@ fun SearchScreen(
     val playlistListState = searchState.playlistListState
     val albumListState = searchState.albumListState
     val artistListState = searchState.artistListState
+    val userListState = searchState.userListState
 
     var songResults by searchState::songResults
     var playlistResults by searchState::playlistResults
     var albumResults by searchState::albumResults
     var artistResults by searchState::artistResults
+    var userResults by searchState::userResults
 
     var songPage by searchState::songPage
     var playlistPage by searchState::playlistPage
     var albumPage by searchState::albumPage
     var artistPage by searchState::artistPage
+    var userPage by searchState::userPage
 
     var hasMoreSongs by searchState::hasMoreSongs
     var hasMorePlaylists by searchState::hasMorePlaylists
     var hasMoreAlbums by searchState::hasMoreAlbums
     var hasMoreArtists by searchState::hasMoreArtists
+    var hasMoreUsers by searchState::hasMoreUsers
 
     var isLoadingMoreSongs by searchState::isLoadingMoreSongs
     var isLoadingMorePlaylists by searchState::isLoadingMorePlaylists
     var isLoadingMoreAlbums by searchState::isLoadingMoreAlbums
     var isLoadingMoreArtists by searchState::isLoadingMoreArtists
+    var isLoadingMoreUsers by searchState::isLoadingMoreUsers
 
     var activeQuery by searchState::activeQuery
     var loadedTabs by searchState::loadedTabs
     var isLoading by searchState::isLoading
     var hasSearched by searchState::hasSearched
+
+    var showUserPlaylistsSheet by remember { mutableStateOf(false) }
+    var userSheetTitle by remember { mutableStateOf("") }
+    var userSheetPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
+    var isLoadingUserSheet by remember { mutableStateOf(false) }
+    val preloadedUserPlaylists = remember { mutableMapOf<String, List<Playlist>>() }
+
+    fun openUserPlaylistsSheet(user: UserSummary) {
+        userSheetTitle = user.name
+        val cacheKey = user.encryptUin.ifBlank { user.uin }
+        val preloaded = preloadedUserPlaylists[cacheKey]
+        if (preloaded != null) {
+            userSheetPlaylists = preloaded
+            isLoadingUserSheet = false
+            showUserPlaylistsSheet = true
+            return
+        }
+        userSheetPlaylists = emptyList()
+        isLoadingUserSheet = true
+        showUserPlaylistsSheet = true
+        scope.launch {
+            val loaded =
+                withContext(Dispatchers.IO) {
+                    val uinNum = user.uin.toLongOrNull() ?: 0L
+                    when {
+                        user.encryptUin.isNotBlank() -> apiService.getUserPlaylistsByEuin(user.encryptUin)
+                        uinNum > 0L -> apiService.getUserPlaylistsByUin(uinNum)
+                        else -> emptyList()
+                    }
+                }
+            if (cacheKey.isNotBlank()) {
+                preloadedUserPlaylists[cacheKey] = loaded
+            }
+            userSheetPlaylists = loaded
+            isLoadingUserSheet = false
+        }
+    }
 
     fun executeSearch(
         targetKeyword: String,
@@ -346,6 +422,102 @@ fun SearchScreen(
         focusManager.clearFocus()
         searchState.showSuggestions = false
         searchState.suggestions = emptyList()
+
+        val initialParsed = QQMusicLinkParser.parse(trimmed)
+        if (initialParsed is QQMusicLinkParser.ParsedInput.ShortShareLink ||
+            initialParsed is QQMusicLinkParser.ParsedInput.ListenTogether ||
+            initialParsed is QQMusicLinkParser.ParsedInput.PlaylistLink ||
+            initialParsed is QQMusicLinkParser.ParsedInput.SongMidLink ||
+            initialParsed is QQMusicLinkParser.ParsedInput.SongIdLink ||
+            initialParsed is QQMusicLinkParser.ParsedInput.AlbumMidLink ||
+            initialParsed is QQMusicLinkParser.ParsedInput.ArtistMidLink
+        ) {
+            scope.launch {
+                val resolvedInput =
+                    if (initialParsed is QQMusicLinkParser.ParsedInput.ShortShareLink) {
+                        val expandedUrl = withContext(Dispatchers.IO) { apiService.resolveShortShareLink(initialParsed.url) }
+                        QQMusicLinkParser.parse(expandedUrl)
+                    } else {
+                        initialParsed
+                    }
+
+                when (resolvedInput) {
+                    is QQMusicLinkParser.ParsedInput.PlaylistLink -> {
+                        val detail =
+                            withContext(Dispatchers.IO) {
+                                apiService.getPlaylistDetail(
+                                    dirId = 0L,
+                                    tid = resolvedInput.playlistId,
+                                    isFav = true,
+                                    page = 1,
+                                    pageSize = 1,
+                                )
+                            }
+                        val targetPlaylist =
+                            detail?.playlist
+                                ?: Playlist(
+                                    dirId = resolvedInput.playlistId,
+                                    name = "歌单 ${resolvedInput.playlistId}",
+                                    songCount = 0,
+                                    tid = resolvedInput.playlistId,
+                                    isFav = true,
+                                )
+                        navController.navigateToPlaylist(targetPlaylist)
+                    }
+
+                    is QQMusicLinkParser.ParsedInput.SongMidLink -> {
+                        val song = withContext(Dispatchers.IO) { apiService.getSongDetail(songMid = resolvedInput.songMid) }
+                        if (song != null) {
+                            PlaybackManager.playSong(song)
+                            onOpenPlayer()
+                        } else {
+                            Toast.makeText(context, "未找到该歌曲", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    is QQMusicLinkParser.ParsedInput.SongIdLink -> {
+                        val song = withContext(Dispatchers.IO) { apiService.getSongDetail(songId = resolvedInput.songId) }
+                        if (song != null) {
+                            PlaybackManager.playSong(song)
+                            onOpenPlayer()
+                        } else {
+                            Toast.makeText(context, "未找到该歌曲", Toast.LENGTH_SHORT).show()
+                        }
+                    }
+
+                    is QQMusicLinkParser.ParsedInput.AlbumMidLink -> {
+                        navController.navigateToAlbum(resolvedInput.albumMid)
+                    }
+
+                    is QQMusicLinkParser.ParsedInput.ArtistMidLink -> {
+                        navController.navigateToArtist(resolvedInput.artistMid)
+                    }
+
+                    is QQMusicLinkParser.ParsedInput.ListenTogether -> {
+                        val (showId, encUin, songId) = ListenTogetherManager.resolveRoomTarget(resolvedInput.rawText)
+                        if (showId.isBlank()) {
+                            Toast.makeText(context, "未识别到有效的一起听链接或房间号", Toast.LENGTH_SHORT).show()
+                        } else if (ListenTogetherManager.isSelfCreatedRoom(showId, encUin)) {
+                            Toast.makeText(context, "请不要输入自己创建的房间", Toast.LENGTH_SHORT).show()
+                        } else {
+                            ListenTogetherManager
+                                .joinRoom(showId, encUin, songId)
+                                .onSuccess {
+                                    Toast.makeText(context, "成功加入一起听", Toast.LENGTH_SHORT).show()
+                                }.onFailure {
+                                    Toast.makeText(context, "加入失败: ${it.message}", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    }
+
+                    else -> {
+                        Toast.makeText(context, "暂不支持该分享链接，请在浏览器打开后复制完整链接", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            return
+        }
+
         SearchKeywordHistoryManager.recordKeyword(trimmed)
         historyKeywords = SearchKeywordHistoryManager.getKeywords()
 
@@ -355,6 +527,8 @@ fun SearchScreen(
             songResults = emptyList()
             playlistResults = emptyList()
             albumResults = emptyList()
+            artistResults = emptyList()
+            userResults = emptyList()
             loadedTabs = emptySet()
             hasSearched = true
 
@@ -362,10 +536,12 @@ fun SearchScreen(
             playlistPage = 1
             albumPage = 1
             artistPage = 1
+            userPage = 1
             hasMoreSongs = true
             hasMorePlaylists = true
             hasMoreAlbums = true
             hasMoreArtists = true
+            hasMoreUsers = true
         }
 
         currentTab = targetTab
@@ -403,6 +579,60 @@ fun SearchScreen(
                             val list = apiService.searchArtists(trimmed, page = 1, pageSize = 30)
                             artistResults = list
                             hasMoreArtists = list.size >= 30
+                        }
+
+                        SearchTab.User -> {
+                            userPage = 1
+                            val numeric = initialParsed as? QQMusicLinkParser.ParsedInput.NumericId
+                            if (numeric != null) {
+                                val userPlDeferred = async { apiService.getUserPlaylistsByUin(numeric.id) }
+                                val publicPlDeferred =
+                                    async {
+                                        apiService.getPlaylistDetail(
+                                            dirId = 0L,
+                                            tid = numeric.id,
+                                            isFav = true,
+                                            page = 1,
+                                            pageSize = 1,
+                                        )
+                                    }
+                                val userPls = userPlDeferred.await()
+                                val publicPl = publicPlDeferred.await()?.playlist
+                                if (userPls.isNotEmpty()) {
+                                    val merged =
+                                        if (publicPl != null && userPls.none { it.tid == publicPl.tid || it.dirId == publicPl.dirId }) {
+                                            listOf(publicPl) + userPls
+                                        } else {
+                                            userPls
+                                        }
+                                    val uinStr = numeric.id.toString()
+                                    preloadedUserPlaylists[uinStr] = merged
+                                    userResults =
+                                        listOf(
+                                            UserSummary(
+                                                name = "QQ $uinStr",
+                                                uin = uinStr,
+                                                avatarUrl = merged.firstOrNull { it.picUrl.isNotBlank() }?.thumbnailPicUrl.orEmpty(),
+                                                playlistCount = merged.size,
+                                            ),
+                                        )
+                                    hasMoreUsers = false
+                                } else if (publicPl != null) {
+                                    withContext(Dispatchers.Main) {
+                                        navController.navigateToPlaylist(publicPl)
+                                    }
+                                    userResults = emptyList()
+                                    hasMoreUsers = false
+                                } else {
+                                    val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
+                                    userResults = list
+                                    hasMoreUsers = list.size >= 30
+                                }
+                            } else {
+                                val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
+                                userResults = list
+                                hasMoreUsers = list.size >= 30
+                            }
                         }
                     }
                     loadedTabs = loadedTabs + targetTab
@@ -529,6 +759,41 @@ fun SearchScreen(
         }
     }
 
+    fun loadMoreUsers() {
+        if (isLoadingMoreUsers || !hasMoreUsers || isLoading || activeQuery.isBlank()) return
+        if (QQMusicLinkParser.parse(activeQuery) is QQMusicLinkParser.ParsedInput.NumericId) {
+            hasMoreUsers = false
+            return
+        }
+        scope.launch {
+            isLoadingMoreUsers = true
+            val nextPage = userPage + 1
+            val nextList =
+                withContext(Dispatchers.IO) {
+                    try {
+                        apiService.searchUsers(activeQuery, page = nextPage, pageSize = 30)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SearchScreen", "Failed to load more users for query: $activeQuery, page: $nextPage", e)
+                        emptyList()
+                    }
+                }
+            if (nextList.isEmpty()) {
+                hasMoreUsers = false
+            } else {
+                val existingKeys = userResults.map { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } }.toSet()
+                val newUnique = nextList.filter { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } !in existingKeys }
+                if (newUnique.isEmpty() || nextList.size < 30) {
+                    hasMoreUsers = false
+                }
+                userResults = userResults + newUnique
+                userPage = nextPage
+            }
+            isLoadingMoreUsers = false
+        }
+    }
+
     LaunchedEffect(songListState, hasMoreSongs, isLoadingMoreSongs, isLoading) {
         snapshotFlow {
             val layoutInfo = songListState.layoutInfo
@@ -577,6 +842,19 @@ fun SearchScreen(
         }.collect { shouldLoadMore ->
             if (shouldLoadMore && hasMoreArtists && !isLoadingMoreArtists && !isLoading && activeQuery.isNotBlank()) {
                 loadMoreArtists()
+            }
+        }
+    }
+
+    LaunchedEffect(userListState, hasMoreUsers, isLoadingMoreUsers, isLoading) {
+        snapshotFlow {
+            val layoutInfo = userListState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisibleItemIndex >= totalItems - 4
+        }.collect { shouldLoadMore ->
+            if (shouldLoadMore && hasMoreUsers && !isLoadingMoreUsers && !isLoading && activeQuery.isNotBlank()) {
+                loadMoreUsers()
             }
         }
     }
@@ -831,6 +1109,7 @@ fun SearchScreen(
                     modifier =
                         Modifier
                             .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
                             .padding(horizontal = 16.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
@@ -842,7 +1121,7 @@ fun SearchScreen(
                                     pagerState.animateScrollToPage(tab.ordinal)
                                 }
                             },
-                            label = { Text(tab.title) },
+                            label = { Text(tab.title, maxLines = 1) },
                             shape = RoundedCornerShape(8.dp),
                             colors =
                                 FilterChipDefaults.filterChipColors(
@@ -1223,6 +1502,222 @@ fun SearchScreen(
                                                         strokeWidth = 2.dp,
                                                     )
                                                 }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            SearchTab.User -> {
+                                if (userResults.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "未找到相关用户，可输入 QQ 号或粘贴歌单链接",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        state = userListState,
+                                        contentPadding =
+                                            PaddingValues(
+                                                top = 4.dp,
+                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                                            ),
+                                    ) {
+                                        item(key = "search_users_header") {
+                                            Row(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                val hintSuffix = if (hasMoreUsers) " · 下滑加载更多" else ""
+                                                Text(
+                                                    text = "共找到 ${userResults.size} 位用户$hintSuffix",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        itemsIndexed(
+                                            userResults,
+                                            key = { idx, user ->
+                                                "${idx}_${user.encryptUin.ifBlank { user.uin.ifBlank { user.name } }}"
+                                            },
+                                        ) { _, user ->
+                                            Row(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable { openUserPlaylistsSheet(user) }
+                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                AlbumArtImage(
+                                                    coverUrl = user.avatarUrl,
+                                                    contentDescription = user.name,
+                                                    shape = CircleShape,
+                                                    modifier = Modifier.size(52.dp),
+                                                )
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = user.name,
+                                                        style = MaterialTheme.typography.titleMedium,
+                                                        color = MaterialTheme.colorScheme.onSurface,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                    Spacer(modifier = Modifier.height(2.dp))
+                                                    val subText =
+                                                        buildString {
+                                                            if (user.playlistCount > 0) append("${user.playlistCount} 个歌单")
+                                                            if (user.fansNum > 0) {
+                                                                if (isNotEmpty()) append(" · ")
+                                                                append("${user.fansNum} 粉丝")
+                                                            }
+                                                            if (user.identify.isNotBlank()) {
+                                                                if (isNotEmpty()) append(" · ")
+                                                                append(user.identify)
+                                                            }
+                                                        }
+                                                    Text(
+                                                        text = subText.ifBlank { "点击查看公开歌单" },
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (isLoadingMoreUsers) {
+                                            item(key = "user_load_more_indicator") {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 16.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(24.dp),
+                                                        strokeWidth = 2.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showUserPlaylistsSheet) {
+            ModalBottomSheet(
+                onDismissRequest = { showUserPlaylistsSheet = false },
+                sheetState =
+                    rememberBottomSheetState(
+                        initialValue = SheetValue.Hidden,
+                        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+                    ),
+            ) {
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .padding(bottom = 24.dp),
+                ) {
+                    Text(
+                        text = userSheetTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    when {
+                        isLoadingUserSheet -> {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        }
+
+                        userSheetPlaylists.isEmpty() -> {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "该用户暂无公开歌单",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        else -> {
+                            LazyColumn(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 560.dp),
+                            ) {
+                                itemsIndexed(
+                                    userSheetPlaylists,
+                                    key = { idx, pl -> "${idx}_${pl.dirId}_${pl.tid}" },
+                                ) { _, pl ->
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .clickable {
+                                                    showUserPlaylistsSheet = false
+                                                    navController.navigateToPlaylist(pl)
+                                                }.padding(vertical = 8.dp, horizontal = 4.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        AlbumArtImage(
+                                            coverUrl = pl.thumbnailPicUrl,
+                                            contentDescription = pl.name,
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.size(48.dp),
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                text = pl.name,
+                                                style = MaterialTheme.typography.bodyLarge,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                            if (pl.songCount > 0) {
+                                                Text(
+                                                    text = "${pl.songCount} 首",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
                                             }
                                         }
                                     }

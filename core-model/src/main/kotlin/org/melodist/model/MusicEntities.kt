@@ -66,6 +66,7 @@ data class Playlist(
     val tags: List<String> = emptyList(),
     val playCount: Long = 0L,
     val favCount: Long = 0L,
+    val ownerUin: Long = 0L,
 ) {
     val isPrivate: Boolean get() = dirShow == 2
     val isMyFavorite: Boolean get() = dirId == 201L || name == "我喜欢" || name == "我的喜欢"
@@ -89,6 +90,18 @@ data class PlaylistDetailResult(
     val playlist: Playlist,
     val songs: List<Song> = emptyList(),
     val totalSongNum: Int = 0,
+)
+
+@Serializable
+data class UserSummary(
+    val name: String,
+    val encryptUin: String = "",
+    val uin: String = "",
+    val avatarUrl: String = "",
+    val fansNum: Int = 0,
+    val playlistCount: Int = 0,
+    val isMyself: Boolean = false,
+    val identify: String = "",
 )
 
 @Serializable
