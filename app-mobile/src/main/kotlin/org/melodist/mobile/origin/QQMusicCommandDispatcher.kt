@@ -42,6 +42,9 @@ class QQMusicCommandDispatcher(
     @Volatile
     private var lastSearchResults: List<Song> = emptyList()
 
+    @Volatile
+    private var lastFetchedSongList: List<Song> = emptyList()
+
     private fun runOnMain(block: () -> Unit) {
         if (Looper.myLooper() == Looper.getMainLooper()) {
             block()
@@ -446,7 +449,12 @@ class QQMusicCommandDispatcher(
                             } else {
                                 safeIndex
                             }
-                        PlaybackManager.setPlaylist(matchedList, startIndex = targetIndex)
+                        val fullMatch = resolveFullPlaylistIfSubset(matchedList, matchedList[targetIndex])
+                        if (fullMatch != null) {
+                            PlaybackManager.setPlaylist(fullMatch.first, startIndex = fullMatch.second)
+                        } else {
+                            PlaybackManager.setPlaylist(matchedList, startIndex = targetIndex)
+                        }
                         return@runOnMain
                     }
                 }
@@ -651,6 +659,7 @@ class QQMusicCommandDispatcher(
                     PlaybackManager.playlist.value
                 }
             }
+        lastFetchedSongList = songs
         val array = JSONArray()
         for (song in songs) {
             array.put(JSONObject(QQMusicDataConverter.buildSongJson(context, song)))
@@ -788,6 +797,7 @@ class QQMusicCommandDispatcher(
     }
 
     private suspend fun performSongSearch(query: String): List<Song> {
+        lastFetchedSongList = emptyList()
         if (query.isBlank()) {
             val fallback =
                 PlaybackManager.playlist.value.ifEmpty {
@@ -851,6 +861,21 @@ class QQMusicCommandDispatcher(
             putBoolean("hasMore", false)
         }
     }
+
+    private fun resolveFullPlaylistIfSubset(
+        matchedList: List<Song>,
+        targetSong: Song,
+    ): Pair<List<Song>, Int>? {
+        val fullList = lastFetchedSongList
+        if (fullList.size <= matchedList.size) return null
+        val fullKeys = fullList.mapTo(HashSet(fullList.size)) { songKey(it) }
+        if (!matchedList.all { songKey(it) in fullKeys }) return null
+        val targetKey = songKey(targetSong)
+        val fullIndex = fullList.indexOfFirst { songKey(it) == targetKey }.coerceAtLeast(0)
+        return fullList to fullIndex
+    }
+
+    private fun songKey(song: Song): String = song.songMid.ifBlank { song.songId.toString() }
 
     companion object {
         private const val TAG = "MelodistQQMusicDispatcher"
