@@ -308,73 +308,19 @@ object PlaybackManager {
     private val _isTransitioning = MutableStateFlow(false)
     val isTransitioning: StateFlow<Boolean> = _isTransitioning.asStateFlow()
 
-    private var currentSongRetryCount = 0
-    private var consecutiveErrorCount = 0
-    private var audioTrackRetryCount = 0
     private var lastCustomStreamArgs: Triple<Song, String, Map<String, String>>? = null
 
     private fun handlePlaybackFailure(
         errorMsg: String,
         allowCurrentSongRetry: Boolean = true,
-    ) {
-        _isLoading.value = false
-        _isTransitioning.value = false
-        val curr = _currentSong.value
-
-        if (allowCurrentSongRetry && curr != null && currentSongRetryCount < 2) {
-            currentSongRetryCount++
-            Log.w("MelodistPlayback", "Playback failure for ${curr.name} (retry $currentSongRetryCount/2): $errorMsg")
-            _errorMessage.value = "网络加载波动，正在等待重试 ($currentSongRetryCount/2)..."
-            _isLoading.value = true
-            retryJob?.cancel()
-            retryJob =
-                scope.launch {
-                    delay(3000L)
-                    val targetSong = _currentSong.value
-                    if (targetSong?.songMid == curr.songMid) {
-                        val custom = lastCustomStreamArgs
-                        if (custom != null && custom.first.songMid == curr.songMid) {
-                            playCustomStream(custom.first, custom.second, custom.third, seekToMs = _currentPositionMs.value)
-                        } else {
-                            playSong(curr, forceTier = _currentTier.value, seekToMs = _currentPositionMs.value)
-                        }
-                    }
-                }
-            return
-        }
-
-        currentSongRetryCount = 0
-        audioTrackRetryCount = 0
-        consecutiveErrorCount++
-        if (consecutiveErrorCount >= 3) {
-            Log.w("MelodistPlayback", "Continuous playback failure reached limit (3), stopping playback.")
-            _errorMessage.value = "$errorMsg (多次尝试失败已停止)"
-            _isPlaying.value = false
-            exoPlayer?.stop()
-            consecutiveErrorCount = 0
-        } else {
-            _errorMessage.value = "$errorMsg (即将尝试下一首 $consecutiveErrorCount/3)"
-            if (remoteStateHolder.isRemoteActive.value) {
-                Log.w("MelodistPlayback", "Remote playback is active, skip local error auto-advance.")
-                return
-            }
-            if (ListenTogetherManager.isInRoom) {
-                Log.w("MelodistPlayback", "In listen together room, skip local error auto-advance.")
-                return
-            }
-            scope.launch {
-                delay(3000L)
-                playNext()
-            }
-        }
-    }
+    ) = playerEventBridge.handlePlaybackFailure(errorMsg, allowCurrentSongRetry)
 
     val isLocalPlaybackActive: Boolean
         get() = exoPlayer?.playWhenReady == true && exoPlayer?.playbackState != androidx.media3.common.Player.STATE_IDLE
 
     fun shouldHoldForeground(): Boolean {
         if (remoteStateHolder.isRemoteActive.value && _currentSong.value != null) {
-            return _isPlaying.value || _isSilentKeepAlive.value
+            return _isPlaying.value || isSilentKeepAlive.value
         }
         val player = exoPlayer ?: return false
         return player.playWhenReady || _isPlaying.value || _isLoading.value || _isTransitioning.value
@@ -396,39 +342,14 @@ object PlaybackManager {
         exoPlayer?.volume = if (muted) 0f else 1f
     }
 
-    private val _isSilentKeepAlive = MutableStateFlow(false)
-    val isSilentKeepAlive: StateFlow<Boolean> = _isSilentKeepAlive.asStateFlow()
+    private val silentKeepAlive = PlaybackSilentKeepAlive()
+    val isSilentKeepAlive: StateFlow<Boolean> = silentKeepAlive.isSilentKeepAlive
 
-    fun startSilentKeepAlive() {
-        val player = exoPlayer ?: return
-        if (_isSilentKeepAlive.value && player.isPlaying) {
-            return
-        }
-        _isSilentKeepAlive.value = true
-        player.repeatMode = Player.REPEAT_MODE_ALL
-        val silenceSource = SilenceMediaSource(86_400_000_000L)
-        player.setMediaSource(silenceSource)
-        player.prepare()
-        player.play()
-    }
+    fun startSilentKeepAlive() = silentKeepAlive.start(exoPlayer)
 
-    fun pauseSilentKeepAlive() {
-        if (!_isSilentKeepAlive.value) return
-        exoPlayer?.pause()
-    }
+    fun pauseSilentKeepAlive() = silentKeepAlive.pause(exoPlayer)
 
-    fun stopSilentKeepAlive() {
-        if (!_isSilentKeepAlive.value) {
-            exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
-            return
-        }
-        _isSilentKeepAlive.value = false
-        val player = exoPlayer ?: return
-        player.repeatMode = Player.REPEAT_MODE_OFF
-        player.stop()
-        player.clearMediaItems()
-        resetPlaybackSpeed()
-    }
+    fun stopSilentKeepAlive() = silentKeepAlive.stop(exoPlayer) { resetPlaybackSpeed() }
 
     val activeMediaId: String?
         get() = exoPlayer?.currentMediaItem?.mediaId
@@ -571,202 +492,54 @@ object PlaybackManager {
         )
     }
 
-    private val playerListener =
-        object : Player.Listener {
-            override fun onIsPlayingChanged(playing: Boolean) {
-                // 音质切换期间，忽略 ExoPlayer 内部重新加载媒体源引起的短暂 isPlaying=false 状态
-                if (_isSwitchingQuality.value && !playing && exoPlayer?.playWhenReady == true) {
-                    return
-                }
-                _isPlaying.value = playing
-                if (playing) {
-                    currentSongRetryCount = 0
-                    consecutiveErrorCount = 0
-                    audioTrackRetryCount = 0
-                } else {
-                    progressTracker.flushActivePlaybackSession()
-                    savePlaybackProgress(exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L)
-                }
-            }
-
-            override fun onMediaMetadataChanged(mediaMetadata: androidx.media3.common.MediaMetadata) {
-                try {
-                    val current = _currentSong.value ?: return
-                    val enriched = PlaybackMetadataCoordinator.enrichFromExoMetadata(current, mediaMetadata) ?: return
-
-                    Log.i("MelodistPlayback", "Enriched metadata from ExoPlayer: ${enriched.name} - ${enriched.singer} (${enriched.album})")
-                    _currentSong.value = enriched
-                    queueManager.updateSongInPlaylist(enriched)
-                    updateCurrentMediaMetadata(enriched)
-                    org.melodist.data.RecentPlaybackManager
-                        .recordSong(enriched)
-                    savePlaybackState()
-
-                    if (enriched.name != current.name || enriched.singer != current.singer) {
-                        lyricsCoordinator.loadLyricsForSong(enriched)
-                    }
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Log.w("MelodistPlayback", "Failed to apply enriched metadata from ExoPlayer", e)
-                }
-            }
-
-            override fun onMediaItemTransition(
-                mediaItem: androidx.media3.common.MediaItem?,
-                reason: Int,
-            ) {
-                if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT) {
-                    exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
-                    if (queueManager.loopMode.value != PlaybackLoopMode.SingleRepeat) {
-                        handleSongEnded()
-                    }
-                }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                when (playbackState) {
-                    Player.STATE_READY -> {
-                        _isLoading.value = false
-                        _durationMs.value = exoPlayer?.duration?.coerceAtLeast(0L) ?: 0L
-                        if (_lyrics.value.isNotEmpty()) {
-                            _currentSong.value?.let { current ->
-                                legacyMetadataSyncCallback?.invoke(current, _lyrics.value)
-                            }
-                        }
-                        if (exoPlayer?.isPlaying == true) {
-                            currentSongRetryCount = 0
-                            consecutiveErrorCount = 0
-                            audioTrackRetryCount = 0
-                        }
-                        if (_isSwitchingQuality.value) {
-                            _isSwitchingQuality.value = false
-                            _isPlaying.value = exoPlayer?.isPlaying == true
-                        }
-                        if (remoteStateHolder.isRemoteActive.value && !_isSilentKeepAlive.value) {
-                            val estimatedTvPos = remoteStateHolder.getEstimatedPositionMs(_durationMs.value)
-                            val playerPos = exoPlayer?.currentPosition?.coerceAtLeast(0L) ?: 0L
-                            if (estimatedTvPos != null && estimatedTvPos > 250L && Math.abs(estimatedTvPos - playerPos) > 250L) {
-                                exoPlayer?.seekTo(estimatedTvPos)
-                            }
-                        }
-                    }
-
-                    Player.STATE_ENDED -> {
-                        _isSwitchingQuality.value = false
-                        handleSongEnded()
-                    }
-
-                    Player.STATE_BUFFERING -> {
-                        if (!_isSwitchingQuality.value) {
-                            _isLoading.value = true
-                        }
-                    }
-
-                    Player.STATE_IDLE -> {
-                        _isSwitchingQuality.value = false
-                    }
-                }
-            }
-
-            override fun onPlayerError(error: PlaybackException) {
-                _isLoading.value = false
-                Log.e("MelodistPlayback", "ExoPlayer playback error: ${error.errorCodeName}, cause: ${error.cause?.message}", error)
-                val current = _currentSong.value
-                val curTier = _currentTier.value
-                val fallback = getFallbackTier(curTier)
-
-                val isAudioTrackError =
-                    error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_INIT_FAILED ||
-                        error.errorCode == PlaybackException.ERROR_CODE_AUDIO_TRACK_WRITE_FAILED ||
-                        error.cause is AudioSink.InitializationException ||
-                        error.cause is AudioSink.WriteException
-
-                if (isAudioTrackError && audioTrackRetryCount < 1) {
-                    audioTrackRetryCount++
-                    Log.w("MelodistPlayback", "AudioTrack/AudioSink error encountered (${error.errorCodeName}). Resetting audio pipeline and retrying...")
-                    _errorMessage.value = "音频驱动重置中，正在重试播放..."
-                    scope.launch {
-                        delay(300L)
-                        resetPlayerPipeline(restoreMediaItem = false)
-                        if (current != null) {
-                            val custom = lastCustomStreamArgs
-                            if (custom != null && custom.first.songMid == current.songMid) {
-                                playCustomStream(custom.first, custom.second, custom.third, seekToMs = _currentPositionMs.value)
-                            } else {
-                                playSong(current, forceTier = curTier, seekToMs = _currentPositionMs.value)
-                            }
-                        }
-                    }
-                    return
-                }
-
-                val isDummyUriFailure =
-                    current != null &&
-                        (
-                            exoPlayer
-                                ?.currentMediaItem
-                                ?.localConfiguration
-                                ?.uri
-                                ?.host == "cache.melodist.internal"
-                        )
-                if (isDummyUriFailure) {
-                    Log.w("MelodistPlayback", "Local cache playback failed for ${current.name}, evicting cache and falling back to network")
-                    MelodistCacheManager.evictIncompleteCacheAsync(current.songMid, curTier)
-                    scope.launch {
-                        delay(200L)
-                        playSong(current, forceTier = curTier, seekToMs = _currentPositionMs.value)
-                    }
-                    return
-                }
-
-                if (current != null && fallback != null && !isLocalOrWebDavSong(current)) {
-                    Log.w("MelodistPlayback", "Playback failed at tier $curTier, falling back to $fallback")
-                    qualityCoordinator.recordTierFailureForSong(current.songMid, curTier)
-                    _errorMessage.value = "当前音质播放失败，已自动降级为 ${AudioQualityTier.getBadge(fallback)}"
-                    scope.launch {
-                        delay(500L)
-                        switchTier(fallback, isAutoFallback = true)
-                    }
-                } else {
-                    handlePlaybackFailure("播放失败: ${error.errorCodeName}")
-                }
-            }
-
-            override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                if (tracks.containsType(androidx.media3.common.C.TRACK_TYPE_AUDIO) &&
-                    !tracks.isTypeSelected(androidx.media3.common.C.TRACK_TYPE_AUDIO)
-                ) {
-                    Log.w("MelodistPlayback", "onTracksChanged: Audio track exists but none selected (missing decoder)")
-                    handlePlaybackFailure("播放失败：当前设备缺少该音频格式解码器")
-                    return
-                }
-
-                val resolved =
-                    audioTrackResolver.resolveSelectedAudioTrack(
-                        tracks = tracks,
-                        currentSong = _currentSong.value,
-                        currentTier = _currentTier.value,
-                        probedOptions = probedQualityOptions.value,
-                    ) ?: return
-
-                _currentTrackSpec.value = resolved.trackSpec
-                if (resolved.shouldApplyTierToSong) {
-                    val currentSong = _currentSong.value
-                    Log.i(
-                        "MelodistPlayback",
-                        "onTracksChanged auto-detected tier: ${resolved.detectedTier}",
-                    )
-                    _currentTier.value = resolved.detectedTier
-                    _currentSong.value = currentSong?.copy(currentTier = resolved.detectedTier)
-                }
-            }
-        }
+    private val playerEventBridge by lazy {
+        PlaybackPlayerEventBridge(
+            scope = scope,
+            queueManager = queueManager,
+            qualityCoordinator = qualityCoordinator,
+            lyricsCoordinator = lyricsCoordinator,
+            remoteStateHolder = remoteStateHolder,
+            audioTrackResolver = audioTrackResolver,
+            getPlayer = { exoPlayer },
+            getCurrentSong = { _currentSong.value },
+            setCurrentSong = { _currentSong.value = it },
+            getCurrentTier = { _currentTier.value },
+            setCurrentTier = { _currentTier.value = it },
+            getCurrentPositionMs = { _currentPositionMs.value },
+            getDurationMs = { _durationMs.value },
+            setDurationMs = { _durationMs.value = it },
+            setIsPlaying = { _isPlaying.value = it },
+            setIsLoading = { _isLoading.value = it },
+            setIsTransitioning = { _isTransitioning.value = it },
+            isSwitchingQuality = { _isSwitchingQuality.value },
+            setSwitchingQuality = { _isSwitchingQuality.value = it },
+            setErrorMessage = { _errorMessage.value = it },
+            setCurrentTrackSpec = { _currentTrackSpec.value = it },
+            getLyrics = { _lyrics.value },
+            getProbedQualityOptions = { probedQualityOptions.value },
+            isSilentKeepAlive = { isSilentKeepAlive.value },
+            getLastCustomStreamArgs = { lastCustomStreamArgs },
+            onFlushActivePlaybackSession = { progressTracker.flushActivePlaybackSession() },
+            onSavePlaybackProgress = { pos -> savePlaybackProgress(pos) },
+            onSavePlaybackState = { savePlaybackState() },
+            onUpdateMediaMetadata = { song -> updateCurrentMediaMetadata(song) },
+            onLegacyMetadataSync = { song, lyrics -> legacyMetadataSyncCallback?.invoke(song, lyrics) },
+            onResetPlayerPipeline = { resetPlayerPipeline(restoreMediaItem = false) },
+            onPlayCustomStream = { song, url, headers, seekMs -> playCustomStream(song, url, headers, seekToMs = seekMs) },
+            onPlaySong = { song, tier, seekMs -> playSong(song, forceTier = tier, seekToMs = seekMs) },
+            onSwitchTier = { tier, isAutoFallback -> switchTier(tier, isAutoFallback = isAutoFallback) },
+            onPlayNext = { playNext() },
+            onSongEnded = { handleSongEnded() },
+            getRetryJob = { retryJob },
+            setRetryJob = { retryJob = it },
+        )
+    }
 
     private val playerPipeline: PlaybackExoPlayerPipeline =
         PlaybackExoPlayerPipeline(
             getContext = { appContext },
             usbRouter = usbRouter,
-            playerListener = playerListener,
+            playerListener = playerEventBridge.listener,
             onPlayerCreated = {
                 progressTracker.start()
             },
@@ -1211,8 +984,7 @@ object PlaybackManager {
         }
         MelodistCacheManager.onNewSongStarted(song.songMid)
         if (isSongSwitching) {
-            currentSongRetryCount = 0
-            audioTrackRetryCount = 0
+            playerEventBridge.resetCurrentSongRetries()
             preloadCoordinator.onSongChanged(song.songMid)
         }
         exoPlayer?.let { player ->
@@ -1544,10 +1316,9 @@ object PlaybackManager {
         exoPlayer?.clearMediaItems()
         MelodistCacheManager.onNewSongStarted(song.songMid)
         if (_currentSong.value?.songMid != song.songMid) {
-            currentSongRetryCount = 0
-            audioTrackRetryCount = 0
+            playerEventBridge.resetCurrentSongRetries()
         }
-        consecutiveErrorCount = 0
+        playerEventBridge.resetConsecutiveErrors()
         playJob?.cancel()
         retryJob?.cancel()
         switchQualityJob?.cancel()
@@ -1649,57 +1420,30 @@ object PlaybackManager {
         availableTiers: Set<AudioQualityTier> = emptySet(),
         isRadioMode: Boolean = false,
         lyricOffsetMs: Long = 0L,
-    ) {
-        val prevLocalSong = _currentSong.value
-        if (song != null) {
-            _currentSong.value = song
-            if (lyricOffsetMs != 0L) {
-                _currentLyricOffsetMs.value = lyricOffsetMs
-            } else if (org.melodist.data.LyricCacheManager
-                    .hasLyricOffsetRecord(song.songMid)
-            ) {
-                _currentLyricOffsetMs.value =
-                    org.melodist.data.LyricCacheManager
-                        .getLyricOffsetMs(song.songMid)
-            }
-            if (prevLocalSong?.songMid != song.songMid) {
-                loadLyricsForSong(song)
-            }
-            if (currentIndex >= 0 && currentIndex < queueManager.playlist.value.size) {
-                queueManager.setCurrentIndex(currentIndex)
-            } else {
-                val idx = queueManager.playlist.value.indexOfFirst { it.songMid == song.songMid }
-                if (idx >= 0) {
-                    queueManager.setCurrentIndex(idx)
-                }
-            }
-        }
-        remoteStateHolder.setRemotePrevSong(prevSong)
-        remoteStateHolder.setRemoteNextSong(nextSong)
-        queueManager.setRadioMode(isRadioMode)
-        if (currentTier != null) {
-            _currentTier.value = currentTier
-        }
-        if (availableTiers.isNotEmpty()) {
-            qualityCoordinator.updateAvailableTiers(availableTiers)
-        }
-        if (!loopModeName.isNullOrBlank()) {
-            try {
-                queueManager.setLoopMode(PlaybackLoopMode.valueOf(loopModeName))
-            } catch (e: Throwable) {
-                if (e is CancellationException) throw e
-                Log.w("PlaybackLoopMode", "Operation failed", e)
-            }
-        }
-        if (song != null) {
-            _isPlaying.value = isPlaying
-            _currentPositionMs.value = positionMs
-            remoteStateHolder.updateSyncTimeline(positionMs, isPlaying)
-            if (durationMs > 0L) {
-                _durationMs.value = durationMs
-            }
-        }
-    }
+    ) = remoteStateHolder.syncPlaybackState(
+        song = song,
+        isPlaying = isPlaying,
+        positionMs = positionMs,
+        durationMs = durationMs,
+        currentIndex = currentIndex,
+        loopModeName = loopModeName,
+        prevSong = prevSong,
+        nextSong = nextSong,
+        currentTier = currentTier,
+        availableTiers = availableTiers,
+        isRadioMode = isRadioMode,
+        lyricOffsetMs = lyricOffsetMs,
+        queueManager = queueManager,
+        qualityCoordinator = qualityCoordinator,
+        getCurrentSong = { _currentSong.value },
+        setCurrentSong = { _currentSong.value = it },
+        setLyricOffsetMs = { _currentLyricOffsetMs.value = it },
+        setCurrentTier = { _currentTier.value = it },
+        setIsPlaying = { _isPlaying.value = it },
+        setCurrentPositionMs = { _currentPositionMs.value = it },
+        setDurationMs = { _durationMs.value = it },
+        onLoadLyrics = { loadLyricsForSong(it) },
+    )
 
     /**
      * 接管模式下触发切歌时的本地乐观曲目推进
@@ -1707,31 +1451,16 @@ object PlaybackManager {
     fun optimisticSwitchRemoteTrack(
         targetSong: Song,
         isNext: Boolean,
-    ) {
-        if (!remoteStateHolder.isRemoteActive.value) return
-        val current = _currentSong.value
-        _currentSong.value = targetSong
-        _currentPositionMs.value = 0L
-        _durationMs.value = 0L
-        loadLyricsForSong(targetSong)
-        val list = queueManager.playlist.value
-        val idx = list.indexOfFirst { it.songMid == targetSong.songMid }
-        if (idx >= 0) {
-            queueManager.setCurrentIndex(idx)
-            val newPrev = if (isNext) current else (if (idx - 1 in list.indices) list[idx - 1] else null)
-            val newNext = if (!isNext) current else (if (idx + 1 in list.indices) list[idx + 1] else null)
-            remoteStateHolder.setRemotePrevSong(newPrev)
-            remoteStateHolder.setRemoteNextSong(newNext)
-        } else {
-            if (isNext) {
-                remoteStateHolder.setRemotePrevSong(current)
-                remoteStateHolder.setRemoteNextSong(null)
-            } else {
-                remoteStateHolder.setRemotePrevSong(null)
-                remoteStateHolder.setRemoteNextSong(current)
-            }
-        }
-    }
+    ) = remoteStateHolder.optimisticSwitchTrack(
+        targetSong = targetSong,
+        isNext = isNext,
+        queueManager = queueManager,
+        getCurrentSong = { _currentSong.value },
+        setCurrentSong = { _currentSong.value = it },
+        setCurrentPositionMs = { _currentPositionMs.value = it },
+        setDurationMs = { _durationMs.value = it },
+        onLoadLyrics = { loadLyricsForSong(it) },
+    )
 
     /**
      * 同步远端设备推送的播放队列与当前曲目索引。

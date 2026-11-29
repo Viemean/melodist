@@ -124,161 +124,6 @@ import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
 
-enum class SearchTab(
-    val title: String,
-) {
-    Song("歌曲"),
-    Playlist("歌单"),
-    Album("专辑"),
-    Artist("歌手"),
-    User("用户"),
-}
-
-class SearchScreenState {
-    val queryState = TextFieldState()
-    var query by mutableStateOf("")
-    var currentTab by mutableStateOf(SearchTab.Song)
-    var historyKeywords by mutableStateOf(SearchKeywordHistoryManager.getKeywords())
-
-    val songListState =
-        androidx.compose.foundation.lazy
-            .LazyListState()
-    val playlistListState =
-        androidx.compose.foundation.lazy
-            .LazyListState()
-    val albumListState =
-        androidx.compose.foundation.lazy
-            .LazyListState()
-    val artistListState =
-        androidx.compose.foundation.lazy
-            .LazyListState()
-    val userListState =
-        androidx.compose.foundation.lazy
-            .LazyListState()
-
-    var songResults by mutableStateOf<List<Song>>(emptyList())
-    var playlistResults by mutableStateOf<List<Playlist>>(emptyList())
-    var albumResults by mutableStateOf<List<Album>>(emptyList())
-    var artistResults by mutableStateOf<List<Artist>>(emptyList())
-    var userResults by mutableStateOf<List<UserSummary>>(emptyList())
-
-    var songPage by mutableIntStateOf(1)
-    var playlistPage by mutableIntStateOf(1)
-    var albumPage by mutableIntStateOf(1)
-    var artistPage by mutableIntStateOf(1)
-    var userPage by mutableIntStateOf(1)
-
-    var hasMoreSongs by mutableStateOf(true)
-    var hasMorePlaylists by mutableStateOf(true)
-    var hasMoreAlbums by mutableStateOf(true)
-    var hasMoreArtists by mutableStateOf(true)
-    var hasMoreUsers by mutableStateOf(true)
-
-    var isLoadingMoreSongs by mutableStateOf(false)
-    var isLoadingMorePlaylists by mutableStateOf(false)
-    var isLoadingMoreAlbums by mutableStateOf(false)
-    var isLoadingMoreArtists by mutableStateOf(false)
-    var isLoadingMoreUsers by mutableStateOf(false)
-
-    var activeQuery by mutableStateOf("")
-    var loadedTabs by mutableStateOf<Set<SearchTab>>(emptySet())
-    var isLoading by mutableStateOf(false)
-    val preloadedUserPlaylists = mutableMapOf<String, List<Playlist>>()
-    var hasSearched by mutableStateOf(false)
-    var suggestions by mutableStateOf<List<String>>(emptyList())
-    var showSuggestions by mutableStateOf(false)
-    var focusAndSelectOnEntry by mutableStateOf(false)
-
-    fun clearSearch() {
-        query = ""
-        queryState.clearText()
-        hasSearched = false
-        activeQuery = ""
-        suggestions = emptyList()
-        showSuggestions = false
-        songResults = emptyList()
-        playlistResults = emptyList()
-        albumResults = emptyList()
-        artistResults = emptyList()
-        userResults = emptyList()
-        loadedTabs = emptySet()
-        songPage = 1
-        playlistPage = 1
-        albumPage = 1
-        artistPage = 1
-        userPage = 1
-        hasMoreSongs = true
-        hasMorePlaylists = true
-        hasMoreAlbums = true
-        hasMoreArtists = true
-        hasMoreUsers = true
-        isLoadingMoreSongs = false
-        isLoadingMorePlaylists = false
-        isLoadingMoreAlbums = false
-        isLoadingMoreArtists = false
-        isLoadingMoreUsers = false
-    }
-
-    fun reset() {
-        clearSearch()
-        currentTab = SearchTab.Song
-    }
-}
-
-private class SearchSongPaginationSource(
-    private val searchState: SearchScreenState,
-    private val apiService: MusicApiService,
-    private val targetQuery: String,
-) : QueuePaginationSource {
-    override val hasMore: Boolean
-        get() = searchState.hasMoreSongs && searchState.activeQuery == targetQuery
-
-    override val isLoadingMore: Boolean
-        get() = searchState.isLoadingMoreSongs
-
-    override suspend fun loadMore(): List<Song> {
-        if (searchState.isLoadingMoreSongs ||
-            !searchState.hasMoreSongs ||
-            searchState.isLoading ||
-            targetQuery.isBlank() ||
-            searchState.activeQuery != targetQuery
-        ) {
-            return emptyList()
-        }
-        searchState.isLoadingMoreSongs = true
-        val nextPage = searchState.songPage + 1
-        val nextList =
-            withContext(Dispatchers.IO) {
-                try {
-                    apiService.search(targetQuery, page = nextPage, pageSize = 30)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("SearchScreen", "Failed to load more songs for query: $targetQuery, page: $nextPage", e)
-                    emptyList()
-                }
-            }
-        val newUnique =
-            if (nextList.isEmpty()) {
-                searchState.hasMoreSongs = false
-                emptyList()
-            } else {
-                val existingMids = searchState.songResults.map { it.songMid }.toSet()
-                val filtered = nextList.filter { it.songMid !in existingMids }
-                if (filtered.isEmpty() || nextList.size < 30) {
-                    searchState.hasMoreSongs = false
-                }
-                filtered
-            }
-        if (newUnique.isNotEmpty()) {
-            searchState.songResults = searchState.songResults + newUnique
-            searchState.songPage = nextPage
-        }
-        searchState.isLoadingMoreSongs = false
-        return newUnique
-    }
-}
-
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun SearchScreen(
@@ -978,126 +823,27 @@ fun SearchScreen(
             }
 
             if (searchState.showSuggestions && searchState.suggestions.isNotEmpty()) {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding =
-                        PaddingValues(
-                            start = 16.dp,
-                            end = 16.dp,
-                            top = 4.dp,
-                            bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                        ),
-                ) {
-                    itemsIndexed(
-                        items = searchState.suggestions,
-                        key = { index, item -> "${index}_$item" },
-                    ) { _, suggestion ->
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        searchState.queryState.setTextAndPlaceCursorAtEnd(suggestion)
-                                        executeSearch(suggestion, currentTab)
-                                    }.padding(horizontal = 12.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Search,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                text = suggestion,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
+                SearchSuggestionsList(
+                    suggestions = searchState.suggestions,
+                    bottomPadding = contentPadding.calculateBottomPadding(),
+                    onSelectSuggestion = { suggestion ->
+                        searchState.queryState.setTextAndPlaceCursorAtEnd(suggestion)
+                        executeSearch(suggestion, currentTab)
+                    },
+                )
             } else if (!hasSearched) {
-                // 未发起搜索时展示搜索历史
-                if (historyKeywords.isNotEmpty()) {
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "搜索历史",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            IconButton(
-                                onClick = {
-                                    SearchKeywordHistoryManager.clearKeywords()
-                                    historyKeywords = emptyList()
-                                },
-                                modifier = Modifier.size(36.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "清除搜索记录",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(10.dp))
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            historyKeywords.forEach { keyword ->
-                                Surface(
-                                    modifier =
-                                        Modifier
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable {
-                                                searchState.queryState.setTextAndPlaceCursorAtEnd(keyword)
-                                                executeSearch(keyword, SearchTab.Song)
-                                            },
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(16.dp),
-                                ) {
-                                    Text(
-                                        text = keyword,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = "输入歌曲名、歌手、歌单或专辑开始搜索",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                        )
-                    }
-                }
+                SearchHistoryPanel(
+                    historyKeywords = historyKeywords,
+                    onClearHistory = {
+                        SearchKeywordHistoryManager.clearKeywords()
+                        historyKeywords = emptyList()
+                    },
+                    onSelectKeyword = { keyword ->
+                        searchState.queryState.setTextAndPlaceCursorAtEnd(keyword)
+                        executeSearch(keyword, SearchTab.Song)
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             } else {
                 val pagerState =
                     rememberPagerState(
@@ -1229,428 +975,50 @@ fun SearchScreen(
                             }
 
                             SearchTab.Playlist -> {
-                                if (playlistResults.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "未找到相关歌单",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        state = playlistListState,
-                                        contentPadding =
-                                            PaddingValues(
-                                                top = 4.dp,
-                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                            ),
-                                    ) {
-                                        item(key = "search_playlists_header") {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                val hintSuffix = if (hasMorePlaylists) " · 下滑加载更多" else ""
-                                                Text(
-                                                    text = "共找到 ${playlistResults.size} 个歌单$hintSuffix",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        itemsIndexed(playlistResults, key = { _, pl -> pl.dirId }) { _, playlist ->
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .combinedClickable(
-                                                            onClick = { navController.navigateToPlaylist(playlist) },
-                                                            onLongClick = { selectedPlaylistForAction = playlist },
-                                                        ).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                AlbumArtImage(
-                                                    coverUrl = playlist.thumbnailPicUrl,
-                                                    contentDescription = playlist.name,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.size(52.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = playlist.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    Text(
-                                                        text = "${playlist.songCount} 首歌曲",
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                                IconButton(onClick = { selectedPlaylistForAction = playlist }) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.MoreVert,
-                                                        contentDescription = "更多操作",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (isLoadingMorePlaylists) {
-                                            item(key = "playlist_load_more_indicator") {
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(vertical = 16.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                SearchPlaylistResults(
+                                    playlists = playlistResults,
+                                    listState = playlistListState,
+                                    hasMore = hasMorePlaylists,
+                                    isLoadingMore = isLoadingMorePlaylists,
+                                    bottomPadding = contentPadding.calculateBottomPadding(),
+                                    onPlaylistClick = { navController.navigateToPlaylist(it) },
+                                    onPlaylistAction = { selectedPlaylistForAction = it },
+                                )
                             }
 
                             SearchTab.Album -> {
-                                if (albumResults.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "未找到相关专辑",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        state = albumListState,
-                                        contentPadding =
-                                            PaddingValues(
-                                                top = 4.dp,
-                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                            ),
-                                    ) {
-                                        item(key = "search_albums_header") {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                val hintSuffix = if (hasMoreAlbums) " · 下滑加载更多" else ""
-                                                Text(
-                                                    text = "共找到 ${albumResults.size} 张专辑$hintSuffix",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        itemsIndexed(albumResults, key = { _, album -> album.mid.ifBlank { album.id.toString() } }) { _, album ->
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .combinedClickable(
-                                                            onClick = { navController.navigateToAlbum(album.mid, album.name) },
-                                                            onLongClick = { selectedAlbumForAction = album },
-                                                        ).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                AlbumArtImage(
-                                                    coverUrl = album.coverUrl,
-                                                    contentDescription = album.name,
-                                                    shape = RoundedCornerShape(8.dp),
-                                                    modifier = Modifier.size(52.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = album.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    val subText =
-                                                        buildString {
-                                                            if (album.artist.isNotBlank()) append(album.artist)
-                                                            if (album.songCount > 0) {
-                                                                if (isNotEmpty()) append(" · ")
-                                                                append("${album.songCount} 首")
-                                                            }
-                                                        }
-                                                    Text(
-                                                        text = subText.ifBlank { "专辑" },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                                IconButton(onClick = { selectedAlbumForAction = album }) {
-                                                    Icon(
-                                                        imageVector = Icons.Rounded.MoreVert,
-                                                        contentDescription = "更多操作",
-                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (isLoadingMoreAlbums) {
-                                            item(key = "album_load_more_indicator") {
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(vertical = 16.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                SearchAlbumResults(
+                                    albums = albumResults,
+                                    listState = albumListState,
+                                    hasMore = hasMoreAlbums,
+                                    isLoadingMore = isLoadingMoreAlbums,
+                                    bottomPadding = contentPadding.calculateBottomPadding(),
+                                    onAlbumClick = { navController.navigateToAlbum(it.mid, it.name) },
+                                    onAlbumAction = { selectedAlbumForAction = it },
+                                )
                             }
 
                             SearchTab.Artist -> {
-                                if (artistResults.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "未找到相关歌手",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        state = artistListState,
-                                        contentPadding =
-                                            PaddingValues(
-                                                top = 4.dp,
-                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                            ),
-                                    ) {
-                                        item(key = "search_artists_header") {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                val hintSuffix = if (hasMoreArtists) " · 下滑加载更多" else ""
-                                                Text(
-                                                    text = "共找到 ${artistResults.size} 位歌手$hintSuffix",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        itemsIndexed(
-                                            artistResults,
-                                            key = { _, artist -> artist.mid.ifBlank { artist.id.toString() } },
-                                        ) { _, artist ->
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .combinedClickable(
-                                                            onClick = { navController.navigateToArtist(artist.mid, artist.name) },
-                                                            onLongClick = { selectedArtistForAction = artist },
-                                                        ).padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                AlbumArtImage(
-                                                    coverUrl = artist.avatarUrl,
-                                                    contentDescription = artist.name,
-                                                    shape = CircleShape,
-                                                    modifier = Modifier.size(52.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = artist.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    val subText =
-                                                        buildString {
-                                                            if (artist.songCount > 0) append("${artist.songCount} 首歌")
-                                                            if (artist.albumCount > 0) {
-                                                                if (isNotEmpty()) append(" · ")
-                                                                append("${artist.albumCount} 张专辑")
-                                                            }
-                                                        }
-                                                    Text(
-                                                        text = subText.ifBlank { "歌手" },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (isLoadingMoreArtists) {
-                                            item(key = "artist_load_more_indicator") {
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(vertical = 16.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                SearchArtistResults(
+                                    artists = artistResults,
+                                    listState = artistListState,
+                                    hasMore = hasMoreArtists,
+                                    isLoadingMore = isLoadingMoreArtists,
+                                    bottomPadding = contentPadding.calculateBottomPadding(),
+                                    onArtistClick = { navController.navigateToArtist(it.mid, it.name) },
+                                    onArtistAction = { selectedArtistForAction = it },
+                                )
                             }
 
                             SearchTab.User -> {
-                                if (userResults.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier.fillMaxSize(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Text(
-                                            text = "未找到相关用户，可输入 QQ 号或粘贴歌单链接",
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                } else {
-                                    LazyColumn(
-                                        modifier = Modifier.fillMaxSize(),
-                                        state = userListState,
-                                        contentPadding =
-                                            PaddingValues(
-                                                top = 4.dp,
-                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                            ),
-                                    ) {
-                                        item(key = "search_users_header") {
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                val hintSuffix = if (hasMoreUsers) " · 下滑加载更多" else ""
-                                                Text(
-                                                    text = "共找到 ${userResults.size} 位用户$hintSuffix",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                        itemsIndexed(
-                                            userResults,
-                                            key = { idx, user ->
-                                                "${idx}_${user.encryptUin.ifBlank { user.uin.ifBlank { user.name } }}"
-                                            },
-                                        ) { _, user ->
-                                            Row(
-                                                modifier =
-                                                    Modifier
-                                                        .fillMaxWidth()
-                                                        .clickable { openUserPlaylistsSheet(user) }
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                            ) {
-                                                AlbumArtImage(
-                                                    coverUrl = user.avatarUrl,
-                                                    contentDescription = user.name,
-                                                    shape = CircleShape,
-                                                    modifier = Modifier.size(52.dp),
-                                                )
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = user.name,
-                                                        style = MaterialTheme.typography.titleMedium,
-                                                        color = MaterialTheme.colorScheme.onSurface,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                    Spacer(modifier = Modifier.height(2.dp))
-                                                    val subText =
-                                                        buildString {
-                                                            if (user.playlistCount > 0) append("${user.playlistCount} 个歌单")
-                                                            if (user.fansNum > 0) {
-                                                                if (isNotEmpty()) append(" · ")
-                                                                append("${user.fansNum} 粉丝")
-                                                            }
-                                                            if (user.identify.isNotBlank()) {
-                                                                if (isNotEmpty()) append(" · ")
-                                                                append(user.identify)
-                                                            }
-                                                        }
-                                                    Text(
-                                                        text = subText.ifBlank { "点击查看公开歌单" },
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                        if (isLoadingMoreUsers) {
-                                            item(key = "user_load_more_indicator") {
-                                                Box(
-                                                    modifier =
-                                                        Modifier
-                                                            .fillMaxWidth()
-                                                            .padding(vertical = 16.dp),
-                                                    contentAlignment = Alignment.Center,
-                                                ) {
-                                                    CircularProgressIndicator(
-                                                        modifier = Modifier.size(24.dp),
-                                                        strokeWidth = 2.dp,
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
+                                SearchUserResults(
+                                    users = userResults,
+                                    listState = userListState,
+                                    hasMore = hasMoreUsers,
+                                    isLoadingMore = isLoadingMoreUsers,
+                                    bottomPadding = contentPadding.calculateBottomPadding(),
+                                    onUserClick = { openUserPlaylistsSheet(it) },
+                                )
                             }
                         }
                     }
@@ -1659,109 +1027,16 @@ fun SearchScreen(
         }
 
         if (showUserPlaylistsSheet) {
-            ModalBottomSheet(
+            UserPlaylistsBottomSheet(
+                title = userSheetTitle,
+                isLoading = isLoadingUserSheet,
+                playlists = userSheetPlaylists,
+                onSelectPlaylist = { pl ->
+                    showUserPlaylistsSheet = false
+                    navController.navigateToPlaylist(pl)
+                },
                 onDismissRequest = { showUserPlaylistsSheet = false },
-                sheetState =
-                    rememberBottomSheetState(
-                        initialValue = SheetValue.Hidden,
-                        enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-                    ),
-            ) {
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp)
-                            .padding(bottom = 24.dp),
-                ) {
-                    Text(
-                        text = userSheetTitle,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    when {
-                        isLoadingUserSheet -> {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(180.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                CircularProgressIndicator()
-                            }
-                        }
-
-                        userSheetPlaylists.isEmpty() -> {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(140.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    text = "该用户暂无公开歌单",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-
-                        else -> {
-                            LazyColumn(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 560.dp),
-                            ) {
-                                itemsIndexed(
-                                    userSheetPlaylists,
-                                    key = { idx, pl -> "${idx}_${pl.dirId}_${pl.tid}" },
-                                ) { _, pl ->
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .clickable {
-                                                    showUserPlaylistsSheet = false
-                                                    navController.navigateToPlaylist(pl)
-                                                }.padding(vertical = 8.dp, horizontal = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        AlbumArtImage(
-                                            coverUrl = pl.thumbnailPicUrl,
-                                            contentDescription = pl.name,
-                                            shape = RoundedCornerShape(8.dp),
-                                            modifier = Modifier.size(48.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(
-                                                text = pl.name,
-                                                style = MaterialTheme.typography.bodyLarge,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                            if (pl.songCount > 0) {
-                                                Text(
-                                                    text = "${pl.songCount} 首",
-                                                    style = MaterialTheme.typography.bodySmall,
-                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            )
         }
 
         selectedPlaylistForAction?.let { playlist ->
@@ -1881,127 +1156,6 @@ fun SearchScreen(
                 },
                 onDismissRequest = { selectedArtistForAction = null },
             )
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SearchMediaActionSheet(
-    coverUrl: String,
-    title: String,
-    subtitle: String,
-    coverShape: Shape,
-    shareText: String,
-    primaryActionLabel: String,
-    primaryActionIcon: ImageVector,
-    isPrimaryDestructive: Boolean,
-    onPrimaryAction: () -> Unit,
-    onDismissRequest: () -> Unit,
-) {
-    val context = LocalContext.current
-    val sheetState =
-        rememberBottomSheetState(
-            initialValue = SheetValue.Hidden,
-            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
-        )
-    ModalBottomSheet(
-        onDismissRequest = onDismissRequest,
-        sheetState = sheetState,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-        ) {
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                AlbumArtImage(
-                    coverUrl = coverUrl,
-                    contentDescription = title,
-                    shape = coverShape,
-                    modifier = Modifier.size(48.dp),
-                )
-                Spacer(modifier = Modifier.width(14.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            clipboard.setPrimaryClip(ClipData.newPlainText("share", shareText))
-                            Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
-                            onDismissRequest()
-                        }.padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "分享链接",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(24.dp),
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = "分享链接",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            val actionColor =
-                if (isPrimaryDestructive) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.onSurface
-                }
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onPrimaryAction)
-                        .padding(horizontal = 20.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    imageVector = primaryActionIcon,
-                    contentDescription = primaryActionLabel,
-                    tint = actionColor,
-                    modifier = Modifier.size(24.dp),
-                )
-                Spacer(modifier = Modifier.width(16.dp))
-                Text(
-                    text = primaryActionLabel,
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = actionColor,
-                )
-            }
         }
     }
 }

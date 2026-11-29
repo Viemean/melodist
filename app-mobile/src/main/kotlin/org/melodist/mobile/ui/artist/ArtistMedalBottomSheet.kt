@@ -1,0 +1,431 @@
+package org.melodist.mobile.ui.artist
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.MilitaryTech
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.model.ArtistMedalInfo
+import org.melodist.model.ArtistMedalSummary
+
+private fun mapMedalBtnStateText(btnState: Int): String =
+    when (btnState) {
+        1 -> "佩戴中"
+        2 -> "未佩戴"
+        3 -> "加速中"
+        4 -> "未加速"
+        5 -> "关注后领取"
+        6, 7, 8 -> "未领取"
+        else -> ""
+    }
+
+@Composable
+private fun MedalInfoRow(
+    label: String,
+    value: String,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun ArtistMedalBottomSheet(
+    artistName: String,
+    medalInfo: ArtistMedalInfo?,
+    isLoading: Boolean,
+    isClaiming: Boolean,
+    showingAllMedals: Boolean,
+    allMedals: List<ArtistMedalSummary>,
+    isLoadingAllMedals: Boolean,
+    onClaimMedal: (String) -> Unit,
+    onOpenAllMedals: () -> Unit,
+    onBackToDetail: () -> Unit,
+    onSelectMedal: (ArtistMedalSummary) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+        ) {
+            AnimatedContent(
+                targetState = showingAllMedals,
+                transitionSpec = {
+                    (fadeIn(tween(180)) togetherWith fadeOut(tween(140)))
+                        .using(SizeTransform(clip = false))
+                },
+                label = "ArtistMedalSheetTransition",
+            ) { showAll ->
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    when {
+                        showAll -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (allMedals.isNotEmpty()) "全部乐迷勋章 (${allMedals.size})" else "全部乐迷勋章",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                TextButton(onClick = onBackToDetail) {
+                                    Text("返回")
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            when {
+                                isLoadingAllMedals -> {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(160.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                                    }
+                                }
+
+                                allMedals.isEmpty() -> {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .height(140.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "暂无已获得的乐迷勋章",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+
+                                else -> {
+                                    LazyVerticalGrid(
+                                        columns = GridCells.Fixed(3),
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .heightIn(max = 520.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                                        contentPadding = PaddingValues(bottom = 12.dp),
+                                    ) {
+                                        items(allMedals, key = { it.medalId }) { item ->
+                                            Column(
+                                                modifier =
+                                                    Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .clickable { onSelectMedal(item) }
+                                                        .padding(vertical = 6.dp, horizontal = 4.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                            ) {
+                                                AlbumArtImage(
+                                                    coverUrl = item.picUrl,
+                                                    contentDescription = item.name,
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.size(64.dp),
+                                                )
+                                                Spacer(modifier = Modifier.height(6.dp))
+                                                Text(
+                                                    text = item.name,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                Text(
+                                                    text = "Lv.${item.level}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        isLoading -> {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator(modifier = Modifier.size(28.dp), strokeWidth = 2.5.dp)
+                            }
+                        }
+
+                        medalInfo == null -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                TextButton(onClick = onOpenAllMedals) {
+                                    Text("全部勋章")
+                                }
+                            }
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(100.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = "该歌手暂未开放乐迷勋章",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                if (medalInfo.picUrl.isNotBlank()) {
+                                    AlbumArtImage(
+                                        coverUrl = medalInfo.picUrl,
+                                        contentDescription = medalInfo.name.ifBlank { artistName },
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.size(56.dp),
+                                    )
+                                } else {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        modifier = Modifier.size(56.dp),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.MilitaryTech,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.size(28.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = medalInfo.name.ifBlank { artistName },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val currentAccText =
+                                        medalInfo.accTitle
+                                            .substringBefore("，")
+                                            .substringBefore(",")
+                                            .trim()
+                                    if (currentAccText.isNotBlank()) {
+                                        Spacer(modifier = Modifier.height(2.dp))
+                                        Text(
+                                            text = currentAccText,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                TextButton(onClick = onOpenAllMedals) {
+                                    Text("全部勋章")
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(16.dp))
+
+                            val levelText =
+                                if (medalInfo.level > 0) {
+                                    if (medalInfo.sectionAlias.isNotBlank()) {
+                                        "Lv.${medalInfo.level} · ${medalInfo.sectionAlias}"
+                                    } else {
+                                        "Lv.${medalInfo.level}"
+                                    }
+                                } else {
+                                    "未获得"
+                                }
+                            val fanValueText =
+                                medalInfo.proportionText.ifBlank {
+                                    if (medalInfo.upperLimit > 0) {
+                                        "${medalInfo.currentValue}/${medalInfo.upperLimit}"
+                                    } else {
+                                        "${medalInfo.currentValue}"
+                                    }
+                                }
+                            val stateText = mapMedalBtnStateText(medalInfo.btnState)
+
+                            MedalInfoRow("勋章等级", levelText)
+                            Spacer(modifier = Modifier.height(10.dp))
+                            MedalInfoRow("乐迷值", fanValueText)
+
+                            if (medalInfo.upperLimit > 0) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                val progress = (medalInfo.currentValue.toFloat() / medalInfo.upperLimit.toFloat()).coerceIn(0f, 1f)
+                                LinearProgressIndicator(
+                                    progress = { progress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
+
+                            if (stateText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                MedalInfoRow("状态", stateText)
+                            }
+
+                            if (medalInfo.honors.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                MedalInfoRow("地区排行", medalInfo.honors.joinToString(" · "))
+                            }
+
+                            if (medalInfo.countyRankTitle.isNotBlank() && medalInfo.countyRankText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                MedalInfoRow(medalInfo.countyRankTitle, medalInfo.countyRankText)
+                            }
+
+                            if (medalInfo.followDate.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                MedalInfoRow("关注日期", medalInfo.followDate)
+                            }
+
+                            if (medalInfo.stats.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(14.dp))
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 12.dp, horizontal = 8.dp),
+                                        horizontalArrangement = Arrangement.SpaceEvenly,
+                                    ) {
+                                        medalInfo.stats.forEach { stat ->
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Text(
+                                                    text = stat.value,
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface,
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = stat.title,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            val showDisabledClaim = medalInfo.btnState == 5
+                            val showEnabledClaim = medalInfo.btnState in 6..8
+                            if (showDisabledClaim || showEnabledClaim) {
+                                Spacer(modifier = Modifier.height(16.dp))
+                                Button(
+                                    onClick = { onClaimMedal(medalInfo.medalId) },
+                                    enabled = showEnabledClaim && !isClaiming,
+                                    modifier = Modifier.fillMaxWidth(),
+                                ) {
+                                    Text(
+                                        text =
+                                            when {
+                                                isClaiming -> "领取中..."
+                                                showDisabledClaim -> "关注后领取"
+                                                else -> "领取勋章"
+                                            },
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

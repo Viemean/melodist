@@ -298,6 +298,90 @@ fun FullPlayerSheet(
     var accumulatedDragY by remember { mutableFloatStateOf(0f) }
     val density = LocalDensity.current
 
+    val verticalDismissModifier: (Boolean) -> Modifier = { enabled ->
+        Modifier.pointerInput(displayMode, enabled) {
+            if (enabled) {
+                detectVerticalDragGestures(
+                    onDragStart = {
+                        accumulatedDragY = 0f
+                        verticalVelocityTracker.resetTracking()
+                        onDragStart?.invoke()
+                    },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        accumulatedDragY += dragAmount
+                        verticalVelocityTracker.addPosition(change.uptimeMillis, Offset(0f, accumulatedDragY))
+                        if (onDragDown != null) {
+                            onDragDown(dragAmount)
+                        } else {
+                            coroutineScope.launch {
+                                internalSheetOffsetY.snapTo((internalSheetOffsetY.value + dragAmount).coerceAtLeast(0f))
+                            }
+                        }
+                    },
+                    onDragEnd = {
+                        val velocityY = verticalVelocityTracker.calculateVelocity().y
+                        if (onDragDownEnd != null) {
+                            onDragDownEnd(velocityY)
+                        } else {
+                            val currentOffset = internalSheetOffsetY.value
+                            val dismissThreshold = (size.height * 0.32f).coerceAtLeast(with(density) { 72.dp.toPx() })
+                            val shouldDismiss =
+                                when {
+                                    velocityY > 500f -> true
+                                    velocityY < -400f -> false
+                                    else -> currentOffset > dismissThreshold
+                                }
+                            if (shouldDismiss) {
+                                coroutineScope.launch {
+                                    internalSheetOffsetY.animateTo(size.height.toFloat(), tween(200, easing = FastOutSlowInEasing))
+                                    onCollapse()
+                                    internalSheetOffsetY.snapTo(0f)
+                                }
+                            } else {
+                                coroutineScope.launch {
+                                    internalSheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                                }
+                            }
+                        }
+                    },
+                    onDragCancel = {
+                        if (onDragDownCancel != null) {
+                            onDragDownCancel()
+                        } else {
+                            coroutineScope.launch {
+                                internalSheetOffsetY.animateTo(0f)
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
+    val handleTogglePlayPause: () -> Unit = {
+        if (isMuted) {
+            PlaybackManager.setMuted(false)
+            val preferred = PlaybackManager.preferredTier.value
+            if (PlaybackManager.currentTier.value != preferred) {
+                PlaybackManager.switchTier(preferred)
+            } else if (!isPlaying) {
+                onTogglePlayPause()
+            }
+        } else {
+            onTogglePlayPause()
+        }
+    }
+
+    val openQualitySheetAction: () -> Unit = {
+        if (isListenTogetherTrial) {
+            PlaybackManager.notifyUser("试听音乐不支持切换音质哦")
+        } else if (!PlaybackManager.isPureLocalOrWebDavSong(song)) {
+            PlaybackManager.ensureQualityProbed()
+            showQualitySheet = true
+        }
+    }
+
     Box(
         modifier =
             modifier
@@ -314,792 +398,74 @@ fun FullPlayerSheet(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
                     onClick = {},
-                ).pointerInput(displayMode) {
-                    if (displayMode == PlayerDisplayMode.Cover) {
-                        detectVerticalDragGestures(
-                            onDragStart = {
-                                accumulatedDragY = 0f
-                                verticalVelocityTracker.resetTracking()
-                                onDragStart?.invoke()
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                accumulatedDragY += dragAmount
-                                verticalVelocityTracker.addPosition(change.uptimeMillis, Offset(0f, accumulatedDragY))
-                                if (onDragDown != null) {
-                                    onDragDown(dragAmount)
-                                } else {
-                                    coroutineScope.launch {
-                                        internalSheetOffsetY.snapTo((internalSheetOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                    }
-                                }
-                            },
-                            onDragEnd = {
-                                val velocityY = verticalVelocityTracker.calculateVelocity().y
-                                if (onDragDownEnd != null) {
-                                    onDragDownEnd(velocityY)
-                                } else {
-                                    val currentOffset = internalSheetOffsetY.value
-                                    val dismissThreshold = (size.height * 0.32f).coerceAtLeast(with(density) { 72.dp.toPx() })
-                                    val shouldDismiss =
-                                        when {
-                                            velocityY > 500f -> true
-                                            velocityY < -400f -> false
-                                            else -> currentOffset > dismissThreshold
-                                        }
-                                    if (shouldDismiss) {
-                                        coroutineScope.launch {
-                                            internalSheetOffsetY.animateTo(size.height.toFloat(), tween(200, easing = FastOutSlowInEasing))
-                                            onCollapse()
-                                            internalSheetOffsetY.snapTo(0f)
-                                        }
-                                    } else {
-                                        coroutineScope.launch {
-                                            internalSheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
-                                        }
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                if (onDragDownCancel != null) {
-                                    onDragDownCancel()
-                                } else {
-                                    coroutineScope.launch {
-                                        internalSheetOffsetY.animateTo(0f)
-                                    }
-                                }
-                            },
-                        )
-                    }
-                },
+                ).then(verticalDismissModifier(displayMode == PlayerDisplayMode.Cover)),
     ) {
         if (isLandscape) {
-            BoxWithConstraints(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .displayCutoutPadding()
-                        .navigationBarsPadding(),
-            ) {
-                val isLargeLandscape = maxWidth >= 840.dp && maxHeight >= 480.dp
-                val isLocalOrWebDav =
-                    song?.songMid?.startsWith("webdav_") == true ||
-                        song?.songMid?.startsWith("local_") == true ||
-                        !song?.localFilePath.isNullOrBlank()
-                val badgeText =
-                    if (isListenTogetherTrial) {
-                        "试听"
-                    } else {
-                        AudioQualityTier.getBadge(currentTier)
-                    }
-                val openQualitySheetAction = {
-                    if (isListenTogetherTrial) {
-                        PlaybackManager.notifyUser("试听音乐不支持切换音质哦")
-                    } else if (!isLocalOrWebDav) {
-                        PlaybackManager.ensureQualityProbed()
-                        showQualitySheet = true
-                    }
-                }
-
-                if (isLargeLandscape) {
-                    val effectiveWidth = minOf(maxWidth, 1440.dp)
-                    val horizontalPadding = (effectiveWidth * 0.04f).coerceIn(28.dp, 56.dp)
-                    val verticalPadding = (maxHeight * 0.03f).coerceIn(12.dp, 28.dp)
-                    val columnGap = (effectiveWidth * 0.04f).coerceIn(28.dp, 56.dp)
-                    val availableHeight = maxHeight - verticalPadding * 2
-                    val maxCoverSize = (availableHeight - 135.dp).coerceAtLeast(220.dp)
-                    val coverBoxSize = minOf(effectiveWidth * 0.42f, maxCoverSize).coerceIn(220.dp, 620.dp)
-                    val contentWidth = coverBoxSize * 0.92f
-
-                    // 大屏横屏两栏布局：超宽屏限宽居中，左侧大封面 + 进度/5键控制，右侧歌名 + 沉浸歌词
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .widthIn(max = 1440.dp)
-                                    .fillMaxSize()
-                                    .padding(horizontal = horizontalPadding, vertical = verticalPadding),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(
-                                modifier = Modifier.width(coverBoxSize).fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
-                            ) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .weight(1f, fill = false)
-                                            .sizeIn(maxWidth = coverBoxSize, maxHeight = coverBoxSize)
-                                            .aspectRatio(1f),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    PlayerCoverCarousel(
-                                        currentSong = song,
-                                        prevSong = prevSong,
-                                        nextSong = nextSong,
-                                        onPlayNext = onPlayNext,
-                                        onPlayPrevious = onPlayPrevious,
-                                        onClick = {},
-                                        onLongClick = { actionTargetSong = song },
-                                        shadowTint = monetColors.shadowTint,
-                                        isDark = isDark,
-                                        bottomOverlay = {
-                                            CoverCornerOverlay(
-                                                badgeText = badgeText,
-                                                isFavorite = isFavorite,
-                                                isFavSupported = isFavSupported,
-                                                animatedAccentColor = animatedAccentColor,
-                                                onOpenQualitySheet = openQualitySheetAction,
-                                                onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
-                                                modifier = Modifier.align(Alignment.BottomCenter),
-                                            )
-                                        },
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-
-                                Spacer(modifier = Modifier.height(6.dp))
-
-                                Column(
-                                    modifier = Modifier.width(contentWidth),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    PlayerProgressSlider(
-                                        durationMs = durationMs,
-                                        accentColor = animatedAccentColor,
-                                        onSeekTo = onSeekTo,
-                                        textColor = contentSecondary,
-                                    )
-
-                                    Spacer(modifier = Modifier.height(4.dp))
-
-                                    PlayerControlBar(
-                                        isPlaying = isPlaying,
-                                        loopMode = loopMode,
-                                        isRadioMode = isRadioMode,
-                                        animatedAccentColor = animatedAccentColor,
-                                        contentPrimary = contentPrimary,
-                                        isMuted = isMuted,
-                                        onTogglePlayPause = {
-                                            if (isMuted) {
-                                                PlaybackManager.setMuted(false)
-                                                val preferred = PlaybackManager.preferredTier.value
-                                                if (PlaybackManager.currentTier.value != preferred) {
-                                                    PlaybackManager.switchTier(preferred)
-                                                } else if (!isPlaying) {
-                                                    onTogglePlayPause()
-                                                }
-                                            } else {
-                                                onTogglePlayPause()
-                                            }
-                                        },
-                                        onToggleLoopMode = onToggleLoopMode,
-                                        onOpenQueue = { showQueueSheet = true },
-                                        isLandscape = false,
-                                        showSkipButtons = true,
-                                        onPlayPrevious = onPlayPrevious,
-                                        onPlayNext = onPlayNext,
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(columnGap))
-
-                            Column(
-                                modifier = Modifier.weight(1f).fillMaxHeight(),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Top,
-                            ) {
-                                Column(
-                                    modifier =
-                                        Modifier
-                                            .widthIn(max = 640.dp)
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp, vertical = 6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                ) {
-                                    Text(
-                                        text = song?.name ?: "未在播放",
-                                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                                        fontWeight = FontWeight.Bold,
-                                        color = contentPrimary,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                        modifier = Modifier.basicMarquee(),
-                                    )
-
-                                    Spacer(modifier = Modifier.height(2.dp))
-
-                                    Text(
-                                        text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = contentSecondary,
-                                        textAlign = TextAlign.Center,
-                                        maxLines = 1,
-                                    )
-                                }
-
-                                Box(
-                                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                                    MobileLyricsView(
-                                        lyrics = lyrics,
-                                        currentPositionMs = lyricPositionMs,
-                                        onSeekTo = onSeekTo,
-                                        highlightColor = animatedHighlightColor,
-                                        textColor = contentPrimary.copy(alpha = 0.72f),
-                                        transColor = contentPrimary.copy(alpha = 0.55f),
-                                        modifier = Modifier.widthIn(max = 640.dp).fillMaxSize(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                } else {
-                    // 手机紧凑横屏三栏布局
-                    Row(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(
-                            modifier = Modifier.width(260.dp).fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
-                        ) {
-                            Box(
-                                modifier = Modifier.size(240.dp),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                PlayerCoverCarousel(
-                                    currentSong = song,
-                                    prevSong = prevSong,
-                                    nextSong = nextSong,
-                                    onPlayNext = onPlayNext,
-                                    onPlayPrevious = onPlayPrevious,
-                                    onClick = {},
-                                    onLongClick = { actionTargetSong = song },
-                                    shadowTint = monetColors.shadowTint,
-                                    isDark = isDark,
-                                    bottomOverlay = {
-                                        CoverCornerOverlay(
-                                            badgeText = badgeText,
-                                            isFavorite = isFavorite,
-                                            isFavSupported = isFavSupported,
-                                            animatedAccentColor = animatedAccentColor,
-                                            onOpenQualitySheet = openQualitySheetAction,
-                                            onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
-                                            modifier = Modifier.align(Alignment.BottomCenter),
-                                        )
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            PlayerProgressSlider(
-                                durationMs = durationMs,
-                                accentColor = animatedAccentColor,
-                                onSeekTo = onSeekTo,
-                                textColor = contentSecondary,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.width(20.dp))
-
-                        Column(
-                            modifier = Modifier.weight(1f).fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Top,
-                        ) {
-                            Column(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 12.dp)
-                                        .padding(top = 2.dp, bottom = 6.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                            ) {
-                                Text(
-                                    text = song?.name ?: "未在播放",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = contentPrimary,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                    modifier = Modifier.basicMarquee(),
-                                )
-
-                                Spacer(modifier = Modifier.height(2.dp))
-
-                                Text(
-                                    text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = contentSecondary,
-                                    textAlign = TextAlign.Center,
-                                    maxLines = 1,
-                                )
-                            }
-
-                            Box(
-                                modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
-                            ) {
-                                val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                                MobileLyricsView(
-                                    lyrics = lyrics,
-                                    currentPositionMs = lyricPositionMs,
-                                    onSeekTo = onSeekTo,
-                                    highlightColor = animatedHighlightColor,
-                                    textColor = contentPrimary.copy(alpha = 0.72f),
-                                    transColor = contentPrimary.copy(alpha = 0.55f),
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(16.dp))
-
-                        val auxButtonShape = RoundedCornerShape(16.dp)
-                        val auxButtonBgColor =
-                            if (isDark) {
-                                Color.White.copy(alpha = 0.08f)
-                            } else {
-                                Color.Black.copy(alpha = 0.05f)
-                            }
-
-                        val queueInteractionSource = remember { MutableInteractionSource() }
-                        val isQueuePressed by queueInteractionSource.collectIsPressedAsState()
-                        val queueScale by animateFloatAsState(
-                            targetValue = if (isQueuePressed) 0.86f else 1f,
-                            animationSpec =
-                                spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            label = "queue_scale",
-                        )
-
-                        val playPauseInteractionSource = remember { MutableInteractionSource() }
-                        val isPlayPausePressed by playPauseInteractionSource.collectIsPressedAsState()
-                        val playPauseScale by animateFloatAsState(
-                            targetValue = if (isPlayPausePressed) 0.88f else 1f,
-                            animationSpec =
-                                spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            label = "play_pause_scale",
-                        )
-
-                        val loopInteractionSource = remember { MutableInteractionSource() }
-                        val isLoopPressed by loopInteractionSource.collectIsPressedAsState()
-                        val loopScale by animateFloatAsState(
-                            targetValue = if (isLoopPressed) 0.86f else 1f,
-                            animationSpec =
-                                spring(
-                                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                                    stiffness = Spring.StiffnessMediumLow,
-                                ),
-                            label = "loop_scale",
-                        )
-
-                        Column(
-                            modifier = Modifier.width(60.dp).fillMaxHeight(),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.SpaceEvenly,
-                        ) {
-                            FilledTonalIconButton(
-                                onClick = { showQueueSheet = true },
-                                interactionSource = queueInteractionSource,
-                                modifier =
-                                    Modifier
-                                        .size(48.dp)
-                                        .graphicsLayer {
-                                            scaleX = queueScale
-                                            scaleY = queueScale
-                                        },
-                                shape = auxButtonShape,
-                                colors =
-                                    IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = auxButtonBgColor,
-                                        contentColor = contentPrimary.copy(alpha = 0.85f),
-                                    ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                                    contentDescription = "播放队列",
-                                    tint = contentPrimary.copy(alpha = 0.85f),
-                                    modifier = Modifier.size(24.dp),
-                                )
-                            }
-
-                            val playPauseContentColor =
-                                if (ColorUtils.calculateLuminance(animatedAccentColor.toArgb()) < 0.45) {
-                                    Color.White
-                                } else {
-                                    Color(0xFF1C1B1F)
-                                }
-                            FilledIconButton(
-                                onClick = {
-                                    if (isMuted) {
-                                        PlaybackManager.setMuted(false)
-                                        val preferred = PlaybackManager.preferredTier.value
-                                        if (PlaybackManager.currentTier.value != preferred) {
-                                            PlaybackManager.switchTier(preferred)
-                                        } else if (!isPlaying) {
-                                            onTogglePlayPause()
-                                        }
-                                    } else {
-                                        onTogglePlayPause()
-                                    }
-                                },
-                                interactionSource = playPauseInteractionSource,
-                                modifier =
-                                    Modifier
-                                        .size(58.dp)
-                                        .graphicsLayer {
-                                            scaleX = playPauseScale
-                                            scaleY = playPauseScale
-                                        }.shadow(
-                                            elevation = 4.dp,
-                                            shape = RoundedCornerShape(22.dp),
-                                            spotColor = animatedAccentColor.copy(alpha = if (isDark) 0.38f else 0.22f),
-                                            ambientColor = animatedAccentColor.copy(alpha = 0.08f),
-                                            clip = false,
-                                        ),
-                                shape = RoundedCornerShape(22.dp),
-                                colors =
-                                    IconButtonDefaults.filledIconButtonColors(
-                                        containerColor = animatedAccentColor,
-                                        contentColor = playPauseContentColor,
-                                    ),
-                            ) {
-                                AnimatedContent(
-                                    targetState = isPlaying && !isMuted,
-                                    transitionSpec = {
-                                        (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.75f))
-                                            .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.75f))
-                                    },
-                                    label = "PlayPauseLandscapeIconTransition",
-                                ) { playing ->
-                                    Icon(
-                                        imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                        contentDescription = if (playing) "暂停" else "播放",
-                                        modifier = Modifier.size(32.dp),
-                                    )
-                                }
-                            }
-
-                            val isLoopHighlighted = loopMode == org.melodist.playback.PlaybackLoopMode.SingleRepeat
-                            FilledTonalIconButton(
-                                onClick = onToggleLoopMode,
-                                interactionSource = loopInteractionSource,
-                                modifier =
-                                    Modifier
-                                        .size(48.dp)
-                                        .graphicsLayer {
-                                            scaleX = loopScale
-                                            scaleY = loopScale
-                                        },
-                                shape = auxButtonShape,
-                                colors =
-                                    IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = if (isLoopHighlighted) animatedAccentColor.copy(alpha = 0.20f) else auxButtonBgColor,
-                                        contentColor = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
-                                    ),
-                            ) {
-                                AnimatedContent(
-                                    targetState = loopMode,
-                                    transitionSpec = {
-                                        (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.78f))
-                                            .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.78f))
-                                    },
-                                    label = "LoopModeLandscapeIconTransition",
-                                ) { mode ->
-                                    val loopIcon =
-                                        when (mode) {
-                                            org.melodist.playback.PlaybackLoopMode.ListRepeat -> Icons.Rounded.Repeat
-                                            org.melodist.playback.PlaybackLoopMode.SingleRepeat -> Icons.Rounded.RepeatOne
-                                            org.melodist.playback.PlaybackLoopMode.Shuffle -> Icons.Rounded.Shuffle
-                                        }
-                                    Icon(
-                                        imageVector = loopIcon,
-                                        contentDescription = "播放模式",
-                                        tint = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
-                                        modifier = Modifier.size(24.dp),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            FullPlayerLandscapeLayout(
+                song = song,
+                prevSong = prevSong,
+                nextSong = nextSong,
+                lyrics = lyrics,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                isMuted = isMuted,
+                loopMode = loopMode,
+                isRadioMode = isRadioMode,
+                isFavorite = isFavorite,
+                isFavSupported = isFavSupported,
+                currentTier = currentTier,
+                isListenTogetherTrial = isListenTogetherTrial,
+                monetColors = monetColors,
+                isDark = isDark,
+                animatedAccentColor = animatedAccentColor,
+                animatedHighlightColor = animatedHighlightColor,
+                contentPrimary = contentPrimary,
+                contentSecondary = contentSecondary,
+                onPlayNext = onPlayNext,
+                onPlayPrevious = onPlayPrevious,
+                onSeekTo = onSeekTo,
+                onTogglePlayPause = handleTogglePlayPause,
+                onToggleLoopMode = onToggleLoopMode,
+                onOpenQualitySheet = openQualitySheetAction,
+                onOpenQueueSheet = { showQueueSheet = true },
+                onLongClickCover = { actionTargetSong = it },
+            )
         } else {
-            // 竖屏布局
-            BoxWithConstraints(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .displayCutoutPadding()
-                        .systemBarsPadding(),
-            ) {
-                val isCompact = maxHeight < 580.dp
-                Column(
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .padding(
-                                horizontal = 16.dp,
-                                vertical = if (isCompact) 2.dp else 4.dp,
-                            ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Top,
-                ) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .height(if (isCompact) 24.dp else 32.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Box(
-                            modifier =
-                                Modifier
-                                    .size(width = 38.dp, height = 4.5.dp)
-                                    .background(contentTertiary.copy(alpha = 0.35f), CircleShape)
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = onCollapse,
-                                    ),
-                        )
-                    }
-
-                    // 封面与歌词区域
-                    Box(
-                        modifier =
-                            Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AnimatedContent(
-                            targetState = displayMode,
-                            transitionSpec = {
-                                if (targetState == PlayerDisplayMode.Lyrics) {
-                                    (
-                                        fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
-                                            scaleIn(initialScale = 0.94f, animationSpec = tween(280, easing = FastOutSlowInEasing))
-                                    ).togetherWith(
-                                        fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                            scaleOut(targetScale = 1.04f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                                    )
-                                } else {
-                                    (
-                                        fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
-                                            scaleIn(initialScale = 1.04f, animationSpec = tween(280, easing = FastOutSlowInEasing))
-                                    ).togetherWith(
-                                        fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                            scaleOut(targetScale = 0.94f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
-                                    )
-                                }
-                            },
-                            label = "PlayerCoverLyricsTransition",
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) { currentMode ->
-                            if (currentMode == PlayerDisplayMode.Cover) {
-                                PlayerCoverCarousel(
-                                    currentSong = song,
-                                    prevSong = prevSong,
-                                    nextSong = nextSong,
-                                    onPlayNext = onPlayNext,
-                                    onPlayPrevious = onPlayPrevious,
-                                    onClick = { displayMode = PlayerDisplayMode.Lyrics },
-                                    onLongClick = { actionTargetSong = song },
-                                    shadowTint = monetColors.shadowTint,
-                                    isDark = isDark,
-                                )
-                            } else {
-                                var lyricDragX by remember { mutableFloatStateOf(0f) }
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .pointerInput(Unit) {
-                                                detectHorizontalDragGestures(
-                                                    onDragStart = { lyricDragX = 0f },
-                                                    onHorizontalDrag = { _, dragAmount -> lyricDragX += dragAmount },
-                                                    onDragEnd = {
-                                                        if (abs(lyricDragX) > 70f) {
-                                                            displayMode = PlayerDisplayMode.Cover
-                                                        }
-                                                        lyricDragX = 0f
-                                                    },
-                                                    onDragCancel = { lyricDragX = 0f },
-                                                )
-                                            },
-                                ) {
-                                    val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                                    MobileLyricsView(
-                                        lyrics = lyrics,
-                                        currentPositionMs = lyricPositionMs,
-                                        onSeekTo = onSeekTo,
-                                        highlightColor = animatedHighlightColor,
-                                        textColor = contentPrimary.copy(alpha = 0.72f),
-                                        transColor = contentPrimary.copy(alpha = 0.55f),
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .pointerInput(displayMode) {
-                                    if (displayMode == PlayerDisplayMode.Lyrics) {
-                                        detectVerticalDragGestures(
-                                            onDragStart = {
-                                                accumulatedDragY = 0f
-                                                verticalVelocityTracker.resetTracking()
-                                                onDragStart?.invoke()
-                                            },
-                                            onVerticalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                accumulatedDragY += dragAmount
-                                                verticalVelocityTracker.addPosition(change.uptimeMillis, Offset(0f, accumulatedDragY))
-                                                if (onDragDown != null) {
-                                                    onDragDown(dragAmount)
-                                                } else {
-                                                    coroutineScope.launch {
-                                                        internalSheetOffsetY.snapTo((internalSheetOffsetY.value + dragAmount).coerceAtLeast(0f))
-                                                    }
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val velocityY = verticalVelocityTracker.calculateVelocity().y
-                                                if (onDragDownEnd != null) {
-                                                    onDragDownEnd(velocityY)
-                                                } else {
-                                                    val currentOffset = internalSheetOffsetY.value
-                                                    val dismissThreshold = (size.height * 0.32f).coerceAtLeast(with(density) { 72.dp.toPx() })
-                                                    val shouldDismiss =
-                                                        when {
-                                                            velocityY > 500f -> true
-                                                            velocityY < -400f -> false
-                                                            else -> currentOffset > dismissThreshold
-                                                        }
-                                                    if (shouldDismiss) {
-                                                        coroutineScope.launch {
-                                                            internalSheetOffsetY.animateTo(size.height.toFloat(), tween(200, easing = FastOutSlowInEasing))
-                                                            onCollapse()
-                                                            internalSheetOffsetY.snapTo(0f)
-                                                        }
-                                                    } else {
-                                                        coroutineScope.launch {
-                                                            internalSheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                            onDragCancel = {
-                                                if (onDragDownCancel != null) {
-                                                    onDragDownCancel()
-                                                } else {
-                                                    coroutineScope.launch {
-                                                        internalSheetOffsetY.animateTo(0f)
-                                                    }
-                                                }
-                                            },
-                                        )
-                                    }
-                                },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 16.dp))
-
-                        // 歌曲信息
-                        PlayerSongInfoSection(
-                            song = song,
-                            isFavorite = isFavorite,
-                            isFavSupported = isFavSupported,
-                            currentTier = currentTier,
-                            isFromCache = isCurrentTrackFromCache,
-                            animatedAccentColor = animatedAccentColor,
-                            controlContainerColor = controlContainerColor,
-                            contentPrimary = contentPrimary,
-                            contentSecondary = contentSecondary,
-                            contentTertiary = contentTertiary,
-                            onSongInfoClick = {
-                                if (displayMode == PlayerDisplayMode.Lyrics) {
-                                    displayMode = PlayerDisplayMode.Cover
-                                }
-                            },
-                            onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
-                            onOpenQualitySheet = {
-                                if (isListenTogetherTrial) {
-                                    PlaybackManager.notifyUser("试听音乐不支持切换音质哦")
-                                } else if (!PlaybackManager.isPureLocalOrWebDavSong(song)) {
-                                    PlaybackManager.ensureQualityProbed()
-                                    showQualitySheet = true
-                                }
-                            },
-                            isLandscape = false,
-                        )
-
-                        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 14.dp))
-
-                        // 进度滑块
-                        PlayerProgressSlider(
-                            durationMs = durationMs,
-                            accentColor = animatedAccentColor,
-                            onSeekTo = onSeekTo,
-                            textColor = contentSecondary,
-                        )
-
-                        Spacer(modifier = Modifier.height(if (isCompact) 6.dp else 12.dp))
-
-                        // 控制按钮栏
-                        PlayerControlBar(
-                            isPlaying = isPlaying,
-                            loopMode = loopMode,
-                            isRadioMode = isRadioMode,
-                            animatedAccentColor = animatedAccentColor,
-                            contentPrimary = contentPrimary,
-                            isMuted = isMuted,
-                            onTogglePlayPause = {
-                                if (isMuted) {
-                                    PlaybackManager.setMuted(false)
-                                    val preferred = PlaybackManager.preferredTier.value
-                                    if (PlaybackManager.currentTier.value != preferred) {
-                                        PlaybackManager.switchTier(preferred)
-                                    } else if (!isPlaying) {
-                                        onTogglePlayPause()
-                                    }
-                                } else {
-                                    onTogglePlayPause()
-                                }
-                            },
-                            onToggleLoopMode = onToggleLoopMode,
-                            onOpenQueue = { showQueueSheet = true },
-                            isLandscape = false,
-                        )
-                    }
-                }
-            }
+            FullPlayerPortraitLayout(
+                displayMode = displayMode,
+                onDisplayModeChange = { displayMode = it },
+                song = song,
+                prevSong = prevSong,
+                nextSong = nextSong,
+                lyrics = lyrics,
+                durationMs = durationMs,
+                isPlaying = isPlaying,
+                isMuted = isMuted,
+                loopMode = loopMode,
+                isRadioMode = isRadioMode,
+                isFavorite = isFavorite,
+                isFavSupported = isFavSupported,
+                currentTier = currentTier,
+                isCurrentTrackFromCache = isCurrentTrackFromCache,
+                monetColors = monetColors,
+                isDark = isDark,
+                animatedAccentColor = animatedAccentColor,
+                animatedHighlightColor = animatedHighlightColor,
+                controlContainerColor = controlContainerColor,
+                contentPrimary = contentPrimary,
+                contentSecondary = contentSecondary,
+                contentTertiary = contentTertiary,
+                lyricsDismissModifier = verticalDismissModifier(displayMode == PlayerDisplayMode.Lyrics),
+                onCollapse = onCollapse,
+                onPlayNext = onPlayNext,
+                onPlayPrevious = onPlayPrevious,
+                onSeekTo = onSeekTo,
+                onTogglePlayPause = handleTogglePlayPause,
+                onToggleLoopMode = onToggleLoopMode,
+                onOpenQualitySheet = openQualitySheetAction,
+                onOpenQueueSheet = { showQueueSheet = true },
+                onLongClickCover = { actionTargetSong = it },
+            )
         }
 
         // 音质选择弹窗
@@ -1149,61 +515,6 @@ fun FullPlayerSheet(
                 song = targetSong,
                 onDismissRequest = { coverTargetSong = null },
             )
-        }
-    }
-}
-
-@Composable
-private fun CoverCornerOverlay(
-    badgeText: String,
-    isFavorite: Boolean,
-    isFavSupported: Boolean,
-    animatedAccentColor: Color,
-    onOpenQualitySheet: () -> Unit,
-    onToggleFavorite: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val favContainerColor = Color(0xFF18181C).copy(alpha = 0.24f)
-    val favColor = if (isFavorite) Color(0xFFFF5252) else Color.White.copy(alpha = 0.88f)
-
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Surface(
-            onClick = onOpenQualitySheet,
-            shape = RoundedCornerShape(4.dp),
-            color = animatedAccentColor.copy(alpha = 0.14f),
-        ) {
-            Text(
-                text = badgeText,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = animatedAccentColor,
-                modifier = Modifier.padding(horizontal = 4.5.dp, vertical = 1.dp),
-            )
-        }
-
-        if (isFavSupported) {
-            Surface(
-                onClick = onToggleFavorite,
-                shape = CircleShape,
-                color = favContainerColor,
-                modifier = Modifier.size(28.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                        contentDescription = "收藏",
-                        tint = favColor,
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-            }
         }
     }
 }
