@@ -1,9 +1,14 @@
 package org.melodist.mobile.ui.search
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.util.Log
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -38,7 +44,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Clear
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -53,6 +63,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -65,7 +76,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -84,6 +97,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.QQMusicLinkParser
+import org.melodist.api.UserSession
 import org.melodist.api.getPlaylistDetail
 import org.melodist.api.getSearchSuggestions
 import org.melodist.api.getSongDetail
@@ -95,7 +109,9 @@ import org.melodist.api.searchAlbums
 import org.melodist.api.searchArtists
 import org.melodist.api.searchPlaylists
 import org.melodist.api.searchUsers
+import org.melodist.data.FavoriteArtistsManager
 import org.melodist.data.SearchKeywordHistoryManager
+import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
@@ -266,7 +282,7 @@ private class SearchSongPaginationSource(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
 fun SearchScreen(
     contentPadding: PaddingValues,
@@ -380,6 +396,12 @@ fun SearchScreen(
     var userSheetPlaylists by remember { mutableStateOf<List<Playlist>>(emptyList()) }
     var isLoadingUserSheet by remember { mutableStateOf(false) }
     val preloadedUserPlaylists = remember { mutableMapOf<String, List<Playlist>>() }
+
+    val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
+    val followedArtistMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
+    var selectedPlaylistForAction by remember { mutableStateOf<Playlist?>(null) }
+    var selectedAlbumForAction by remember { mutableStateOf<Album?>(null) }
+    var selectedArtistForAction by remember { mutableStateOf<Artist?>(null) }
 
     fun openUserPlaylistsSheet(user: UserSummary) {
         userSheetTitle = user.name
@@ -1256,8 +1278,10 @@ fun SearchScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { navController.navigateToPlaylist(playlist) }
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                        .combinedClickable(
+                                                            onClick = { navController.navigateToPlaylist(playlist) },
+                                                            onLongClick = { selectedPlaylistForAction = playlist },
+                                                        ).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 AlbumArtImage(
@@ -1281,6 +1305,13 @@ fun SearchScreen(
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
+                                                    )
+                                                }
+                                                IconButton(onClick = { selectedPlaylistForAction = playlist }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.MoreVert,
+                                                        contentDescription = "更多操作",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
                                             }
@@ -1348,8 +1379,10 @@ fun SearchScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { navController.navigateToAlbum(album.mid, album.name) }
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                        .combinedClickable(
+                                                            onClick = { navController.navigateToAlbum(album.mid, album.name) },
+                                                            onLongClick = { selectedAlbumForAction = album },
+                                                        ).padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 AlbumArtImage(
@@ -1381,6 +1414,13 @@ fun SearchScreen(
                                                         style = MaterialTheme.typography.bodySmall,
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         maxLines = 1,
+                                                    )
+                                                }
+                                                IconButton(onClick = { selectedAlbumForAction = album }) {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.MoreVert,
+                                                        contentDescription = "更多操作",
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
                                             }
@@ -1451,8 +1491,10 @@ fun SearchScreen(
                                                 modifier =
                                                     Modifier
                                                         .fillMaxWidth()
-                                                        .clickable { navController.navigateToArtist(artist.mid, artist.name) }
-                                                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                                                        .combinedClickable(
+                                                            onClick = { navController.navigateToArtist(artist.mid, artist.name) },
+                                                            onLongClick = { selectedArtistForAction = artist },
+                                                        ).padding(horizontal = 16.dp, vertical = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 AlbumArtImage(
@@ -1726,6 +1768,246 @@ fun SearchScreen(
                         }
                     }
                 }
+            }
+        }
+
+        selectedPlaylistForAction?.let { playlist ->
+            val isFavorited =
+                libraryData.playlists.any {
+                    (playlist.tid > 0L && it.tid == playlist.tid) ||
+                        (playlist.dirId > 0L && it.dirId == playlist.dirId)
+                }
+            val shareText =
+                buildString {
+                    append(playlist.name)
+                    if (playlist.tid > 0L && !playlist.isPrivate) {
+                        append("\nhttps://i.y.qq.com/n2/m/share/details/taoge.html?id=${playlist.tid}")
+                    }
+                }
+            SearchMediaActionSheet(
+                coverUrl = playlist.thumbnailPicUrl,
+                title = playlist.name,
+                subtitle = "${playlist.songCount} 首歌曲",
+                coverShape = RoundedCornerShape(8.dp),
+                shareText = shareText,
+                primaryActionLabel = if (isFavorited) "取消收藏歌单" else "收藏歌单",
+                primaryActionIcon = if (isFavorited) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                isPrimaryDestructive = isFavorited,
+                onPrimaryAction = {
+                    if (!UserSession.isLoggedIn) {
+                        Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val newFav = !isFavorited
+                        UserLibraryCacheManager.onPlaylistFavoriteToggled(playlist, newFav)
+                        Toast.makeText(context, if (newFav) "已收藏歌单" else "已取消收藏歌单", Toast.LENGTH_SHORT).show()
+                    }
+                    selectedPlaylistForAction = null
+                },
+                onDismissRequest = { selectedPlaylistForAction = null },
+            )
+        }
+
+        selectedAlbumForAction?.let { album ->
+            val isFavorited =
+                libraryData.favoriteAlbums.any {
+                    (album.mid.isNotBlank() && it.mid == album.mid) ||
+                        (album.id > 0L && it.id == album.id)
+                }
+            val shareText =
+                buildString {
+                    append(album.name)
+                    if (album.mid.isNotBlank()) {
+                        append("\nhttps://y.qq.com/n/ryqq/albumDetail/${album.mid}")
+                    }
+                }
+            val subtitle =
+                buildString {
+                    if (album.artist.isNotBlank()) append(album.artist)
+                    if (album.songCount > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("${album.songCount} 首")
+                    }
+                }.ifBlank { "专辑" }
+            SearchMediaActionSheet(
+                coverUrl = album.coverUrl,
+                title = album.name,
+                subtitle = subtitle,
+                coverShape = RoundedCornerShape(8.dp),
+                shareText = shareText,
+                primaryActionLabel = if (isFavorited) "取消收藏专辑" else "收藏专辑",
+                primaryActionIcon = if (isFavorited) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                isPrimaryDestructive = isFavorited,
+                onPrimaryAction = {
+                    if (!UserSession.isLoggedIn) {
+                        Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+                    } else {
+                        val newFav = !isFavorited
+                        UserLibraryCacheManager.onAlbumFavoriteToggled(album, newFav)
+                        Toast.makeText(context, if (newFav) "已收藏专辑" else "已取消收藏专辑", Toast.LENGTH_SHORT).show()
+                    }
+                    selectedAlbumForAction = null
+                },
+                onDismissRequest = { selectedAlbumForAction = null },
+            )
+        }
+
+        selectedArtistForAction?.let { artist ->
+            val isFollowed = artist.mid.isNotBlank() && followedArtistMids.contains(artist.mid)
+            val shareText =
+                buildString {
+                    append(artist.name)
+                    if (artist.mid.isNotBlank()) {
+                        append("\nhttps://y.qq.com/n/ryqq/singer/${artist.mid}")
+                    }
+                }
+            val subtitle =
+                buildString {
+                    if (artist.songCount > 0) append("${artist.songCount} 首歌")
+                    if (artist.albumCount > 0) {
+                        if (isNotEmpty()) append(" · ")
+                        append("${artist.albumCount} 张专辑")
+                    }
+                }.ifBlank { "歌手" }
+            SearchMediaActionSheet(
+                coverUrl = artist.avatarUrl,
+                title = artist.name,
+                subtitle = subtitle,
+                coverShape = CircleShape,
+                shareText = shareText,
+                primaryActionLabel = if (isFollowed) "取消关注" else "关注歌手",
+                primaryActionIcon = if (isFollowed) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                isPrimaryDestructive = isFollowed,
+                onPrimaryAction = {
+                    if (!UserSession.isLoggedIn) {
+                        Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+                    } else if (artist.mid.isNotBlank()) {
+                        val newFollow = FavoriteArtistsManager.toggleFollow(artist.mid)
+                        Toast.makeText(context, if (newFollow) "已关注歌手" else "已取消关注", Toast.LENGTH_SHORT).show()
+                    }
+                    selectedArtistForAction = null
+                },
+                onDismissRequest = { selectedArtistForAction = null },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchMediaActionSheet(
+    coverUrl: String,
+    title: String,
+    subtitle: String,
+    coverShape: Shape,
+    shareText: String,
+    primaryActionLabel: String,
+    primaryActionIcon: ImageVector,
+    isPrimaryDestructive: Boolean,
+    onPrimaryAction: () -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    val context = LocalContext.current
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+    ModalBottomSheet(
+        onDismissRequest = onDismissRequest,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                AlbumArtImage(
+                    coverUrl = coverUrl,
+                    contentDescription = title,
+                    shape = coverShape,
+                    modifier = Modifier.size(48.dp),
+                )
+                Spacer(modifier = Modifier.width(14.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("share", shareText))
+                            Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
+                            onDismissRequest()
+                        }.padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Share,
+                    contentDescription = "分享链接",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    text = "分享链接",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+
+            val actionColor =
+                if (isPrimaryDestructive) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onPrimaryAction)
+                        .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = primaryActionIcon,
+                    contentDescription = primaryActionLabel,
+                    tint = actionColor,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Text(
+                    text = primaryActionLabel,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = actionColor,
+                )
             }
         }
     }
