@@ -733,24 +733,6 @@ object DownloadManager {
     }
 
     /**
-     * 删除已完成的下载历史记录，可选择是否物理删除磁盘文件。
-     */
-    fun deleteDownloaded(
-        taskId: String,
-        deleteFile: Boolean = true,
-    ) {
-        val task = _completedTasks.value.find { it.id == taskId }
-        if (task != null && deleteFile && task.filePath.isNotBlank()) {
-            val f = File(task.filePath)
-            if (f.exists()) f.delete()
-            val lrc = File(task.filePath.substringBeforeLast(".") + ".lrc")
-            if (lrc.exists()) lrc.delete()
-        }
-        _completedTasks.update { list -> list.filter { it.id != taskId } }
-        saveCompletedTasks()
-    }
-
-    /**
      * 根据音频文件路径清理已完成下载记录。
      */
     fun deleteDownloadedByPath(

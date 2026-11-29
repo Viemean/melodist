@@ -64,12 +64,6 @@ object WebDavManager {
         return folder
     }
 
-    fun getSafeLyricsDir(): File {
-        val folder = lyricsDir ?: File(appContext?.cacheDir ?: File("/tmp"), "lyrics")
-        if (!folder.exists()) folder.mkdirs()
-        return folder
-    }
-
     private fun safeWriteBytes(
         file: File,
         bytes: ByteArray,
@@ -99,8 +93,6 @@ object WebDavManager {
             Log.w("WebDavManager", "Operation failed", e)
         }
     }
-
-    fun getConfig(): WebDavConfig = inMemoryConfig
 
     fun getServers(): List<WebDavServer> = inMemoryConfig.servers
 
@@ -171,31 +163,6 @@ object WebDavManager {
         saveConfig()
     }
 
-    /**
-     * 获取 WebDAV Basic 认证请求头值。
-     *
-     * @param server 服务器配置实体
-     * @return 格式为 `Basic <base64>` 的请求头凭据；无凭据时返回 null
-     */
-    fun getAuthorizationHeader(server: WebDavServer): String? =
-        if (server.username.isNotBlank() || server.password.isNotBlank()) {
-            okhttp3.Credentials.basic(server.username, server.password)
-        } else {
-            null
-        }
-
-    /**
-     * 构建 WebDAV 音频资源的完整绝对流式链接。
-     *
-     * @param server 服务器配置实体
-     * @param relativeHref 资源相对路径或 href
-     * @return 完整 HTTP/HTTPS URI 字符串
-     */
-    fun getStreamUri(
-        server: WebDavServer,
-        relativeHref: String,
-    ): String = WebDavService.buildFullUri(server, relativeHref).toString()
-
     suspend fun resolvePlaybackUrl(
         server: WebDavServer,
         relativeHref: String,
@@ -251,28 +218,6 @@ object WebDavManager {
                 Log.w(TAG, "Failed to fetch audio slice sample for $relativeHref", e)
                 null
             }
-        }
-
-    /**
-     * 解析 WebDAV 歌曲可直接供播放器播放的媒体 Uri（若有完整离线缓存返回 `file://`，否则返回远端流式直链）。
-     *
-     * @param song 目标歌曲实体
-     * @return 可播 Uri；未配置服务器或路径缺失时返回 null
-     */
-    suspend fun resolvePlayableUri(song: Song): Uri? =
-        withContext(Dispatchers.IO) {
-            val server = getActiveServer() ?: return@withContext null
-            val relativeHref = song.mediaMid.ifBlank { song.localFilePath ?: "" }
-            if (relativeHref.isBlank()) return@withContext null
-
-            val localFile = getLocalCacheFile(server.id, relativeHref)
-            if (localFile.exists() && localFile.length() > 0L) {
-                return@withContext Uri.fromFile(localFile)
-            }
-
-            // 流式秒播直链
-            val fullUri = WebDavService.buildFullUri(server, relativeHref)
-            Uri.parse(fullUri.toString())
         }
 
     /**
@@ -1033,16 +978,4 @@ object WebDavManager {
             val meta = extractPlaybackMetadata(server, song)
             meta.rawCoverUrl ?: meta.coverUrl?.let { RawCoverHelper.findMatchingRawCoverUrl(it) }
         }
-
-    /**
-     * 提取并缓存歌曲内嵌封面（兼容旧版调用接口）。
-     *
-     * @param server 服务器配置实体
-     * @param song 目标歌曲实体
-     * @return 封面本地协议链接；提取失败返回 null
-     */
-    suspend fun extractAndCacheSongCover(
-        server: WebDavServer,
-        song: Song,
-    ): String? = extractPlaybackMetadata(server, song).coverUrl
 }

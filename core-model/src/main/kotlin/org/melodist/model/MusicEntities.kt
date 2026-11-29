@@ -118,13 +118,6 @@ data class QualityOption(
 )
 
 @Serializable
-data class SearchPageResult(
-    val songs: List<Song>,
-    val total: Int,
-    val page: Int,
-)
-
-@Serializable
 data class FavoriteSongsResult(
     val songs: List<Song>,
     val total: Int,

@@ -184,21 +184,6 @@ fun buildDeleteRecentHistoryBatchPayload(
         """.trimIndent()
 }
 
-/**
- * 构建单个删除最近播放的 RPC 请求 Payload
- */
-fun buildDeleteRecentHistoryPayload(
-    id: String,
-    type: Int,
-    uin: String = "",
-    authst: String = "",
-): String =
-    buildDeleteRecentHistoryBatchPayload(
-        items = listOf(RecentDeleteItem(id = id, type = type)),
-        uin = uin,
-        authst = authst,
-    )
-
 private fun extractDataContainer(jsonStr: String): Pair<JsonObject, JsonObject>? {
     val root =
         try {

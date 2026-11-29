@@ -892,14 +892,6 @@ object MobileConnectManager {
 
     fun tvResume() = connectClient?.resume()
 
-    fun tvTogglePlayPause() {
-        if (tvPlayerState.value?.isPlaying == true) {
-            tvPause()
-        } else {
-            tvResume()
-        }
-    }
-
     fun tvNext() {
         val remoteNext = tvPlayerState.value?.nextSong
         val targetSong =
@@ -939,13 +931,7 @@ object MobileConnectManager {
         connectClient?.previous()
     }
 
-    fun tvPlayPrevious() = tvPrev()
-
-    fun tvPlayNext() = tvNext()
-
     fun tvSeekTo(positionMs: Long) = connectClient?.seekTo(positionMs)
-
-    fun tvSetVolume(volume: Float) = connectClient?.setVolume(volume)
 
     fun tvCycleLoopMode() = connectClient?.cycleLoopMode()
 

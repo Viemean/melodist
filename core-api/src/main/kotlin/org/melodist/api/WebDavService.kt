@@ -14,7 +14,6 @@ import org.melodist.model.WebDavSongCache
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.File
-import java.io.FileOutputStream
 import java.io.StringReader
 import java.net.URI
 import java.net.URLDecoder
@@ -573,68 +572,6 @@ class WebDavService {
                 }
             }
             null
-        }
-
-    /**
-     * 下载音频文件到本地私有缓存
-     */
-    suspend fun downloadAudioFile(
-        server: WebDavServer,
-        relativeHref: String,
-        targetFile: File,
-        onProgress: ((Float) -> Unit)? = null,
-    ): Boolean =
-        withContext(Dispatchers.IO) {
-            try {
-                val client = getClient(server)
-                val uri = buildFullUri(server, relativeHref)
-
-                val requestBuilder =
-                    Request
-                        .Builder()
-                        .url(uri.toURL())
-                        .header("User-Agent", "MelodistTV/1.0 WebDAV Downloader")
-
-                if (server.username.isNotBlank() || server.password.isNotBlank()) {
-                    requestBuilder.header("Authorization", Credentials.basic(server.username, server.password))
-                }
-
-                val tempFile = File(targetFile.parentFile, targetFile.name + ".tmp")
-                val downloadSuccess =
-                    client.newCall(requestBuilder.build()).executeWithCancellation { resp ->
-                        if (!resp.isSuccessful) return@executeWithCancellation false
-                        val body = resp.body
-                        val totalLength = body.contentLength()
-
-                        body.byteStream().use { input ->
-                            FileOutputStream(tempFile).use { output ->
-                                val buffer = ByteArray(32 * 1024)
-                                var bytesRead: Int
-                                var downloadedBytes = 0L
-
-                                while (input.read(buffer).also { bytesRead = it } != -1) {
-                                    output.write(buffer, 0, bytesRead)
-                                    downloadedBytes += bytesRead
-                                    if (totalLength > 0 && onProgress != null) {
-                                        onProgress(downloadedBytes.toFloat() / totalLength)
-                                    }
-                                }
-                                output.flush()
-                            }
-                        }
-                        true
-                    }
-                if (!downloadSuccess) return@withContext false
-
-                if (tempFile.exists() && tempFile.length() > 0) {
-                    if (targetFile.exists()) targetFile.delete()
-                    tempFile.renameTo(targetFile)
-                } else {
-                    false
-                }
-            } catch (_: Exception) {
-                false
-            }
         }
 
     /**

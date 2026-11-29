@@ -64,6 +64,4 @@ object AudioCodecDetector {
         } catch (_: Throwable) {
             false
         }
-
-    fun getSupportedAudioMimes(): Set<String> = cachedSupportedAudioMimes
 }

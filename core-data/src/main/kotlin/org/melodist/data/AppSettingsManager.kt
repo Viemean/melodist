@@ -403,14 +403,10 @@ object AppSettingsManager {
         prefs?.edit()?.putString(KEY_LYRIC_SAVE_MODE, mode.name)?.apply()
     }
 
-    fun updateLyricSaveMode(mode: LyricSaveMode) = setLyricSaveMode(mode)
-
     fun setSaveLyricTranslation(enable: Boolean) {
         _settings.value = _settings.value.copy(saveLyricTranslation = enable)
         prefs?.edit()?.putBoolean(KEY_SAVE_LYRIC_TRANSLATION, enable)?.apply()
     }
-
-    fun updateSaveLyricTranslation(enable: Boolean) = setSaveLyricTranslation(enable)
 
     fun setPreferredQualityTier(tier: AudioQualityTier) {
         _settings.value = _settings.value.copy(preferredQualityTier = tier)
@@ -424,8 +420,6 @@ object AppSettingsManager {
         prefs?.edit()?.putString(KEY_CELLULAR_TIER, tier.name)?.apply()
     }
 
-    fun updateCellularQualityTier(tier: AudioQualityTier) = setCellularQualityTier(tier)
-
     fun setEnableAudioPassthrough(enable: Boolean) {
         _settings.value = _settings.value.copy(enableAudioPassthrough = enable)
         prefs?.edit()?.putBoolean(KEY_AUDIO_PASSTHROUGH, enable)?.apply()
@@ -434,17 +428,11 @@ object AppSettingsManager {
 
     fun updateAudioPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)
 
-    fun setEnableAtmosPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)
-
-    fun updateAtmosPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)
-
     fun setEnableUsbExclusive(enable: Boolean) {
         _settings.value = _settings.value.copy(enableUsbExclusive = enable)
         prefs?.edit()?.putBoolean(KEY_USB_EXCLUSIVE, enable)?.apply()
         onUsbExclusiveChangedListener?.invoke(enable)
     }
-
-    fun updateUsbExclusive(enable: Boolean) = setEnableUsbExclusive(enable)
 
     fun setEnableUsbBitPerfect(enable: Boolean) {
         _settings.value = _settings.value.copy(enableUsbBitPerfect = enable)
@@ -452,15 +440,11 @@ object AppSettingsManager {
         onUsbBitPerfectChangedListener?.invoke(enable)
     }
 
-    fun updateUsbBitPerfect(enable: Boolean) = setEnableUsbBitPerfect(enable)
-
     fun setEnableUsbVolumeControl(enable: Boolean) {
         _settings.value = _settings.value.copy(enableUsbVolumeControl = enable)
         prefs?.edit()?.putBoolean(KEY_USB_VOLUME_CONTROL, enable)?.apply()
         onUsbVolumeControlChangedListener?.invoke(enable)
     }
-
-    fun updateUsbVolumeControl(enable: Boolean) = setEnableUsbVolumeControl(enable)
 
     fun setEnableAutoMatchLyrics(enable: Boolean) {
         _settings.value = _settings.value.copy(enableAutoMatchLyrics = enable)
@@ -488,14 +472,10 @@ object AppSettingsManager {
         prefs?.edit()?.putBoolean(KEY_WORD_ANIM, enable)?.apply()
     }
 
-    fun updateWordByWordAnim(enable: Boolean) = setEnableWordByWordAnimation(enable)
-
     fun setKeepScreenOnOnLyrics(enable: Boolean) {
         _settings.value = _settings.value.copy(keepScreenOnOnLyrics = enable)
         prefs?.edit()?.putBoolean(KEY_KEEP_SCREEN_ON_ON_LYRICS, enable)?.apply()
     }
-
-    fun updateKeepScreenOnOnLyrics(enable: Boolean) = setKeepScreenOnOnLyrics(enable)
 
     fun setLyricFontSize(size: LyricFontSize) {
         _settings.value = _settings.value.copy(lyricFontSize = size)

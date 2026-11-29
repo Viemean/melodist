@@ -37,9 +37,6 @@ object GuessRecommendManager {
     private var isUserObserverStarted = false
     private var lastRefreshTimestamp = 0L
 
-    private var nextBatch: List<Song>? = null
-    private var isPrefetching = false
-
     var isPlayingPredicate: (() -> Boolean)? = null
 
     fun init(context: Context) {
@@ -60,7 +57,6 @@ object GuessRecommendManager {
                     if (currentUin != lastUin) {
                         lastUin = currentUin
                         _songsFlow.value = emptyList()
-                        nextBatch = null
                         refresh(MusicApiService(), forceRefresh = true)
                     }
                 }
@@ -210,48 +206,6 @@ object GuessRecommendManager {
         return diverse
     }
 
-    /**
-     * 提前在后台静默抓取下一批 30 首，避免轮播耗尽时等待
-     */
-    fun prefetchNextBatch(apiService: MusicApiService = MusicApiService()) {
-        if (isPrefetching || (nextBatch?.isNotEmpty() == true)) return
-        scope.launch {
-            try {
-                isPrefetching = true
-                val fetched = fetchRecommendSongs(apiService)
-                if (fetched.isNotEmpty()) {
-                    nextBatch = fetched
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("GuessRecommendManager", "Operation failed", e)
-            } finally {
-                isPrefetching = false
-            }
-        }
-    }
-
-    /**
-     * 当前批次 30 首轮播完毕后切换到下一批
-     */
-    suspend fun rotateToNextBatch(apiService: MusicApiService = MusicApiService()): List<Song> =
-        refreshMutex.withLock {
-            val candidate = nextBatch
-            nextBatch = null
-            if (!candidate.isNullOrEmpty()) {
-                _songsFlow.value = candidate
-                lastRefreshTimestamp = System.currentTimeMillis()
-                candidate
-            } else {
-                val fresh = fetchRecommendSongs(apiService)
-                if (fresh.isNotEmpty()) {
-                    _songsFlow.value = fresh
-                    lastRefreshTimestamp = System.currentTimeMillis()
-                }
-                fresh.ifEmpty { _songsFlow.value }
-            }
-        }
-
     suspend fun refresh(
         apiService: MusicApiService = MusicApiService(),
         forceRefresh: Boolean = false,
@@ -264,7 +218,6 @@ object GuessRecommendManager {
                 val songs = fetchRecommendSongs(apiService)
                 if (songs.isNotEmpty()) {
                     _songsFlow.value = songs
-                    nextBatch = null
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

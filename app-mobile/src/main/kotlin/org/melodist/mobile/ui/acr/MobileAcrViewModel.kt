@@ -50,17 +50,6 @@ class MobileAcrViewModel(
 
     // 录音启动时的单调时间戳 (用于锚定云端返回的 offsetSeconds)
     private var recordStartRealtimeMs: Long = 0L
-    private var successOffsetSeconds: Double = 0.0
-
-    /**
-     * 返回补偿后的播放偏移秒数。
-     * 以录音开始时刻为基准锚点，计算当前环境音乐所处的实时进度。
-     */
-    fun getAdjustedOffsetSeconds(): Double {
-        if (recordStartRealtimeMs <= 0L) return successOffsetSeconds
-        val elapsedSec = (android.os.SystemClock.elapsedRealtime() - recordStartRealtimeMs) / 1000.0
-        return successOffsetSeconds + elapsedSec
-    }
 
     fun setPermissionRequired() {
         _uiState.value = MobileAcrUiState.PermissionRequired
@@ -70,7 +59,6 @@ class MobileAcrViewModel(
         if (_uiState.value is MobileAcrUiState.Listening) return
         // 新一轮识别开始时清零上一轮的成功数据与锚点时间戳
         recordStartRealtimeMs = 0L
-        successOffsetSeconds = 0.0
 
         val started = recordingManager.start()
         if (!started) {
@@ -151,7 +139,6 @@ class MobileAcrViewModel(
                                 val matchedSong = result.song
                                 if (result.success && matchedSong != null) {
                                     recordingManager.stop()
-                                    successOffsetSeconds = result.offsetSeconds
                                     val durationSec = (System.currentTimeMillis() - startTime) / 1000f
                                     _uiState.value =
                                         MobileAcrUiState.Success(
@@ -183,7 +170,6 @@ class MobileAcrViewModel(
         recognitionJob = null
         recordingManager.stop()
         recordStartRealtimeMs = 0L
-        successOffsetSeconds = 0.0
         _uiState.value = MobileAcrUiState.Idle
     }
 

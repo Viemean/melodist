@@ -411,19 +411,6 @@ object UserLibraryCacheManager {
     }
 
     /**
-     * 响应单曲加入歌单事件，增量更新本地歌单曲目缓存。
-     *
-     * @param dirId 歌单目录 ID
-     * @param song 新增曲目
-     */
-    fun onSongAddedToPlaylist(
-        dirId: Long,
-        song: Song,
-    ) {
-        onSongsAddedToPlaylist(dirId, listOf(song))
-    }
-
-    /**
      * 响应批量曲目加入歌单事件，增量更新本地歌单曲目缓存。
      *
      * @param dirId 歌单目录 ID

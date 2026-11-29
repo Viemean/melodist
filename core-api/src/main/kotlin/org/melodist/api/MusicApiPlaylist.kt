@@ -84,14 +84,6 @@ suspend fun MusicApiService.getFavoriteSongsDetail(
     }
 
 /**
- * 获取收藏歌曲列表（复用 getFavoriteSongsDetail，消除重复网络请求与 JSON 解析）
- */
-suspend fun MusicApiService.getFavoriteSongs(
-    page: Int = 1,
-    pageSize: Int = 50,
-): List<Song> = getFavoriteSongsDetail(page, pageSize).songs
-
-/**
  * 获取当前登录用户的自建歌单与收藏歌单列表。
  *
  * @param excludeMyFavorite 是否在自建歌单中过滤系统默认的“我喜欢”歌单（dirId 为 201）

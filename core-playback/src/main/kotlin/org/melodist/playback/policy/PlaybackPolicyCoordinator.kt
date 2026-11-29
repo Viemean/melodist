@@ -35,11 +35,6 @@ class PlaybackPolicyCoordinator(
         )
 
     /**
-     * 获取针对当前歌曲首个激活的策略。
-     */
-    fun getActivePolicy(song: Song?): PlaybackStreamPolicy? = sortedPolicies.firstOrNull { it.isActive(song) }
-
-    /**
      * 判断指定歌曲是否处于试听流策略激活状态。
      */
     fun isTrialActive(song: Song?): Boolean {

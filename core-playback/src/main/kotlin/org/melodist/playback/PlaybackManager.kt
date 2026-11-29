@@ -949,11 +949,6 @@ object PlaybackManager {
         pcmEncoding: Int = 0,
     ) = playerPipeline.updateUsbExclusiveRouting(targetRate, channelCount, pcmEncoding)
 
-    @Suppress("UnusedParameter")
-    fun onAudioPassthroughChanged(enabled: Boolean) {
-        // 仅更新配置，在下一次起播时生效
-    }
-
     /**
      * 将当前播放队列、曲目索引与循环模式持久化保存至本地存储。
      */

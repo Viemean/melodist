@@ -229,10 +229,6 @@ class TvConnectServer(
         broadcastData(ConnectActions.CMD_PLAY_SONG, song)
     }
 
-    fun broadcastCycleLoopMode() {
-        broadcastAction(ConnectActions.CMD_CYCLE_LOOP_MODE)
-    }
-
     private inline fun <reified T> broadcastData(
         action: String,
         data: T,

@@ -30,8 +30,6 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLDecoder
 import kotlin.math.atan2
-import kotlin.math.cos
-import kotlin.math.sin
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 private val DarkColorPalette =
@@ -221,46 +219,6 @@ object MonetColorExtractor {
         val targetHsv = floatArrayOf(avgHue, targetSat, targetVal)
         val argb = android.graphics.Color.HSVToColor(targetHsv)
         return Color(argb)
-    }
-
-    suspend fun extractWeightedFromUrls(
-        urls: List<String>,
-        weights: List<Float> = listOf(0.5f, 0.3f, 0.2f),
-    ): Color {
-        val validUrls = urls.filter { it.isNotBlank() }.take(3)
-        if (validUrls.isEmpty()) return DefaultSurfaceColor
-        if (validUrls.size == 1) return extractFromUrl(null, validUrls[0])
-
-        val colors = validUrls.map { extractFromUrl(null, it) }
-        var sumHueSin = 0.0
-        var sumHueCos = 0.0
-        var sumSat = 0.0
-        var totalWeight = 0.0
-        val hsv = FloatArray(3)
-
-        colors.forEachIndexed { idx, color ->
-            val w = weights.getOrElse(idx) { 0.2f }
-            val r = (color.red * 255).toInt()
-            val g = (color.green * 255).toInt()
-            val b = (color.blue * 255).toInt()
-            android.graphics.Color.RGBToHSV(r, g, b, hsv)
-            val h = hsv[0]
-            val s = hsv[1]
-            val weight = s * w
-            val rad = Math.toRadians(h.toDouble())
-            sumHueSin += sin(rad) * weight
-            sumHueCos += cos(rad) * weight
-            sumSat += s * weight
-            totalWeight += weight
-        }
-
-        if (totalWeight <= 0.0) return colors[0]
-
-        var avgHue = Math.toDegrees(atan2(sumHueSin, sumHueCos)).toFloat()
-        if (avgHue < 0) avgHue += 360f
-
-        val avgSat = (sumSat / totalWeight).toFloat()
-        return applyUnifiedMonetCurve(avgHue, avgSat)
     }
 }
 

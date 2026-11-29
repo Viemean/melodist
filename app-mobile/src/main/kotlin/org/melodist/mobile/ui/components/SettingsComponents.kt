@@ -60,18 +60,6 @@ fun SettingsGroupCard(
 }
 
 @Composable
-fun SettingsDivider(modifier: Modifier = Modifier) {
-    Box(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .height(0.5.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
-    )
-}
-
-@Composable
 fun SettingsClickableRow(
     icon: ImageVector,
     title: String,

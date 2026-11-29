@@ -189,10 +189,6 @@ class SearchScreenState {
     var showSuggestions by mutableStateOf(false)
     var focusAndSelectOnEntry by mutableStateOf(false)
 
-    fun refreshHistoryKeywords() {
-        historyKeywords = SearchKeywordHistoryManager.getKeywords()
-    }
-
     fun clearSearch() {
         query = ""
         queryState.clearText()

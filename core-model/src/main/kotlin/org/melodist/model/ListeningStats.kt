@@ -22,18 +22,6 @@ enum class ListeningReportPeriod(
 }
 
 /**
- * 听歌统计分布维度枚举。
- */
-@Serializable
-enum class ListeningOptionType(
-    val optionCode: Int,
-) {
-    Singer(1),
-    Genre(2),
-    ListenCnt(3),
-}
-
-/**
  * 常听歌手统计项。
  */
 @Serializable
