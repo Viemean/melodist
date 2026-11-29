@@ -88,6 +88,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -490,9 +491,12 @@ fun SongCommentsBottomSheet(
         loadComments(page = 0, isInitial = true)
     }
 
+    val sheetMaxWidth = (LocalConfiguration.current.screenWidthDp.dp * 0.78f).coerceIn(640.dp, 860.dp)
+
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
+        sheetMaxWidth = sheetMaxWidth,
     ) {
         Column(
             modifier =
