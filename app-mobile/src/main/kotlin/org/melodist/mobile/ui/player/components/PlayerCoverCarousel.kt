@@ -33,6 +33,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -115,7 +116,7 @@ fun PlayerCoverCarousel(
         val coverFraction = if (maxHeight < maxWidth) 0.96f else 0.92f
         val coverWidthDp = minOf(maxWidth, maxHeight) * coverFraction
         val coverWidthPx = with(density) { coverWidthDp.toPx() }
-        val spacingPx = with(density) { 24.dp.toPx() }
+        val spacingPx = maxOf(with(density) { 24.dp.toPx() }, coverWidthPx * 0.09f)
         val fullStepPx = coverWidthPx + spacingPx
 
         val dragThresholdPx = coverWidthPx * 0.45f
@@ -128,6 +129,7 @@ fun PlayerCoverCarousel(
             modifier =
                 Modifier
                     .fillMaxSize()
+                    .clipToBounds()
                     .combinedClickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -297,14 +299,6 @@ fun PlayerCoverCarousel(
                                 0.92f + 0.08f * progress
                             }
 
-                        val cardAlpha =
-                            when {
-                                isCenter -> 1f
-                                isPrev -> if (offsetVal > 0.5f) 1f else 0f
-                                isNext -> if (offsetVal < -0.5f) 1f else 0f
-                                else -> 0f
-                            }
-
                         val dragFraction = (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
                         val overlayComposable: (@Composable BoxScope.() -> Unit)? =
                             if (isCenter && bottomOverlay != null) {
@@ -332,10 +326,6 @@ fun PlayerCoverCarousel(
                             shadowTint = shadowTint,
                             isDark = isDark,
                             overlay = overlayComposable,
-                            modifier =
-                                Modifier.graphicsLayer {
-                                    alpha = cardAlpha
-                                },
                         )
                     }
                 }
