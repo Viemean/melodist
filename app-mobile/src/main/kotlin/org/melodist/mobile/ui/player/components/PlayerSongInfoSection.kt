@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -52,6 +53,8 @@ fun PlayerSongInfoSection(
     modifier: Modifier = Modifier,
     isFromCache: Boolean = false,
     isLandscape: Boolean = false,
+    isLargeLandscape: Boolean = false,
+    showAlbum: Boolean = true,
 ) {
     val isLocalOrWebDav =
         song?.songMid?.startsWith("webdav_") == true ||
@@ -173,21 +176,31 @@ fun PlayerSongInfoSection(
             ) {
                 Text(
                     text = song?.name ?: "未在播放",
-                    style = MaterialTheme.typography.headlineSmall,
+                    style =
+                        if (isLargeLandscape) {
+                            MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp)
+                        } else {
+                            MaterialTheme.typography.headlineSmall
+                        },
                     fontWeight = FontWeight.Bold,
                     color = contentPrimary,
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(),
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(if (isLargeLandscape) 2.dp else 4.dp))
                 Text(
                     text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                    style = MaterialTheme.typography.titleMedium,
+                    style =
+                        if (isLargeLandscape) {
+                            MaterialTheme.typography.bodyMedium
+                        } else {
+                            MaterialTheme.typography.titleMedium
+                        },
                     color = contentSecondary,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                 )
-                if (!song?.album.isNullOrBlank()) {
+                if (showAlbum && !song?.album.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = song.album,
@@ -206,7 +219,7 @@ fun PlayerSongInfoSection(
                 if (isFavSupported) {
                     FilledTonalIconButton(
                         onClick = onToggleFavorite,
-                        modifier = Modifier.size(38.dp),
+                        modifier = Modifier.size(if (isLargeLandscape) 34.dp else 38.dp),
                         colors =
                             IconButtonDefaults.filledTonalIconButtonColors(
                                 containerColor = controlContainerColor,
@@ -217,12 +230,12 @@ fun PlayerSongInfoSection(
                             imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                             contentDescription = "收藏",
                             tint = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary,
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(if (isLargeLandscape) 19.dp else 22.dp),
                         )
                     }
                 }
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(if (isLargeLandscape) 4.dp else 6.dp))
 
                 if (isLocalOrWebDav) {
                     // 静态音质标签

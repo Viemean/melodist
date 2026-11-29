@@ -45,7 +45,6 @@ fun PlayerProgressSlider(
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
-    timeOnTop: Boolean = false,
 ) {
     val sliderPositionMs by PlaybackManager.currentPositionMs.collectAsState()
     val isFromCache by PlaybackManager.isCurrentTrackFromCache.collectAsState()
@@ -82,22 +81,20 @@ fun PlayerProgressSlider(
         )
 
     Column(modifier = modifier.fillMaxWidth()) {
-        if (timeOnTop) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatPlayerTime(currentPosSafe),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = textColor,
-                )
-                Text(
-                    text = formatPlayerTime(durationSafe),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = textColor,
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = formatPlayerTime(currentPosSafe),
+                style = MaterialTheme.typography.bodySmall,
+                color = textColor,
+            )
+            Text(
+                text = formatPlayerTime(durationSafe),
+                style = MaterialTheme.typography.bodySmall,
+                color = textColor,
+            )
         }
 
         Slider(
@@ -183,24 +180,6 @@ fun PlayerProgressSlider(
             },
             modifier = Modifier.fillMaxWidth(),
         )
-
-        if (!timeOnTop) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = formatPlayerTime(currentPosSafe),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = textColor,
-                )
-                Text(
-                    text = formatPlayerTime(durationSafe),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = textColor,
-                )
-            }
-        }
     }
 }
 
