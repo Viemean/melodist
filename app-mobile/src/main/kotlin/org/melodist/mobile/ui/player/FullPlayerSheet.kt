@@ -453,8 +453,6 @@ fun FullPlayerSheet(
                                                 isFavorite = isFavorite,
                                                 isFavSupported = isFavSupported,
                                                 animatedAccentColor = animatedAccentColor,
-                                                controlContainerColor = controlContainerColor,
-                                                contentPrimary = contentPrimary,
                                                 onOpenQualitySheet = openQualitySheetAction,
                                                 onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
                                                 modifier = Modifier.align(Alignment.BottomCenter),
@@ -597,8 +595,6 @@ fun FullPlayerSheet(
                                             isFavorite = isFavorite,
                                             isFavSupported = isFavSupported,
                                             animatedAccentColor = animatedAccentColor,
-                                            controlContainerColor = controlContainerColor,
-                                            contentPrimary = contentPrimary,
                                             onOpenQualitySheet = openQualitySheetAction,
                                             onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
                                             modifier = Modifier.align(Alignment.BottomCenter),
@@ -1163,12 +1159,13 @@ private fun CoverCornerOverlay(
     isFavorite: Boolean,
     isFavSupported: Boolean,
     animatedAccentColor: Color,
-    controlContainerColor: Color,
-    contentPrimary: Color,
     onOpenQualitySheet: () -> Unit,
     onToggleFavorite: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val favContainerColor = Color(0xFF18181C).copy(alpha = 0.24f)
+    val favColor = if (isFavorite) Color(0xFFFF5252) else Color.White.copy(alpha = 0.88f)
+
     Row(
         modifier =
             modifier
@@ -1180,8 +1177,7 @@ private fun CoverCornerOverlay(
         Surface(
             onClick = onOpenQualitySheet,
             shape = RoundedCornerShape(4.dp),
-            color = animatedAccentColor.copy(alpha = 0.12f),
-            border = BorderStroke(0.75.dp, animatedAccentColor.copy(alpha = 0.35f)),
+            color = animatedAccentColor.copy(alpha = 0.14f),
         ) {
             Text(
                 text = badgeText,
@@ -1193,21 +1189,20 @@ private fun CoverCornerOverlay(
         }
 
         if (isFavSupported) {
-            FilledTonalIconButton(
+            Surface(
                 onClick = onToggleFavorite,
+                shape = CircleShape,
+                color = favContainerColor,
                 modifier = Modifier.size(28.dp),
-                colors =
-                    IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = controlContainerColor,
-                        contentColor = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary,
-                    ),
             ) {
-                Icon(
-                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = "收藏",
-                    tint = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary,
-                    modifier = Modifier.size(17.dp),
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                        contentDescription = "收藏",
+                        tint = favColor,
+                        modifier = Modifier.size(17.dp),
+                    )
+                }
             }
         }
     }
