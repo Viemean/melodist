@@ -447,18 +447,38 @@ fun ScreenSaverOverlay(
         focusRequester.requestFocus()
     }
 
-    // 像素微移：每 60 秒位移一步，其余 57.5 秒保持静止
     val shiftCoordinates =
         remember {
             listOf(
                 IntOffset(0, 0),
-                IntOffset(12, 8),
-                IntOffset(-8, 12),
-                IntOffset(14, -6),
-                IntOffset(-12, -8),
-                IntOffset(8, -10),
-                IntOffset(-14, 6),
-                IntOffset(6, 14),
+                IntOffset(2, 0),
+                IntOffset(4, 0),
+                IntOffset(6, 0),
+                IntOffset(6, 2),
+                IntOffset(6, 4),
+                IntOffset(6, 6),
+                IntOffset(4, 6),
+                IntOffset(2, 6),
+                IntOffset(0, 6),
+                IntOffset(-2, 6),
+                IntOffset(-4, 6),
+                IntOffset(-6, 6),
+                IntOffset(-6, 4),
+                IntOffset(-6, 2),
+                IntOffset(-6, 0),
+                IntOffset(-6, -2),
+                IntOffset(-6, -4),
+                IntOffset(-6, -6),
+                IntOffset(-4, -6),
+                IntOffset(-2, -6),
+                IntOffset(0, -6),
+                IntOffset(2, -6),
+                IntOffset(4, -6),
+                IntOffset(6, -6),
+                IntOffset(6, -4),
+                IntOffset(6, -2),
+                IntOffset(4, -2),
+                IntOffset(2, -2),
             )
         }
     var currentCoordinateIndex by remember { mutableIntStateOf(0) }
@@ -474,11 +494,10 @@ fun ScreenSaverOverlay(
     }
     val animatedPixelOffset by animateIntOffsetAsState(
         targetValue = if (enablePixelShift) shiftCoordinates[currentCoordinateIndex] else IntOffset.Zero,
-        animationSpec = tween(durationMillis = 2500, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "pixelShift",
     )
 
-    // 当前系统时间拆分为小时与分钟
     var hourStr by remember { mutableStateOf("") }
     var minuteStr by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
@@ -736,7 +755,6 @@ internal data class ScreenSaverPalette(
 internal object ScreenSaverColorExtractor {
     private val cache = android.util.LruCache<String, ScreenSaverPalette>(128)
 
-    // 预置色调配对（同色相柔和衍生）
     private val presetHues = listOf(212f, 32f, 258f, 162f, 0f, 220f)
 
     fun fallbackColors(key: String? = null): ScreenSaverPalette {
