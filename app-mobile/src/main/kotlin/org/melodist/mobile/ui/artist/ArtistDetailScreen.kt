@@ -1,5 +1,9 @@
 package org.melodist.mobile.ui.artist
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +31,7 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,6 +62,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -135,6 +141,7 @@ fun ArtistDetailScreen(
     contentPadding: PaddingValues = PaddingValues(0.dp),
 ) {
     val navController = LocalAppNavigation.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
     val followedMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
@@ -425,6 +432,28 @@ fun ArtistDetailScreen(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                                 contentDescription = "返回",
+                            )
+                        }
+                    },
+                    actions = {
+                        IconButton(
+                            onClick = {
+                                val targetMid = artistDetail?.mid?.ifBlank { artistMid } ?: artistMid
+                                val shareText =
+                                    buildString {
+                                        append(displayName)
+                                        if (targetMid.isNotBlank()) {
+                                            append("\nhttps://y.qq.com/n/ryqq/singer/$targetMid")
+                                        }
+                                    }
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("share", shareText))
+                                Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
+                            },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Share,
+                                contentDescription = "分享",
                             )
                         }
                     },

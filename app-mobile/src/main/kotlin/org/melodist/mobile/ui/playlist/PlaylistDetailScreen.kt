@@ -978,11 +978,19 @@ fun PlaylistDetailScreen(
                     add("收藏量：" to formatMediaCount(currentPlaylist.favCount))
                 }
             }
+        val shareText =
+            buildString {
+                append(currentPlaylist.name)
+                if (currentPlaylist.tid > 0L && !currentPlaylist.isPrivate) {
+                    append("\nhttps://i.y.qq.com/n2/m/share/details/taoge.html?id=${currentPlaylist.tid}")
+                }
+            }
         MediaInfoBottomSheet(
             title = "歌单详情",
             items = items,
             description = displayDescription.trim().ifBlank { "暂无歌单简介信息" },
             descriptionLabel = "歌单简介：",
+            shareText = shareText,
             onDismissRequest = { showDescriptionSheet = false },
         )
     }

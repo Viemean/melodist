@@ -1,5 +1,9 @@
 package org.melodist.mobile.ui.components
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,7 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -24,13 +28,12 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
@@ -54,6 +57,7 @@ fun formatMediaCount(count: Long): String =
  * @param items 键值对属性列表（如 “歌单：” to “名称”）
  * @param description 完整文本简介（可选）
  * @param descriptionLabel 简介标签名称（默认为“简介：”）
+ * @param shareText 点击分享按钮时复制到剪贴板的文本（为空时不显示分享按钮）
  * @param onDismissRequest 关闭抽屉的回调
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -63,9 +67,10 @@ fun MediaInfoBottomSheet(
     items: List<Pair<String, String>>,
     description: String = "",
     descriptionLabel: String = "简介：",
+    shareText: String = "",
     onDismissRequest: () -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -94,20 +99,21 @@ fun MediaInfoBottomSheet(
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                IconButton(
-                    onClick = {
-                        scope.launch {
-                            sheetState.hide()
-                            onDismissRequest()
-                        }
-                    },
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "关闭",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                if (shareText.isNotBlank()) {
+                    IconButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            clipboard.setPrimaryClip(ClipData.newPlainText("share", shareText))
+                            Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
+                        },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Share,
+                            contentDescription = "分享",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
 

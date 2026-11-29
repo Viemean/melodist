@@ -481,11 +481,20 @@ fun AlbumDetailScreen(
                     add("发行时间：" to activeAlbumDetail.publishDate)
                 }
             }
+        val targetMid = activeAlbumDetail.mid.ifBlank { albumMid }
+        val shareText =
+            buildString {
+                append(activeAlbumDetail.name.ifBlank { displayName })
+                if (targetMid.isNotBlank()) {
+                    append("\nhttps://y.qq.com/n/ryqq/albumDetail/$targetMid")
+                }
+            }
         MediaInfoBottomSheet(
             title = "专辑详情",
             items = items,
             description = activeAlbumDetail.description.trim().ifBlank { "暂无官方简介" },
             descriptionLabel = "专辑简介：",
+            shareText = shareText,
             onDismissRequest = { showDescriptionSheet = false },
         )
     }

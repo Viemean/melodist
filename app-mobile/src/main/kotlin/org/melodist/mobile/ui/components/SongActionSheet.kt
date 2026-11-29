@@ -30,7 +30,6 @@ import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Download
@@ -43,6 +42,7 @@ import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
@@ -792,8 +792,8 @@ fun SongActionSheet(
             }
 
             ActionSheetItem(
-                icon = Icons.Rounded.ContentCopy,
-                title = "复制歌曲信息",
+                icon = Icons.Rounded.Share,
+                title = "分享歌曲链接",
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val content =
@@ -805,7 +805,7 @@ fun SongActionSheet(
                         }
                     val clip = ClipData.newPlainText("song", content)
                     clipboard.setPrimaryClip(clip)
-                    Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
                     onDismissRequest()
                 },
             )
