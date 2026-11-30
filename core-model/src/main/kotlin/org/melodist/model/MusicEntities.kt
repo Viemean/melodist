@@ -250,5 +250,7 @@ data class ArtistMedalInfo(
     val honors: List<String> = emptyList(),
     val countyRankTitle: String = "",
     val countyRankText: String = "",
+    val cityRankTitle: String = "",
+    val cityRankText: String = "",
     val followDate: String = "",
 )

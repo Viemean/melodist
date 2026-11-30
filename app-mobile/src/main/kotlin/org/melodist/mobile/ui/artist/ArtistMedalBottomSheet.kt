@@ -425,6 +425,11 @@ internal fun ArtistMedalBottomSheet(
                                 MedalInfoRow(medalInfo.countyRankTitle, medalInfo.countyRankText)
                             }
 
+                            if (medalInfo.cityRankTitle.isNotBlank() && medalInfo.cityRankText.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                                MedalInfoRow(medalInfo.cityRankTitle, medalInfo.cityRankText)
+                            }
+
                             if (medalInfo.followDate.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(10.dp))
                                 MedalInfoRow("关注日期", medalInfo.followDate)

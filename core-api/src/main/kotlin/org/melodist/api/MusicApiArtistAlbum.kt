@@ -859,7 +859,7 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
                     }.orEmpty()
 
             val rankData = medalRoot["rank"]?.jsonObject?.get("data")?.jsonObject
-            val countyTab =
+            val rankTabs =
                 rankData
                     ?.get("GroupList")
                     ?.jsonArray
@@ -867,20 +867,22 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
                     ?.jsonObject
                     ?.get("Tabs")
                     ?.jsonArray
-                    ?.firstOrNull { it.jsonObject["Type"]?.jsonPrimitive?.intOrNull == 6 }
-                    ?.jsonObject
-            val countyRankTitle =
-                countyTab
-                    ?.get("Name")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-                    .orEmpty()
-            var countyRankText = ""
-            if (countyRankTitle.isNotBlank()) {
-                val isFirstShow = countyTab?.get("FirstShow")?.jsonPrimitive?.booleanOrNull == true
+
+            suspend fun resolveRankTab(tabType: Int): Pair<String, String> {
+                val tabObj =
+                    rankTabs
+                        ?.firstOrNull { it.jsonObject["Type"]?.jsonPrimitive?.intOrNull == tabType }
+                        ?.jsonObject ?: return "" to ""
+                val title = tabObj["Name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (title.isBlank()) return "" to ""
+
+                val isFirstShow = tabObj["FirstShow"]?.jsonPrimitive?.booleanOrNull == true
                 val fixedInfo =
                     if (isFirstShow) {
-                        rankData["FirstTabDetail"]?.jsonObject?.get("FixedInfo")?.jsonObject
+                        rankData["FirstTabDetail"]
+                            ?.jsonObject
+                            ?.get("FixedInfo")
+                            ?.jsonObject
                     } else {
                         val tabPayload =
                             """
@@ -896,17 +898,17 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
                                 "qq": "$uin",
                                 "authst": "$authst"
                               },
-                              "tab6": {
+                              "tab": {
                                 "module": "music.medalHall.MedalRankListSrv",
                                 "method": "GetRankTabDetail",
-                                "param": { "MedalID": "$medalId", "TabID": 6, "FirstPageSize": 1, "From": 1 }
+                                "param": { "MedalID": "$medalId", "TabID": $tabType, "FirstPageSize": 1, "From": 1 }
                               }
                             }
                             """.trimIndent()
                         val tabResp = postGateway(tabPayload)
                         Json
                             .parseToJsonElement(tabResp)
-                            .jsonObject["tab6"]
+                            .jsonObject["tab"]
                             ?.jsonObject
                             ?.get("data")
                             ?.jsonObject
@@ -932,8 +934,11 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
                                 ?.takeIf { d -> d.isNotBlank() }
                         }.orEmpty()
                 val posText = if (pos.isNotBlank() && pos != "-") "第${pos}名" else "暂未上榜"
-                countyRankText = (listOf(posText) + descList).joinToString(" · ")
+                return title to (listOf(posText) + descList).joinToString(" · ")
             }
+
+            val (countyRankTitle, countyRankText) = resolveRankTab(6)
+            val (cityRankTitle, cityRankText) = resolveRankTab(2)
 
             ArtistMedalInfo(
                 medalId = medalId,
@@ -956,6 +961,8 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
                 honors = honors,
                 countyRankTitle = countyRankTitle,
                 countyRankText = countyRankText,
+                cityRankTitle = cityRankTitle,
+                cityRankText = cityRankText,
                 followDate = followDate,
             )
         } catch (e: Exception) {
