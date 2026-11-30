@@ -1,9 +1,11 @@
 package org.melodist.mobile.ui.artist
 
+import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +24,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material3.Button
@@ -41,11 +45,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.mobile.ui.components.HideDialogStatusBarEffect
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalSummary
@@ -99,6 +105,13 @@ internal fun ArtistMedalBottomSheet(
     onSelectMedal: (ArtistMedalSummary) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
+    val configuration = LocalConfiguration.current
+    val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val landscapeContentHeight = (configuration.screenHeightDp * 0.72f).dp
+    val maxDetailHeight = 620.dp
+    val maxGridHeight = 520.dp
+    val gridColumns = if (isLandscape) 5 else 3
+
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -108,30 +121,66 @@ internal fun ArtistMedalBottomSheet(
         onDismissRequest = onDismissRequest,
         sheetState = sheetState,
     ) {
+        HideDialogStatusBarEffect(hideStatusBar = isLandscape)
+
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                    .padding(horizontal = 20.dp, vertical = if (isLandscape) 4.dp else 12.dp),
         ) {
             AnimatedContent(
                 targetState = showingAllMedals,
                 transitionSpec = {
-                    (
-                        fadeIn(
-                            AppMotion
-                                .microEnterSpec(),
-                        ) togetherWith
-                            fadeOut(
-                                AppMotion
-                                    .microExitSpec(),
-                            )
-                    ).using(SizeTransform(clip = false))
+                    if (targetState) {
+                        (
+                            fadeIn(AppMotion.microEnterSpec()) +
+                                slideInHorizontally(AppMotion.microEnterSpec()) { it / 6 }
+                        ) togetherWith (
+                            fadeOut(AppMotion.microExitSpec()) +
+                                slideOutHorizontally(AppMotion.microExitSpec()) { -it / 6 }
+                        )
+                    } else {
+                        (
+                            fadeIn(AppMotion.microEnterSpec()) +
+                                slideInHorizontally(AppMotion.microEnterSpec()) { -it / 6 }
+                        ) togetherWith (
+                            fadeOut(AppMotion.microExitSpec()) +
+                                slideOutHorizontally(AppMotion.microExitSpec()) { it / 6 }
+                        )
+                    }
                 },
                 label = "ArtistMedalSheetTransition",
             ) { showAll ->
-                Column(modifier = Modifier.fillMaxWidth()) {
+                Column(
+                    modifier =
+                        when {
+                            isLandscape && showAll -> {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(landscapeContentHeight)
+                            }
+
+                            isLandscape -> {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(landscapeContentHeight)
+                                    .verticalScroll(rememberScrollState())
+                            }
+
+                            showAll -> {
+                                Modifier.fillMaxWidth()
+                            }
+
+                            else -> {
+                                Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = maxDetailHeight)
+                                    .verticalScroll(rememberScrollState())
+                            }
+                        },
+                ) {
                     when {
                         showAll -> {
                             Row(
@@ -180,11 +229,17 @@ internal fun ArtistMedalBottomSheet(
 
                                 else -> {
                                     LazyVerticalGrid(
-                                        columns = GridCells.Fixed(3),
+                                        columns = GridCells.Fixed(gridColumns),
                                         modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .heightIn(max = 520.dp),
+                                            if (isLandscape) {
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .weight(1f)
+                                            } else {
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(max = maxGridHeight)
+                                            },
                                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(16.dp),
                                         contentPadding = PaddingValues(bottom = 12.dp),

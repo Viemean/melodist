@@ -229,47 +229,50 @@ internal fun ArtistHeader(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            FilledTonalButton(
-                onClick = onOpenMedal,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.WorkspacePremium,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(4.dp))
-                Text("徽章", style = MaterialTheme.typography.labelMedium)
-            }
-
-            Spacer(modifier = Modifier.width(6.dp))
-
-            if (isFollowed) {
                 FilledTonalButton(
-                    onClick = onToggleFollow,
+                    onClick = onOpenMedal,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Favorite,
+                        imageVector = Icons.Rounded.WorkspacePremium,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("已关注", style = MaterialTheme.typography.labelMedium)
+                    Text("徽章", style = MaterialTheme.typography.labelMedium)
                 }
-            } else {
-                OutlinedButton(
-                    onClick = onToggleFollow,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("关注", style = MaterialTheme.typography.labelMedium)
+
+                if (isFollowed) {
+                    FilledTonalButton(
+                        onClick = onToggleFollow,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Favorite,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("已关注", style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onToggleFollow,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FavoriteBorder,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("关注", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
         }
