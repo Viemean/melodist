@@ -17,6 +17,9 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -25,10 +28,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,9 +50,9 @@ import org.melodist.api.search
 import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.components.Card
 import org.melodist.tv.ui.components.MelodistAsyncImage
-import org.melodist.tv.ui.components.TvOnScreenKeyboard
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
@@ -146,21 +155,37 @@ fun SearchTvScreen(
     }
 
     // 焦点分配
-    val firstKeyRequester = remember { FocusRequester() }
-    val fKeyRequester = remember { FocusRequester() }
+    val backButtonRequester = remember { FocusRequester() }
+    val searchFieldRequester = remember { FocusRequester() }
+    val searchButtonRequester = remember { FocusRequester() }
     val resultListRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var isSearchFieldFocused by remember { mutableStateOf(false) }
+    var isContentFocused by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         if (!hasSearched) {
-            firstKeyRequester.requestFocus()
+            searchFieldRequester.requestFocus()
         }
     }
 
     BackHandler {
-        onBack()
+        if (isContentFocused) {
+            searchFieldRequester.requestFocus()
+        } else {
+            onBack()
+        }
     }
 
     val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
+
+    fun triggerSearchImmediate() {
+        searchJob?.cancel()
+        if (searchQuery.trim().length >= 2) {
+            keyboardController?.hide()
+            performSearch(searchQuery)
+        }
+    }
 
     Box(
         modifier =
@@ -170,185 +195,220 @@ fun SearchTvScreen(
                 .padding(
                     horizontal = metrics.horizontalSafePadding,
                     vertical = metrics.verticalSafePadding,
-                ).onKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown) {
-                        val unicode = event.nativeKeyEvent.unicodeChar
-                        if (unicode in 32..126) {
-                            searchQuery += unicode.toChar()
-                            searchJob?.cancel()
-                            if (searchQuery.trim().length >= 2) {
-                                searchJob =
-                                    scope.launch {
-                                        delay(500)
-                                        performSearch(searchQuery)
-                                    }
-                            } else {
-                                hasSearched = false
-                                searchResults = emptyList()
-                            }
-                            true
-                        } else if (event.key == Key.Backspace) {
-                            if (searchQuery.isNotEmpty()) {
-                                searchQuery = searchQuery.dropLast(1)
+                ),
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            // 顶部全宽搜索栏：返回 + 标题 + 系统输入法搜索框 + 搜索按钮
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                SearchBackButton(
+                    onClick = onBack,
+                    modifier =
+                        Modifier
+                            .focusRequester(backButtonRequester)
+                            .focusProperties {
+                                right = searchFieldRequester
+                                down = resultListRequester
+                            },
+                )
+
+                Text(
+                    text = "曲库搜索",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MelodistColors.TextPrimary,
+                )
+
+                Row(
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .background(
+                                color = if (isSearchFieldFocused) Color.White.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.10f),
+                                shape = MelodistShapes.PillCorner,
+                            ).border(
+                                width = if (isSearchFieldFocused) 2.dp else 1.dp,
+                                color = if (isSearchFieldFocused) MelodistColors.FocusTeal else Color.White.copy(alpha = 0.18f),
+                                shape = MelodistShapes.PillCorner,
+                            ).clickable {
+                                searchFieldRequester.requestFocus()
+                                keyboardController?.show()
+                            }.padding(horizontal = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = MelodistColors.AccentGreen,
+                        modifier = Modifier.size(20.dp),
+                    )
+
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "输入歌曲、歌手或专辑名称...",
+                                fontSize = 15.sp,
+                                color = Color.White.copy(alpha = 0.65f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { newValue ->
+                                searchQuery = newValue
                                 searchJob?.cancel()
-                                if (searchQuery.trim().length >= 2) {
+                                if (newValue.trim().length >= 2) {
                                     searchJob =
                                         scope.launch {
                                             delay(500)
-                                            performSearch(searchQuery)
+                                            performSearch(newValue)
                                         }
                                 } else {
                                     hasSearched = false
                                     searchResults = emptyList()
                                 }
-                            }
-                            true
-                        } else if (event.key == Key.Enter || event.key == Key.NumPadEnter) {
-                            if (searchQuery.trim().length >= 2) {
-                                performSearch(searchQuery)
-                            }
-                            true
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
+                            },
+                            singleLine = true,
+                            textStyle =
+                                TextStyle(
+                                    color = MelodistColors.TextPrimary,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Medium,
+                                ),
+                            cursorBrush = SolidColor(MelodistColors.AccentGreen),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions =
+                                KeyboardActions(
+                                    onSearch = { triggerSearchImmediate() },
+                                ),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .focusRequester(searchFieldRequester)
+                                    .onFocusChanged { state ->
+                                        isSearchFieldFocused = state.hasFocus
+                                    }.focusProperties {
+                                        left = backButtonRequester
+                                        right = searchButtonRequester
+                                        down = resultListRequester
+                                    }.onPreviewKeyEvent { event ->
+                                        if (event.type == KeyEventType.KeyDown) {
+                                            when (event.key) {
+                                                Key.DirectionDown -> {
+                                                    try {
+                                                        resultListRequester.requestFocus()
+                                                        true
+                                                    } catch (_: Exception) {
+                                                        false
+                                                    }
+                                                }
+
+                                                Key.Enter, Key.NumPadEnter -> {
+                                                    triggerSearchImmediate()
+                                                    true
+                                                }
+
+                                                else -> {
+                                                    false
+                                                }
+                                            }
+                                        } else {
+                                            false
+                                        }
+                                    },
+                        )
                     }
-                },
-    ) {
-        Row(
-            modifier = Modifier.fillMaxSize(),
-            horizontalArrangement = Arrangement.spacedBy(32.dp),
-        ) {
-            Column(
-                modifier =
-                    Modifier
-                        .width(410.dp)
-                        .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
-                ) {
-                    SearchBackButton(onClick = onBack)
-                    Text(
-                        text = "曲库搜索",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MelodistColors.TextPrimary,
-                    )
+
+                    if (searchQuery.isNotEmpty()) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.14f))
+                                    .clickable {
+                                        searchQuery = ""
+                                        searchResults = emptyList()
+                                        hasSearched = false
+                                        searchFieldRequester.requestFocus()
+                                    },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "清空",
+                                tint = MelodistColors.TextSecondary,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    }
                 }
 
-                Box(
+                Button(
+                    onClick = { triggerSearchImmediate() },
                     modifier =
                         Modifier
-                            .fillMaxWidth()
                             .height(48.dp)
-                            .background(Color.White.copy(alpha = 0.10f), MelodistShapes.PillCorner)
-                            .border(1.dp, Color.White.copy(alpha = 0.18f), MelodistShapes.PillCorner)
-                            .padding(horizontal = 16.dp),
-                    contentAlignment = Alignment.CenterStart,
+                            .focusRequester(searchButtonRequester)
+                            .focusProperties {
+                                left = searchFieldRequester
+                                down = resultListRequester
+                            },
+                    shape =
+                        ButtonDefaults.shape(
+                            shape = MelodistShapes.PillCorner,
+                            focusedShape = MelodistShapes.PillCorner,
+                        ),
+                    colors =
+                        ButtonDefaults.colors(
+                            containerColor = MelodistColors.AccentGreen.copy(alpha = 0.20f),
+                            focusedContainerColor = Color.White,
+                            contentColor = MelodistColors.AccentGreen,
+                            focusedContentColor = Color.Black,
+                        ),
+                    border =
+                        ButtonDefaults.border(
+                            border =
+                                Border(
+                                    border = BorderStroke(1.dp, MelodistColors.AccentGreen.copy(alpha = 0.55f)),
+                                    shape = MelodistShapes.PillCorner,
+                                ),
+                            focusedBorder =
+                                Border(
+                                    border = BorderStroke(2.dp, MelodistColors.FocusTeal),
+                                    shape = MelodistShapes.PillCorner,
+                                ),
+                        ),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 0.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = MelodistColors.AccentGreen,
-                            modifier = Modifier.size(20.dp),
-                        )
-
-                        Text(
-                            text = if (searchQuery.isEmpty()) "输入歌曲/歌手/拼音首字母..." else searchQuery,
-                            fontSize = 15.sp,
-                            color = if (searchQuery.isEmpty()) Color.White.copy(alpha = 0.75f) else MelodistColors.TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-
-                        if (searchQuery.isNotEmpty()) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(24.dp)
-                                        .background(Color.White.copy(alpha = 0.1f), CircleShape)
-                                        .clickable {
-                                            searchQuery = ""
-                                            searchResults = emptyList()
-                                            hasSearched = false
-                                        },
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "清空",
-                                    tint = MelodistColors.TextSecondary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                        }
-                    }
+                    Text(
+                        text = "搜索",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
                 }
-
-                // 专为遥控器设计的字母/数字网格虚拟键盘
-                TvOnScreenKeyboard(
-                    firstKeyRequester = firstKeyRequester,
-                    fKeyRequester = fKeyRequester,
-                    rightFocusRequester = resultListRequester,
-                    onCharacterInput = { ch ->
-                        searchQuery += ch
-                        searchJob?.cancel()
-                        if (searchQuery.trim().length >= 2) {
-                            searchJob =
-                                scope.launch {
-                                    delay(500)
-                                    performSearch(searchQuery)
-                                }
-                        } else {
-                            hasSearched = false
-                            searchResults = emptyList()
-                        }
-                    },
-                    onBackspace = {
-                        if (searchQuery.isNotEmpty()) {
-                            searchQuery = searchQuery.dropLast(1)
-                            searchJob?.cancel()
-                            if (searchQuery.trim().length >= 2) {
-                                searchJob =
-                                    scope.launch {
-                                        delay(500)
-                                        performSearch(searchQuery)
-                                    }
-                            } else {
-                                hasSearched = false
-                                searchResults = emptyList()
-                            }
-                        }
-                    },
-                    onClear = {
-                        searchQuery = ""
-                        searchResults = emptyList()
-                        hasSearched = false
-                    },
-                    onSearch = {
-                        if (searchQuery.trim().length >= 2) {
-                            performSearch(searchQuery)
-                        }
-                    },
-                )
             }
 
             Column(
                 modifier =
                     Modifier
+                        .fillMaxWidth()
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .onFocusChanged { state ->
+                            isContentFocused = state.hasFocus
+                        },
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val isShowingKeywords = !hasSearched || searchQuery.trim().length < 2
@@ -385,9 +445,6 @@ fun SearchTvScreen(
                             onClick = {
                                 SearchKeywordHistoryManager.clearKeywords()
                                 historyKeywords = emptyList()
-                            },
-                            onLeft = {
-                                fKeyRequester.requestFocus()
                             },
                         )
                     }
@@ -456,15 +513,15 @@ fun SearchTvScreen(
                                 }
                             }
                         } else {
-                            // 历史关键词网格展示
+                            // 全宽历史关键词网格展示
                             LazyVerticalGrid(
-                                columns = GridCells.Fixed(3),
+                                columns = GridCells.Fixed(4),
                                 modifier =
                                     Modifier
                                         .fillMaxSize()
                                         .focusRequester(resultListRequester),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
                                 items(historyKeywords) { keyword ->
                                     KeywordChip(
@@ -473,15 +530,12 @@ fun SearchTvScreen(
                                             searchQuery = keyword
                                             performSearch(keyword)
                                         },
-                                        onLeft = {
-                                            fKeyRequester.requestFocus()
-                                        },
                                     )
                                 }
                             }
                         }
                     } else {
-                        // 搜索结果歌曲列表
+                        // 全宽搜索结果歌曲列表
                         LazyColumn(
                             state = listState,
                             modifier =
@@ -491,9 +545,13 @@ fun SearchTvScreen(
                                     .onPreviewKeyEvent { keyEvent ->
                                         if (keyEvent.type == KeyEventType.KeyDown) {
                                             when (keyEvent.key) {
-                                                // 按 ← 回到键盘第一行最右侧 F 按键
+                                                // 按 ← 快速向上翻页
                                                 Key.DirectionLeft -> {
-                                                    fKeyRequester.requestFocus()
+                                                    val step = 7
+                                                    val target = (listState.firstVisibleItemIndex - step).coerceAtLeast(0)
+                                                    scope.launch {
+                                                        listState.animateScrollToItem(target)
+                                                    }
                                                     true
                                                 }
 
@@ -600,7 +658,6 @@ fun SearchTvScreen(
 private fun KeywordChip(
     keyword: String,
     onSelect: () -> Unit,
-    onLeft: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -616,14 +673,7 @@ private fun KeywordChip(
                     indication = null,
                     onClick = onSelect,
                 ).focusable(interactionSource = interactionSource)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
-                        onLeft()
-                        true
-                    } else {
-                        false
-                    }
-                }.border(
+                .border(
                     border =
                         BorderStroke(
                             width = if (isFocused) 2.dp else 1.dp,
@@ -655,10 +705,7 @@ private fun KeywordChip(
 }
 
 @Composable
-private fun ClearHistoryButton(
-    onClick: () -> Unit,
-    onLeft: () -> Unit,
-) {
+private fun ClearHistoryButton(onClick: () -> Unit) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
@@ -671,14 +718,7 @@ private fun ClearHistoryButton(
                     indication = null,
                     onClick = onClick,
                 ).focusable(interactionSource = interactionSource)
-                .onPreviewKeyEvent { event ->
-                    if (event.type == KeyEventType.KeyDown && event.key == Key.DirectionLeft) {
-                        onLeft()
-                        true
-                    } else {
-                        false
-                    }
-                }.border(
+                .border(
                     border =
                         BorderStroke(
                             width = if (isFocused) 2.dp else 1.dp,
@@ -708,13 +748,16 @@ private fun ClearHistoryButton(
 }
 
 @Composable
-private fun SearchBackButton(onClick: () -> Unit) {
+private fun SearchBackButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
 
     Row(
         modifier =
-            Modifier
+            modifier
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
