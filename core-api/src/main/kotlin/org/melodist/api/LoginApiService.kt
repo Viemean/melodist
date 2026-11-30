@@ -97,6 +97,16 @@ class LoginApiService(
 
     suspend fun refreshPlaybackCredentials(creds: PlaybackCredentials): PlaybackCredentials? = refreshPlaybackCredentialsImpl(creds)
 
+    suspend fun sendPhoneAuthCode(
+        phone: String,
+        countryCode: Int = 86,
+    ): PhoneAuthCodeResult = sendPhoneAuthCodeImpl(phone, countryCode)
+
+    suspend fun loginWithPhoneAuthCode(
+        phone: String,
+        authCode: String,
+    ): PhoneLoginResult = loginWithPhoneAuthCodeImpl(phone, authCode)
+
     /**
      * 校验当前会话中的 `qm_keyst` 凭据有效性；已失效或指定强制刷新时，加锁并发安全地执行登录凭据续签。
      *
@@ -141,12 +151,12 @@ class LoginApiService(
                         cookies["psrf_qqaccess_token"] ?: cookies["access_token"].orEmpty()
                     }
 
-                // 统一账户网关续签通道 (覆盖官方 App 扫码、微信扫码与 QQ 互联扫码)
-                if (!refreshToken.isNullOrEmpty() && currentUin.isNotEmpty()) {
+                // 统一账户网关续签通道 (覆盖官方 App 扫码、手机验证码、微信扫码与 QQ 互联扫码)
+                if ((!refreshToken.isNullOrEmpty() || refreshKey.isNotEmpty()) && currentUin.isNotEmpty()) {
                     val refreshed =
                         refreshOfficialAppToken(
                             musicId = currentUin,
-                            refreshToken = refreshToken,
+                            refreshToken = refreshToken.orEmpty(),
                             refreshKey = refreshKey,
                             musicKey = currentKey,
                             loginType = rawLoginType,
