@@ -64,7 +64,7 @@ import org.melodist.playback.PlaybackManager
 @Composable
 fun PlayerQueueBottomSheet(
     onDismissRequest: () -> Unit,
-    onNavigate: (() -> Unit)? = null,
+    onNavigate: ((() -> Unit) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val configuration = LocalConfiguration.current
@@ -356,10 +356,14 @@ fun PlayerQueueBottomSheet(
             song = song,
             onDismissRequest = { actionSongWithIndex = null },
             isFromPlayer = true,
-            onNavigate = {
+            onNavigate = { navigateAction ->
                 actionSongWithIndex = null
                 onDismissRequest()
-                onNavigate?.invoke()
+                if (onNavigate != null) {
+                    onNavigate(navigateAction)
+                } else {
+                    navigateAction()
+                }
             },
             onRemoveFromQueue = {
                 if (index != -1) {

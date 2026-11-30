@@ -105,14 +105,19 @@ fun PlayerContainer(
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val containerMaxWidth = maxWidth
+        val screenWidthPx = constraints.maxWidth.toFloat()
         val screenHeightPx = constraints.maxHeight.toFloat()
         val density = LocalDensity.current
         val thresholdPx = with(density) { 72.dp.toPx() }
 
         var activeDirection by remember { mutableStateOf(SheetExpandDirection.BottomToTop) }
         val sheetOffsetY = remember { Animatable(if (effectiveExpanded) 0f else screenHeightPx) }
+        val navigateExitOffsetX = remember { Animatable(0f) }
 
         LaunchedEffect(effectiveExpanded, screenHeightPx) {
+            if (effectiveExpanded && navigateExitOffsetX.value != 0f) {
+                navigateExitOffsetX.snapTo(0f)
+            }
             if (screenHeightPx > 0f) {
                 val collapsedTarget =
                     when (activeDirection) {
@@ -356,6 +361,8 @@ fun PlayerContainer(
                         .fillMaxSize()
                         .offset {
                             IntOffset(0, panelOffsetY)
+                        }.graphicsLayer {
+                            translationX = navigateExitOffsetX.value
                         }.shadow(
                             elevation = if (panelOffsetY != 0) 16.dp else 0.dp,
                             shape = cornerShape,
@@ -364,19 +371,36 @@ fun PlayerContainer(
                             clip = false,
                         ).clip(cornerShape),
             ) {
+                fun collapseNormally() {
+                    scope.launch {
+                        sheetOffsetY.animateTo(screenHeightPx, tween(240, easing = FastOutSlowInEasing))
+                        setExpanded(false)
+                        activeDirection = SheetExpandDirection.BottomToTop
+                    }
+                }
+
+                fun collapseWithHorizontalExit(navigateAction: () -> Unit) {
+                    navigateAction()
+                    scope.launch {
+                        navigateExitOffsetX.animateTo(
+                            -screenWidthPx,
+                            tween(300, easing = FastOutSlowInEasing),
+                        )
+                        sheetOffsetY.snapTo(screenHeightPx)
+                        setExpanded(false)
+                        activeDirection = SheetExpandDirection.BottomToTop
+                        navigateExitOffsetX.snapTo(0f)
+                    }
+                }
+
                 FullPlayerSheet(
                     song = currentSong,
                     isPlaying = isPlaying,
                     loopMode = loopMode,
                     lyrics = lyrics,
                     isFullyExpanded = effectiveExpanded && panelOffsetY == 0,
-                    onCollapse = {
-                        scope.launch {
-                            sheetOffsetY.animateTo(screenHeightPx, tween(240, easing = FastOutSlowInEasing))
-                            setExpanded(false)
-                            activeDirection = SheetExpandDirection.BottomToTop
-                        }
-                    },
+                    onCollapse = { collapseNormally() },
+                    onCollapseAndNavigate = { navigateAction -> collapseWithHorizontalExit(navigateAction) },
                     onDragStart = {
                         scope.launch {
                             sheetOffsetY.stop()

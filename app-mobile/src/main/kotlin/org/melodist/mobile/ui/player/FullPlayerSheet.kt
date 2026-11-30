@@ -133,6 +133,7 @@ fun FullPlayerSheet(
     lyrics: List<LyricLine>,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
+    onCollapseAndNavigate: ((() -> Unit) -> Unit)? = null,
     onTogglePlayPause: () -> Unit = { PlaybackManager.togglePlayPause() },
     onPlayNext: () -> Unit = { PlaybackManager.playNext() },
     onPlayPrevious: () -> Unit = { PlaybackManager.playPrevious() },
@@ -486,9 +487,14 @@ fun FullPlayerSheet(
         if (showQueueSheet) {
             PlayerQueueBottomSheet(
                 onDismissRequest = { showQueueSheet = false },
-                onNavigate = {
+                onNavigate = { navigateAction ->
                     showQueueSheet = false
-                    onCollapse()
+                    if (onCollapseAndNavigate != null) {
+                        onCollapseAndNavigate(navigateAction)
+                    } else {
+                        onCollapse()
+                        navigateAction()
+                    }
                 },
             )
         }
@@ -502,9 +508,14 @@ fun FullPlayerSheet(
                 showFavorite = false,
                 isFromPlayer = true,
                 onViewCover = { coverTargetSong = targetSong },
-                onNavigate = {
+                onNavigate = { navigateAction ->
                     actionTargetSong = null
-                    onCollapse()
+                    if (onCollapseAndNavigate != null) {
+                        onCollapseAndNavigate(navigateAction)
+                    } else {
+                        onCollapse()
+                        navigateAction()
+                    }
                 },
             )
         }

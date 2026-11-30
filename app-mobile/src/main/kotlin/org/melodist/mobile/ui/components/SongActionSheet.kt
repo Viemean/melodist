@@ -110,9 +110,16 @@ fun SongActionSheet(
     showTogether: Boolean = isFromPlayer && onViewCover != null,
     onRemoveFromQueue: (() -> Unit)? = null,
     onDeleteLocalFile: ((Song) -> Unit)? = null,
-    onNavigate: (() -> Unit)? = null,
+    onNavigate: ((() -> Unit) -> Unit)? = null,
     playlistContext: List<Song>? = null,
 ) {
+    fun performNavigation(navigateAction: () -> Unit) {
+        if (onNavigate != null) {
+            onNavigate(navigateAction)
+        } else {
+            navigateAction()
+        }
+    }
     val sheetState =
         rememberBottomSheetState(
             initialValue = SheetValue.Hidden,
@@ -711,8 +718,9 @@ fun SongActionSheet(
                             val targetName = targetArtist?.name?.ifBlank { song.singer } ?: song.singer
                             if (targetMid.isNotBlank()) {
                                 onDismissRequest()
-                                onNavigate?.invoke()
-                                navController.navigateToArtist(targetMid, targetName)
+                                performNavigation {
+                                    navController.navigateToArtist(targetMid, targetName)
+                                }
                             } else {
                                 Toast.makeText(context, "暂无歌手详情数据", Toast.LENGTH_SHORT).show()
                                 onDismissRequest()
@@ -730,8 +738,9 @@ fun SongActionSheet(
                     onClick = {
                         if (song.albumMid.isNotBlank()) {
                             onDismissRequest()
-                            onNavigate?.invoke()
-                            navController.navigateToAlbum(song.albumMid, song.album)
+                            performNavigation {
+                                navController.navigateToAlbum(song.albumMid, song.album)
+                            }
                         } else {
                             Toast.makeText(context, "暂无专辑详情数据", Toast.LENGTH_SHORT).show()
                             onDismissRequest()
@@ -851,8 +860,9 @@ fun SongActionSheet(
             showArtistSelectDialog = false
             onDismissRequest()
             if (artist.mid.isNotBlank()) {
-                onNavigate?.invoke()
-                navController.navigateToArtist(artist.mid, artist.name)
+                performNavigation {
+                    navController.navigateToArtist(artist.mid, artist.name)
+                }
             } else {
                 Toast.makeText(context, "暂无歌手详情数据", Toast.LENGTH_SHORT).show()
             }
