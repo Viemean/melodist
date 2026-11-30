@@ -1092,10 +1092,11 @@ object PlaybackManager {
         val list = queueManager.playlist.value
         val foundIndex = list.indexOfFirst { it.songMid == song.songMid }
         if (foundIndex != -1) {
-            queueManager.setCurrentIndex(foundIndex)
-            if (queueManager.loopMode.value == PlaybackLoopMode.Shuffle) {
-                queueManager.shuffleQueue.syncTo(foundIndex, list.size, list)
-            }
+            val isManualSelect =
+                !isQueueAdvance &&
+                    !ListenTogetherManager.isSyncingRemote &&
+                    !(prevSong?.songMid == song.songMid && seekToMs > 0L)
+            queueManager.setCurrentIndex(foundIndex, reshuffle = isManualSelect)
         }
         queueManager.checkPrefetchRadioSongs()
 

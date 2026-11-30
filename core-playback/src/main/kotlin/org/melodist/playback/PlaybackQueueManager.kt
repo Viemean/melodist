@@ -119,14 +119,22 @@ class PlaybackQueueManager(
      * 直接更新当前曲目索引位置。
      *
      * @param index 目标有效索引
+     * @param reshuffle 为 true 时（用户手动点播），在随机模式下以该曲目为起点重新洗牌；为 false 时仅同步洗牌指针
      */
-    fun setCurrentIndex(index: Int) {
+    fun setCurrentIndex(
+        index: Int,
+        reshuffle: Boolean = false,
+    ) {
         pendingNextSongMid = null
         _currentIndex.value = index
         if (_loopMode.value == PlaybackLoopMode.Shuffle) {
             val list = _playlist.value
             if (list.isNotEmpty() && index in list.indices) {
-                shuffleQueue.syncTo(index, list.size, list)
+                if (reshuffle) {
+                    shuffleQueue.reset(list.size, index, list)
+                } else {
+                    shuffleQueue.syncTo(index, list.size, list)
+                }
             }
         }
         checkPrefetchQueueNextPage()
