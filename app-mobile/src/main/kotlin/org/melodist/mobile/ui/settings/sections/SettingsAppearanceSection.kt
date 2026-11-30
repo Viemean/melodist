@@ -2,17 +2,24 @@ package org.melodist.mobile.ui.settings.sections
 
 import android.os.Build
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -150,68 +157,94 @@ private fun ThemeModeSelector(
     modifier: Modifier = Modifier,
 ) {
     val modes =
-        listOf(
-            Triple(ThemeMode.System, "跟随系统", Icons.Rounded.BrightnessAuto),
-            Triple(ThemeMode.Light, "浅色", Icons.Rounded.LightMode),
-            Triple(ThemeMode.Dark, "深色", Icons.Rounded.DarkMode),
-        )
+        remember {
+            listOf(
+                Triple(ThemeMode.System, "跟随系统", Icons.Rounded.BrightnessAuto),
+                Triple(ThemeMode.Light, "浅色", Icons.Rounded.LightMode),
+                Triple(ThemeMode.Dark, "深色", Icons.Rounded.DarkMode),
+            )
+        }
+    val selectedIndex = modes.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)
 
     Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+        modifier = modifier.fillMaxWidth().height(44.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        BoxWithConstraints(
+            modifier = Modifier.padding(4.dp).fillMaxSize(),
         ) {
-            modes.forEach { (mode, label, icon) ->
-                val isSelected = mode == selectedMode
-                val targetContainerColor =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
-                    } else {
-                        Color.Transparent
-                    }
-                val targetContentColor =
-                    if (isSelected) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                val containerColor by animateColorAsState(targetValue = targetContainerColor, label = "modeBg")
-                val contentColor by animateColorAsState(targetValue = targetContentColor, label = "modeFg")
+            val count = modes.size
+            val spacing = 4.dp
+            val totalSpacing = spacing * (count - 1)
+            val tabWidth = (maxWidth - totalSpacing) / count
 
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(containerColor)
-                            .clickable { onModeSelected(mode) }
-                            .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center,
+            val animatedIndex by animateFloatAsState(
+                targetValue = selectedIndex.toFloat(),
+                animationSpec =
+                    spring(
+                        dampingRatio = 0.82f,
+                        stiffness = 380f,
+                    ),
+                label = "theme_mode_indicator_index",
+            )
+
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = (tabWidth + spacing) * animatedIndex)
+                        .width(tabWidth)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                modes.forEach { (mode, label, icon) ->
+                    val isSelected = mode == selectedMode
+                    val contentColor by animateColorAsState(
+                        targetValue =
+                            if (isSelected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        animationSpec = tween(durationMillis = 200),
+                        label = "theme_mode_fg",
+                    )
+
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxHeight()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable { onModeSelected(mode) },
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = contentColor,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                            color = contentColor,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center,
+                        ) {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = contentColor,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                color = contentColor,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
+                        }
                     }
                 }
             }
