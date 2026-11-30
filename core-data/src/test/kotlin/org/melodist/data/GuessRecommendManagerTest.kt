@@ -111,4 +111,28 @@ class GuessRecommendManagerTest {
             assertTrue(top50SingerNames.contains(seed.singer), "Seed singer ${seed.singer} must be in top 50")
         }
     }
+
+    @Test
+    fun buildExcludeSongIds_respectsCooldownWindowAndExtraExcludes() {
+        val recentSongs =
+            listOf(Song(songId = 0L, name = "Invalid")) +
+                (1..40).map { i -> Song(songId = 100L + i, name = "Recent $i") }
+
+        val excludes =
+            GuessRecommendManager.buildExcludeSongIds(
+                seedIds = listOf(1L, 2L),
+                recentSongs = recentSongs,
+                extraExcludeSongIds = setOf(200L),
+                cooldownCount = 30,
+            )
+
+        assertTrue(excludes.contains(1L))
+        assertTrue(excludes.contains(2L))
+        assertTrue(excludes.contains(200L))
+        assertTrue(excludes.contains(101L))
+        assertTrue(excludes.contains(129L))
+        assertTrue(!excludes.contains(0L))
+        assertTrue(!excludes.contains(130L))
+        assertTrue(!excludes.contains(140L))
+    }
 }

@@ -23,6 +23,7 @@ import org.melodist.model.Song
 object GuessRecommendManager {
     private const val REFRESH_INTERVAL_MS = 30 * 60 * 1000L // 30 分钟保鲜冷却
     private const val TARGET_BATCH_SIZE = 30
+    private const val RECENT_COOLDOWN_COUNT = 30
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
@@ -85,10 +86,16 @@ object GuessRecommendManager {
     }
 
     /**
-     * 自适应分级获取 30 首猜你喜欢歌曲。
-     * 红心与历史充足时按配比采样种子，不足时动态降级补齐或触发官方兜底。
+     * 自适应分级获取猜你喜欢歌曲。
+     * 红心与历史充足时按配比采样种子，并用最近播放前 30 首做短期冷却排除；若过滤后为空则回退放开冷却。
      */
-    private suspend fun fetchRecommendSongs(apiService: MusicApiService): List<Song> {
+    suspend fun fetchRecommendBatch(
+        apiService: MusicApiService = MusicApiService(),
+        count: Int = TARGET_BATCH_SIZE,
+        maxSeeds: Int = 6,
+        favQuota: Int = 4,
+        extraExcludeSongIds: Set<Long> = emptySet(),
+    ): List<Song> {
         val favSongs = UserLibraryCacheManager.loadFavoriteSongs(apiService, forceRefresh = false)
         val recentSongs = RecentPlaybackManager.recentSongsFlow.value
 
@@ -96,16 +103,48 @@ object GuessRecommendManager {
             selectDiverseSeeds(
                 favSongs = favSongs,
                 recentSongs = recentSongs,
-                maxSeeds = 6,
-                favQuota = 4,
+                maxSeeds = maxSeeds,
+                favQuota = favQuota,
             )
         val seedIds = seeds.mapNotNull { it.songId.takeIf { id -> id > 0L } }
+        val excludeIds =
+            buildExcludeSongIds(
+                seedIds = seedIds,
+                recentSongs = recentSongs,
+                extraExcludeSongIds = extraExcludeSongIds,
+            )
 
+        val songs =
+            apiService.getGuessRecommendSongs(
+                count = count,
+                seedSongIds = seedIds,
+                excludeSongIds = excludeIds,
+            )
+        if (songs.isNotEmpty() || excludeIds.size <= seedIds.size + extraExcludeSongIds.size) {
+            return songs
+        }
         return apiService.getGuessRecommendSongs(
-            count = TARGET_BATCH_SIZE,
+            count = count,
             seedSongIds = seedIds,
-            excludeSongIds = seedIds.toSet(),
+            excludeSongIds = seedIds.toSet() + extraExcludeSongIds,
         )
+    }
+
+    internal fun buildExcludeSongIds(
+        seedIds: List<Long>,
+        recentSongs: List<Song>,
+        extraExcludeSongIds: Set<Long> = emptySet(),
+        cooldownCount: Int = RECENT_COOLDOWN_COUNT,
+    ): Set<Long> {
+        val recentCooldownIds =
+            recentSongs
+                .take(cooldownCount.coerceAtLeast(0))
+                .mapNotNull { it.songId.takeIf { id -> id > 0L } }
+        return buildSet {
+            addAll(seedIds)
+            addAll(recentCooldownIds)
+            addAll(extraExcludeSongIds)
+        }
     }
 
     /**
@@ -215,7 +254,7 @@ object GuessRecommendManager {
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _songsFlow.value.isEmpty()
             try {
-                val songs = fetchRecommendSongs(apiService)
+                val songs = fetchRecommendBatch(apiService)
                 if (songs.isNotEmpty()) {
                     _songsFlow.value = songs
                 }

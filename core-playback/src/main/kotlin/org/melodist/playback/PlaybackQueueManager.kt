@@ -10,8 +10,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
-import org.melodist.api.getGuessRecommendSongs
 import org.melodist.api.getSimilarSongs
+import org.melodist.data.GuessRecommendManager
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.Song
@@ -490,6 +490,20 @@ class PlaybackQueueManager(
         onStateChanged()
     }
 
+    private suspend fun fetchRadioRefillSongs(): List<Song> {
+        val currentQueueIds =
+            _playlist.value
+                .mapNotNull { it.songId.takeIf { id -> id > 0L } }
+                .toSet()
+        return GuessRecommendManager.fetchRecommendBatch(
+            apiService = apiService,
+            count = 15,
+            maxSeeds = 3,
+            favQuota = 2,
+            extraExcludeSongIds = currentQueueIds,
+        )
+    }
+
     /**
      * 检查电台模式余量并在剩余曲目不足时预拉取推荐歌曲。
      */
@@ -506,7 +520,7 @@ class PlaybackQueueManager(
             isFetchingMoreRadio = true
             scope.launch(Dispatchers.IO) {
                 try {
-                    val moreSongs = apiService.getGuessRecommendSongs(count = 15)
+                    val moreSongs = fetchRadioRefillSongs()
                     if (moreSongs.isNotEmpty()) {
                         withContext(Dispatchers.Main) {
                             appendPlaylist(moreSongs)
@@ -786,7 +800,7 @@ class PlaybackQueueManager(
                 }
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val moreSongs = apiService.getGuessRecommendSongs(count = 15)
+                        val moreSongs = fetchRadioRefillSongs()
                         withContext(Dispatchers.Main) {
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
@@ -813,7 +827,7 @@ class PlaybackQueueManager(
             } else {
                 scope.launch(Dispatchers.IO) {
                     try {
-                        val moreSongs = apiService.getGuessRecommendSongs(count = 15)
+                        val moreSongs = fetchRadioRefillSongs()
                         withContext(Dispatchers.Main) {
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
