@@ -52,7 +52,9 @@ suspend fun MusicApiService.search(
             val songList = songObj?.get("list")?.jsonArray ?: return@withContext emptyList()
 
             songList.mapNotNull { MusicApiService.parseSongFromElement(it) }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiService", "search failed", e)
             emptyList()
         }
     }
@@ -124,7 +126,9 @@ suspend fun MusicApiService.searchAlbums(
                     null
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiService", "searchAlbums failed", e)
             emptyList()
         }
     }
@@ -186,7 +190,9 @@ suspend fun MusicApiService.searchPlaylists(
                     null
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiService", "searchAlbums failed", e)
             emptyList()
         }
     }
@@ -249,7 +255,9 @@ suspend fun MusicApiService.searchArtists(
                     null
                 }
             }
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiService", "searchAlbums failed", e)
             emptyList()
         }
     }

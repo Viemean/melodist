@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.search
@@ -121,11 +122,14 @@ fun SearchTvScreen(
                     val songs = apiService.search(trimmed, page = 1, pageSize = 50)
                     searchResults = songs
                     hasMore = songs.size >= 50
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     searchResults = emptyList()
                     hasMore = false
                 } finally {
-                    isSearching = false
+                    if (isActive) {
+                        isSearching = false
+                    }
                 }
             }
     }
@@ -146,7 +150,8 @@ fun SearchTvScreen(
                 } else {
                     hasMore = false
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 hasMore = false
             } finally {
                 isLoadingMore = false

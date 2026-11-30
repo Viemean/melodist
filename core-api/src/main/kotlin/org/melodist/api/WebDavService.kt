@@ -230,6 +230,7 @@ class WebDavService {
                     }
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Pair(false, "连接异常: ${e.message ?: "网络超时"}")
             }
         }
@@ -484,7 +485,8 @@ class WebDavService {
                         null
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 null
             }
         }
@@ -519,7 +521,8 @@ class WebDavService {
                         null
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 null
             }
         }

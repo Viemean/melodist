@@ -372,7 +372,9 @@ internal suspend fun LoginApiService.exchangeOAuthForMusicKeyImpl(cookies: Mutab
                 }
             }
             false
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            ApiLogger.w("LoginApiService", "refreshByExistingMusicKey failed", e)
             false
         }
     }
