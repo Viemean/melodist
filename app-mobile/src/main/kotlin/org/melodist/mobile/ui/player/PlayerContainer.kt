@@ -222,11 +222,13 @@ fun PlayerContainer(
         val isDark = isAppInDarkTheme()
 
         // 迷你播放栏可见状态
-        val isMiniPlayerVisible by remember(currentSong, activeDirection) {
+        val isMiniPlayerVisible by remember(currentSong, activeDirection, isNavigatingOut) {
             derivedStateOf {
                 currentSong != null &&
                     (
-                        activeDirection != SheetExpandDirection.BottomToTop || sheetOffsetY.value > 10f
+                        activeDirection != SheetExpandDirection.BottomToTop ||
+                            sheetOffsetY.value > 10f ||
+                            isNavigatingOut
                     )
             }
         }
