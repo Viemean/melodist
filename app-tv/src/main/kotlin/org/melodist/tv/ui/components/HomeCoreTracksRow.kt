@@ -225,7 +225,7 @@ fun HomeCoreTracksRow(
         }
 
         while (isActive) {
-            delay(20_000L)
+            delay(30_000L)
             if (!isPlayingRadar && radarSongs.size > 1) {
                 radarIndex = pickNextRandom(radarIndex, radarSongs.size)
             }

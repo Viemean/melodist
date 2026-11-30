@@ -130,7 +130,7 @@ internal fun FullPlayerLandscapeLayout(
             val coverBoxSize = minOf(effectiveWidth * 0.42f, maxCoverSize).coerceIn(220.dp, 620.dp)
             val contentWidth = coverBoxSize * 0.92f
 
-            // 大屏横屏两栏布局：超宽屏限宽居中，左侧大封面 + 进度/5键控制，右侧歌名 + 沉浸歌词
+            // 大屏横屏两栏布局：超宽屏限宽居中，左侧大封面 + 进度/5键控制，右侧歌名 + 歌词
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,

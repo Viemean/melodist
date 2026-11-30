@@ -60,12 +60,13 @@ fun FeedRecommendRow(
     // 轮换槽位控制：0..5（每轮 6 张卡片，6 轮完整轮播 36 首）
     var rotationIndex by remember { mutableIntStateOf(0) }
 
-    // 15 秒固定轮换定时器
+    // 与上排保持 15 秒交替错峰（首轮 15s 后触发，之后每 30s 轮换一次）
     LaunchedEffect(songs.size) {
         if (songs.size < 6) return@LaunchedEffect
+        delay(15_000L)
         while (isActive) {
-            delay(15_000L)
             rotationIndex = (rotationIndex + 1) % 6
+            delay(30_000L)
         }
     }
 
