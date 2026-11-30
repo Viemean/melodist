@@ -44,8 +44,8 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
-import org.melodist.api.UserSession
 import org.melodist.api.refreshCurrentUserProfile
+import org.melodist.data.UserSessionManager
 import org.melodist.mobile.ui.components.SettingsGroupCard
 
 @Composable
@@ -281,7 +281,7 @@ fun SettingsAccountCard(
             text = { Text("退出登录后将无法继续同步云端歌单与专属推荐歌曲。") },
             confirmButton = {
                 TextButton(onClick = {
-                    UserSession.clear()
+                    UserSessionManager.clear(context)
                     showLogoutConfirmDialog = false
                     Toast.makeText(context, "已退出登录", Toast.LENGTH_SHORT).show()
                 }) {

@@ -193,8 +193,7 @@ fun MobileLoginDialog(
                     ) {
                         FilledTonalButton(
                             onClick = {
-                                UserSession.clear()
-                                UserSessionManager.save(context)
+                                UserSessionManager.clear(context)
                             },
                             modifier = Modifier.weight(1f),
                         ) {
@@ -202,8 +201,7 @@ fun MobileLoginDialog(
                         }
                         OutlinedButton(
                             onClick = {
-                                UserSession.clear()
-                                UserSessionManager.save(context)
+                                UserSessionManager.clear(context)
                                 onDismissRequest()
                             },
                             modifier = Modifier.weight(1f),

@@ -53,7 +53,7 @@ object UserSessionManager {
 
     fun save(context: Context) {
         try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val jsonStr = UserSession.toJson()
             prefs.edit().putString(KEY_PROFILE, jsonStr).apply()
         } catch (e: Exception) {
@@ -65,7 +65,7 @@ object UserSessionManager {
     fun clear(context: Context) {
         isExplicitLogout = true
         try {
-            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             prefs.edit().remove(KEY_PROFILE).commit()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
