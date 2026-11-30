@@ -41,6 +41,7 @@ import org.melodist.api.search
 import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.tv.ui.components.Card
 import org.melodist.tv.ui.components.MelodistAsyncImage
 import org.melodist.tv.ui.components.TvOnScreenKeyboard
 import org.melodist.tv.ui.theme.MelodistColors

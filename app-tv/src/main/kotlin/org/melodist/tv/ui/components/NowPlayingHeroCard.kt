@@ -4,7 +4,9 @@ import android.view.KeyEvent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -80,6 +82,7 @@ fun NowPlayingHeroCard(
     val actualProgressProvider = progressMsProvider ?: { progressMs }
 
     val actualCardRequester = cardFocusRequester ?: remember { FocusRequester() }
+    val cardInteractionSource = remember { MutableInteractionSource() }
     val playPauseRequester = buttonsFocusRequester ?: remember { FocusRequester() }
     val favoriteRequester = remember { FocusRequester() }
     var isCardFocused by remember { mutableStateOf(false) }
@@ -154,7 +157,11 @@ fun NowPlayingHeroCard(
                     } else {
                         false
                     }
-                }.focusable()
+                }.clickable(
+                    interactionSource = cardInteractionSource,
+                    indication = null,
+                    onClick = onCardClick,
+                ).focusable(interactionSource = cardInteractionSource)
                 .clip(MelodistShapes.CardCorner)
                 .background(
                     if (isCardFocused) surfaceColor.toMonetContainer(0.12f) else surfaceColor.toMonetContainer(0.05f),

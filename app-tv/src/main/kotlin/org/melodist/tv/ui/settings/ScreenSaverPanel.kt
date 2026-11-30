@@ -49,6 +49,7 @@ import org.melodist.data.AppSettingsManager
 import org.melodist.data.ScreenSaverBrightness
 import org.melodist.data.ScreenSaverTimeout
 import org.melodist.playback.PlaybackManager
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.MonetColorExtractor

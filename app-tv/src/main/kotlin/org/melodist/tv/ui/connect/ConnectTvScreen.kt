@@ -32,6 +32,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.*
 import org.melodist.core.connect.model.ConnectDevice
 import org.melodist.tv.connect.TvConnectManager
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.*
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.LyricFontSize
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 

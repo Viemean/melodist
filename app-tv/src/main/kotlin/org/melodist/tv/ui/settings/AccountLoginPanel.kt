@@ -39,6 +39,7 @@ import org.melodist.api.QrStatus
 import org.melodist.api.UserSession
 import org.melodist.api.refreshCurrentUserProfile
 import org.melodist.data.UserSessionManager
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.LocalMonetSurface
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes

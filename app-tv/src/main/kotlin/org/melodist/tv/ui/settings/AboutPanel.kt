@@ -39,6 +39,7 @@ import kotlinx.coroutines.withContext
 import org.melodist.data.update.UpdateChecker
 import org.melodist.data.update.UpdateResult
 import org.melodist.tv.BuildConfig
+import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.LocalMonetSurface
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes

@@ -12,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
@@ -38,6 +39,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -69,6 +71,7 @@ fun BottomPlayerBar(
     onTimerClick: () -> Unit = {},
     onPrevClick: () -> Unit = {},
     onPlayPauseClick: () -> Unit = {},
+    onPlayPauseLongClick: (() -> Unit)? = null,
     onNextClick: () -> Unit = {},
     onQualityClick: () -> Unit = {},
     onQueueClick: () -> Unit = {},
@@ -223,6 +226,8 @@ fun BottomPlayerBar(
                                 right = nextRequester
                             },
                     onClick = onPlayPauseClick,
+                    onLongClick = onPlayPauseLongClick ?: onDownPress,
+                    longPressTimeoutMillis = 700L,
                 )
                 Spacer(modifier = Modifier.width(18.dp))
                 TvIconButton(
@@ -308,17 +313,15 @@ private fun TvIconButton(
     iconSize: Dp = 22.dp,
     containerBg: Color = MelodistColors.ContainerDarkSecondary,
     onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    longPressTimeoutMillis: Long? = null,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     IconButton(
         onClick = onClick,
-        modifier =
-            modifier
-                .size(size)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                ) { onClick() },
+        onLongClick = onLongClick,
+        longPressTimeoutMillis = longPressTimeoutMillis,
+        modifier = modifier.size(size),
         interactionSource = interactionSource,
         shape =
             IconButtonDefaults.shape(
@@ -583,7 +586,16 @@ private fun PlayerProgressBar(
                     .height(progressHeight)
                     .then(progressBorder)
                     .clip(MelodistShapes.PillCorner)
-                    .background(MelodistColors.ProgressTrack),
+                    .background(MelodistColors.ProgressTrack)
+                    .pointerInput(durationMs) {
+                        detectTapGestures { offset ->
+                            if (durationMs > 0L && size.width > 0) {
+                                val fraction = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                val targetMs = (fraction * durationMs).toLong()
+                                onSeekBy(targetMs - progressMsProvider())
+                            }
+                        }
+                    },
         ) {
             Box(
                 modifier =
