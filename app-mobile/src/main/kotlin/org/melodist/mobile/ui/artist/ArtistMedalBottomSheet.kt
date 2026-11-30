@@ -2,7 +2,6 @@ package org.melodist.mobile.ui.artist
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -47,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalSummary
 
@@ -118,8 +118,16 @@ internal fun ArtistMedalBottomSheet(
             AnimatedContent(
                 targetState = showingAllMedals,
                 transitionSpec = {
-                    (fadeIn(tween(180)) togetherWith fadeOut(tween(140)))
-                        .using(SizeTransform(clip = false))
+                    (
+                        fadeIn(
+                            AppMotion
+                                .microEnterSpec(),
+                        ) togetherWith
+                            fadeOut(
+                                AppMotion
+                                    .microExitSpec(),
+                            )
+                    ).using(SizeTransform(clip = false))
                 },
                 label = "ArtistMedalSheetTransition",
             ) { showAll ->

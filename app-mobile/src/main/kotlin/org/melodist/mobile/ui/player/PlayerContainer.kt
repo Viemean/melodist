@@ -6,7 +6,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,6 +46,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.player.components.PlayerMonetCacheManager
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.playback.PlaybackManager
 import kotlin.coroutines.cancellation.CancellationException
@@ -125,12 +125,15 @@ fun PlayerContainer(
                         SheetExpandDirection.TopToBottom -> -screenHeightPx
                     }
                 if (effectiveExpanded && sheetOffsetY.value != 0f) {
-                    sheetOffsetY.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                    if (activeDirection == SheetExpandDirection.BottomToTop && sheetOffsetY.value < 0f) {
+                        sheetOffsetY.snapTo(screenHeightPx)
+                    }
+                    sheetOffsetY.animateTo(0f, AppMotion.sheetTweenSpec())
                 } else if (!effectiveExpanded && sheetOffsetY.value != collapsedTarget) {
                     if (sheetOffsetY.value == 0f) {
                         sheetOffsetY.snapTo(collapsedTarget)
                     } else {
-                        sheetOffsetY.animateTo(collapsedTarget, tween(240, easing = FastOutSlowInEasing))
+                        sheetOffsetY.animateTo(collapsedTarget, AppMotion.sheetTweenSpec())
                     }
                 }
             }
@@ -153,7 +156,7 @@ fun PlayerContainer(
                         }
                     sheetOffsetY.snapTo(targetOffset)
                 }
-                sheetOffsetY.animateTo(screenHeightPx, tween(240, easing = FastOutSlowInEasing))
+                sheetOffsetY.animateTo(screenHeightPx, AppMotion.sheetTweenSpec())
                 setExpanded(false)
                 activeDirection = SheetExpandDirection.BottomToTop
             } catch (_: CancellationException) {
@@ -187,7 +190,7 @@ fun PlayerContainer(
                             val pulledPx = screenHeightPx + sheetOffsetY.value
                             val expandThreshold = (screenHeightPx * 0.22f).coerceAtLeast(thresholdPx)
                             if (pulledPx > expandThreshold || velocityY > 650f) {
-                                sheetOffsetY.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+                                sheetOffsetY.animateTo(0f, AppMotion.sheetTweenSpec())
                                 setExpanded(true)
                                 activeDirection = SheetExpandDirection.BottomToTop
                             } else {
@@ -215,10 +218,9 @@ fun PlayerContainer(
         val isDark = isAppInDarkTheme()
 
         // 迷你播放栏可见状态
-        val isMiniPlayerVisible by remember {
+        val isMiniPlayerVisible by remember(currentSong, activeDirection) {
             derivedStateOf {
                 currentSong != null &&
-                    !effectiveExpanded &&
                     (
                         activeDirection != SheetExpandDirection.BottomToTop || sheetOffsetY.value > 10f
                     )
@@ -262,7 +264,7 @@ fun PlayerContainer(
                                         if (sheetOffsetY.value < 0f) {
                                             sheetOffsetY.snapTo(screenHeightPx)
                                         }
-                                        sheetOffsetY.animateTo(0f, tween(260, easing = FastOutSlowInEasing))
+                                        sheetOffsetY.animateTo(0f, AppMotion.sheetTweenSpec())
                                         setExpanded(true)
                                     }
                                 },
@@ -289,7 +291,7 @@ fun PlayerContainer(
                                         val pulledPx = screenHeightPx - sheetOffsetY.value
                                         val expandThreshold = (screenHeightPx * 0.22f).coerceAtLeast(thresholdPx)
                                         if (pulledPx > expandThreshold || velocityY < -700f) {
-                                            sheetOffsetY.animateTo(0f, tween(240, easing = FastOutSlowInEasing))
+                                            sheetOffsetY.animateTo(0f, AppMotion.sheetTweenSpec())
                                             setExpanded(true)
                                         } else {
                                             sheetOffsetY.animateTo(screenHeightPx, spring(dampingRatio = Spring.DampingRatioLowBouncy))
@@ -313,15 +315,7 @@ fun PlayerContainer(
                                             } else {
                                                 Modifier.fillMaxWidth()
                                             },
-                                        ).graphicsLayer {
-                                            val pullFraction =
-                                                if (activeDirection == SheetExpandDirection.BottomToTop) {
-                                                    ((screenHeightPx - sheetOffsetY.value) / with(density) { 160.dp.toPx() }).coerceIn(0f, 1f)
-                                                } else {
-                                                    0f
-                                                }
-                                            alpha = 1f - pullFraction
-                                        },
+                                        ),
                             )
                         }
                     }
@@ -332,7 +326,7 @@ fun PlayerContainer(
             }
         }
 
-        val isPanelVisible by remember {
+        val isPanelVisible by remember(currentSong, effectiveExpanded, activeDirection, screenHeightPx) {
             derivedStateOf {
                 currentSong != null &&
                     (
@@ -373,7 +367,7 @@ fun PlayerContainer(
             ) {
                 fun collapseNormally() {
                     scope.launch {
-                        sheetOffsetY.animateTo(screenHeightPx, tween(240, easing = FastOutSlowInEasing))
+                        sheetOffsetY.animateTo(screenHeightPx, AppMotion.sheetTweenSpec())
                         setExpanded(false)
                         activeDirection = SheetExpandDirection.BottomToTop
                     }
@@ -384,7 +378,7 @@ fun PlayerContainer(
                     scope.launch {
                         navigateExitOffsetX.animateTo(
                             -screenWidthPx,
-                            tween(300, easing = FastOutSlowInEasing),
+                            AppMotion.pageSlideSpec(),
                         )
                         sheetOffsetY.snapTo(screenHeightPx)
                         setExpanded(false)
@@ -421,17 +415,17 @@ fun PlayerContainer(
                                     else -> sheetOffsetY.value > dismissDistanceThreshold
                                 }
                             if (shouldDismiss) {
-                                sheetOffsetY.animateTo(screenHeightPx, tween(200, easing = FastOutSlowInEasing))
+                                sheetOffsetY.animateTo(screenHeightPx, AppMotion.sheetTweenSpec())
                                 setExpanded(false)
                                 activeDirection = SheetExpandDirection.BottomToTop
                             } else {
-                                sheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                                sheetOffsetY.animateTo(0f, AppMotion.sheetSpringSpec())
                             }
                         }
                     },
                     onDragDownCancel = {
                         scope.launch {
-                            sheetOffsetY.animateTo(screenHeightPx, tween(200, easing = FastOutSlowInEasing))
+                            sheetOffsetY.animateTo(screenHeightPx, AppMotion.sheetTweenSpec())
                             setExpanded(false)
                             activeDirection = SheetExpandDirection.BottomToTop
                         }

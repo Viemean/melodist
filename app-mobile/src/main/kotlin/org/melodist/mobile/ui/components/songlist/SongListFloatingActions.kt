@@ -1,7 +1,6 @@
 package org.melodist.mobile.ui.components.songlist
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -55,6 +54,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.SongListDeleteType
+import org.melodist.mobile.ui.theme.AppMotion
 
 /**
  * 歌曲列表悬浮操作与过滤组件
@@ -105,8 +105,26 @@ fun SongListFloatingActions(
     }
     AnimatedVisibility(
         visible = visible,
-        enter = fadeIn(tween(200)) + scaleIn(tween(200), initialScale = 0.8f),
-        exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
+        enter =
+            fadeIn(
+                AppMotion
+                    .microEnterSpec(),
+            ) +
+                scaleIn(
+                    AppMotion
+                        .microEnterSpec(),
+                    initialScale = 0.8f,
+                ),
+        exit =
+            fadeOut(
+                AppMotion
+                    .microExitSpec(),
+            ) +
+                scaleOut(
+                    AppMotion
+                        .microExitSpec(),
+                    targetScale = 0.8f,
+                ),
         modifier =
             modifier
                 .imePadding()

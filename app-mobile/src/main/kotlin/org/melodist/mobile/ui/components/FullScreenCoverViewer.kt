@@ -73,6 +73,7 @@ import coil3.toBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityFormatter
 import org.melodist.model.Song
 
@@ -361,8 +362,16 @@ fun FullScreenImageViewer(
 
             AnimatedVisibility(
                 visible = isSaving,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                enter =
+                    fadeIn(
+                        AppMotion
+                            .microEnterSpec(),
+                    ),
+                exit =
+                    fadeOut(
+                        AppMotion
+                            .microExitSpec(),
+                    ),
                 modifier = Modifier.align(Alignment.Center),
             ) {
                 Box(

@@ -2,8 +2,6 @@ package org.melodist.mobile.ui.components
 
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -22,6 +20,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
+import org.melodist.mobile.ui.theme.AppMotion
 
 /**
  * 横屏模式下 TopBar 手势折叠与展开状态持有类。
@@ -102,13 +101,13 @@ fun LandscapeCollapsibleTopBar(
         enter =
             expandVertically(
                 expandFrom = Alignment.Top,
-                animationSpec = tween(220, easing = FastOutSlowInEasing),
-            ) + fadeIn(animationSpec = tween(180)),
+                animationSpec = AppMotion.containerEnterSpec(),
+            ) + fadeIn(animationSpec = AppMotion.containerEnterSpec()),
         exit =
             shrinkVertically(
                 shrinkTowards = Alignment.Top,
-                animationSpec = tween(200, easing = FastOutSlowInEasing),
-            ) + fadeOut(animationSpec = tween(150)),
+                animationSpec = AppMotion.containerExitSpec(),
+            ) + fadeOut(animationSpec = AppMotion.containerExitSpec()),
         modifier = modifier,
     ) {
         content()

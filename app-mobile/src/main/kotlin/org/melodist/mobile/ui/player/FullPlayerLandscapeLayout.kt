@@ -4,7 +4,6 @@ import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -69,6 +68,7 @@ import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
 import org.melodist.mobile.ui.player.components.PlayerProgressSlider
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
@@ -482,8 +482,31 @@ internal fun FullPlayerLandscapeLayout(
                         AnimatedContent(
                             targetState = isPlaying && !isMuted,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.75f))
-                                    .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.75f))
+                                (
+                                    fadeIn(
+                                        animationSpec =
+                                            AppMotion
+                                                .microEnterSpec(),
+                                    ) +
+                                        scaleIn(
+                                            initialScale = 0.75f,
+                                            animationSpec =
+                                                AppMotion
+                                                    .microEnterSpec(),
+                                        )
+                                ).togetherWith(
+                                    fadeOut(
+                                        animationSpec =
+                                            AppMotion
+                                                .microExitSpec(),
+                                    ) +
+                                        scaleOut(
+                                            targetScale = 0.75f,
+                                            animationSpec =
+                                                AppMotion
+                                                    .microExitSpec(),
+                                        ),
+                                )
                             },
                             label = "PlayPauseLandscapeIconTransition",
                         ) { playing ->
@@ -516,8 +539,31 @@ internal fun FullPlayerLandscapeLayout(
                         AnimatedContent(
                             targetState = loopMode,
                             transitionSpec = {
-                                (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.78f))
-                                    .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.78f))
+                                (
+                                    fadeIn(
+                                        animationSpec =
+                                            AppMotion
+                                                .microEnterSpec(),
+                                    ) +
+                                        scaleIn(
+                                            initialScale = 0.78f,
+                                            animationSpec =
+                                                AppMotion
+                                                    .microEnterSpec(),
+                                        )
+                                ).togetherWith(
+                                    fadeOut(
+                                        animationSpec =
+                                            AppMotion
+                                                .microExitSpec(),
+                                    ) +
+                                        scaleOut(
+                                            targetScale = 0.78f,
+                                            animationSpec =
+                                                AppMotion
+                                                    .microExitSpec(),
+                                        ),
+                                )
                             },
                             label = "LoopModeLandscapeIconTransition",
                         ) { mode ->

@@ -130,6 +130,7 @@ import org.melodist.mobile.ui.search.SearchScreen
 import org.melodist.mobile.ui.search.SearchScreenState
 import org.melodist.mobile.ui.settings.MobileSettingsScreen
 import org.melodist.mobile.ui.stats.ListeningStatsScreen
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.webdav.WebDavMobileScreen
 import org.melodist.model.Playlist
 import org.melodist.model.Song
@@ -590,27 +591,27 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                         (
                                             slideInHorizontally(
                                                 initialOffsetX = { fullWidth -> fullWidth },
-                                                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                            ) + fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing))
+                                                animationSpec = AppMotion.pageSlideSpec(),
+                                            ) + fadeIn(animationSpec = AppMotion.pageFadeInSpec())
                                         ) togetherWith
                                             (
                                                 slideOutHorizontally(
                                                     targetOffsetX = { fullWidth -> -fullWidth / 3 },
-                                                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                                ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                                                    animationSpec = AppMotion.pageSlideSpec(),
+                                                ) + fadeOut(animationSpec = AppMotion.pageFadeOutSpec())
                                             )
                                     } else {
                                         (
                                             slideInHorizontally(
                                                 initialOffsetX = { fullWidth -> -fullWidth / 3 },
-                                                animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                            ) + fadeIn(animationSpec = tween(300, easing = FastOutSlowInEasing))
+                                                animationSpec = AppMotion.pageSlideSpec(),
+                                            ) + fadeIn(animationSpec = AppMotion.pageFadeInSpec())
                                         ) togetherWith
                                             (
                                                 slideOutHorizontally(
                                                     targetOffsetX = { fullWidth -> fullWidth },
-                                                    animationSpec = tween(300, easing = FastOutSlowInEasing),
-                                                ) + fadeOut(animationSpec = tween(200, easing = FastOutSlowInEasing))
+                                                    animationSpec = AppMotion.pageSlideSpec(),
+                                                ) + fadeOut(animationSpec = AppMotion.pageFadeOutSpec())
                                             )
                                     }
                                 }
@@ -726,7 +727,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 enter =
                     slideInVertically(
                         initialOffsetY = { it },
-                        animationSpec = tween(300, easing = FastOutSlowInEasing),
+                        animationSpec = AppMotion.pageSlideSpec(),
                     ),
                 exit =
                     if (isSettingsPredictiveBackCommit) {
@@ -734,7 +735,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                     } else {
                         slideOutVertically(
                             targetOffsetY = { it },
-                            animationSpec = tween(250, easing = FastOutSlowInEasing),
+                            animationSpec = AppMotion.pageSlideSpec(),
                         )
                     },
                 modifier =

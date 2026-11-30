@@ -3,8 +3,6 @@ package org.melodist.mobile.ui.navigation
 import android.content.res.Configuration
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -83,6 +81,7 @@ import org.melodist.mobile.ui.library.LibraryScreen
 import org.melodist.mobile.ui.local.LocalMusicMobileScreen
 import org.melodist.mobile.ui.recent.RecentPlaybackScreen
 import org.melodist.mobile.ui.stats.ListeningStatsScreen
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.webdav.WebDavMobileScreen
 import org.melodist.playback.PlaybackManager
 import kotlin.math.abs
@@ -192,12 +191,12 @@ internal fun AppHomeContent(
             visible = !isLandscape || isTabVisible,
             enter =
                 expandVertically(
-                    animationSpec = tween(220, easing = FastOutSlowInEasing),
-                ) + fadeIn(animationSpec = tween(180)),
+                    animationSpec = AppMotion.containerEnterSpec(),
+                ) + fadeIn(animationSpec = AppMotion.containerEnterSpec()),
             exit =
                 shrinkVertically(
-                    animationSpec = tween(200, easing = FastOutSlowInEasing),
-                ) + fadeOut(animationSpec = tween(150)),
+                    animationSpec = AppMotion.containerExitSpec(),
+                ) + fadeOut(animationSpec = AppMotion.containerExitSpec()),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 Row(
@@ -214,7 +213,7 @@ internal fun AppHomeContent(
 
                     AnimatedContent(
                         targetState = isAcrActive,
-                        transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) },
+                        transitionSpec = { fadeIn(AppMotion.containerEnterSpec()) togetherWith fadeOut(AppMotion.containerExitSpec()) },
                         label = "search_bar_morph",
                         modifier = if (isAcrActive) Modifier else Modifier.weight(1f),
                     ) { acrActive ->
@@ -276,7 +275,7 @@ internal fun AppHomeContent(
 
                     AnimatedContent(
                         targetState = isAcrActive,
-                        transitionSpec = { fadeIn(tween(300)) togetherWith fadeOut(tween(200)) },
+                        transitionSpec = { fadeIn(AppMotion.containerEnterSpec()) togetherWith fadeOut(AppMotion.containerExitSpec()) },
                         label = "acr_button_morph",
                         modifier = if (isAcrActive) Modifier.weight(1f) else Modifier,
                     ) { acrActive ->
@@ -342,23 +341,23 @@ internal fun AppHomeContent(
                     enter =
                         slideInVertically(
                             initialOffsetY = { -it },
-                            animationSpec = tween(380, easing = FastOutSlowInEasing),
+                            animationSpec = AppMotion.pageSlideSpec(),
                         ) +
                             scaleIn(
                                 initialScale = 0.88f,
                                 transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = tween(380, easing = FastOutSlowInEasing),
-                            ) + fadeIn(tween(280)),
+                                animationSpec = AppMotion.pageSlideSpec(),
+                            ) + fadeIn(AppMotion.pageFadeInSpec()),
                     exit =
                         slideOutVertically(
                             targetOffsetY = { -it },
-                            animationSpec = tween(380, easing = FastOutSlowInEasing),
+                            animationSpec = AppMotion.pageSlideSpec(),
                         ) +
                             scaleOut(
                                 targetScale = 0.88f,
                                 transformOrigin = TransformOrigin(0.5f, 0f),
-                                animationSpec = tween(380, easing = FastOutSlowInEasing),
-                            ) + fadeOut(tween(240)),
+                                animationSpec = AppMotion.pageSlideSpec(),
+                            ) + fadeOut(AppMotion.pageFadeOutSpec()),
                 ) {
                     val song = acrSuccessData?.song
                     if (song != null) {

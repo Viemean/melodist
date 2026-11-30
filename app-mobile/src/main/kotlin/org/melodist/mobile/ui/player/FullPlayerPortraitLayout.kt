@@ -1,8 +1,6 @@
 package org.melodist.mobile.ui.player
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -42,6 +40,7 @@ import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
 import org.melodist.mobile.ui.player.components.PlayerProgressSlider
 import org.melodist.mobile.ui.player.components.PlayerSongInfoSection
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
@@ -137,19 +136,19 @@ internal fun FullPlayerPortraitLayout(
                     transitionSpec = {
                         if (targetState == PlayerDisplayMode.Lyrics) {
                             (
-                                fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
-                                    scaleIn(initialScale = 0.94f, animationSpec = tween(280, easing = FastOutSlowInEasing))
+                                fadeIn(animationSpec = AppMotion.containerEnterSpec()) +
+                                    scaleIn(initialScale = 0.94f, animationSpec = AppMotion.containerEnterSpec())
                             ).togetherWith(
-                                fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                    scaleOut(targetScale = 1.04f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+                                fadeOut(animationSpec = AppMotion.containerExitSpec()) +
+                                    scaleOut(targetScale = 1.04f, animationSpec = AppMotion.containerExitSpec()),
                             )
                         } else {
                             (
-                                fadeIn(animationSpec = tween(280, easing = FastOutSlowInEasing)) +
-                                    scaleIn(initialScale = 1.04f, animationSpec = tween(280, easing = FastOutSlowInEasing))
+                                fadeIn(animationSpec = AppMotion.containerEnterSpec()) +
+                                    scaleIn(initialScale = 1.04f, animationSpec = AppMotion.containerEnterSpec())
                             ).togetherWith(
-                                fadeOut(animationSpec = tween(220, easing = FastOutSlowInEasing)) +
-                                    scaleOut(targetScale = 0.94f, animationSpec = tween(220, easing = FastOutSlowInEasing)),
+                                fadeOut(animationSpec = AppMotion.containerExitSpec()) +
+                                    scaleOut(targetScale = 0.94f, animationSpec = AppMotion.containerExitSpec()),
                             )
                         }
                     },

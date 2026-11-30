@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.playback.PlaybackLoopMode
 
@@ -236,8 +237,31 @@ fun PlayerControlBar(
             AnimatedContent(
                 targetState = loopMode,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.78f))
-                        .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.78f))
+                    (
+                        fadeIn(
+                            animationSpec =
+                                AppMotion
+                                    .microEnterSpec(),
+                        ) +
+                            scaleIn(
+                                initialScale = 0.78f,
+                                animationSpec =
+                                    AppMotion
+                                        .microEnterSpec(),
+                            )
+                    ).togetherWith(
+                        fadeOut(
+                            animationSpec =
+                                AppMotion
+                                    .microExitSpec(),
+                        ) +
+                            scaleOut(
+                                targetScale = 0.78f,
+                                animationSpec =
+                                    AppMotion
+                                        .microExitSpec(),
+                            ),
+                    )
                 },
                 label = "LoopModeIconTransition",
             ) { mode ->
@@ -343,8 +367,31 @@ fun PlayerControlBar(
             AnimatedContent(
                 targetState = isPlaying && !isMuted,
                 transitionSpec = {
-                    (fadeIn(animationSpec = tween(180)) + scaleIn(initialScale = 0.75f))
-                        .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.75f))
+                    (
+                        fadeIn(
+                            animationSpec =
+                                AppMotion
+                                    .microEnterSpec(),
+                        ) +
+                            scaleIn(
+                                initialScale = 0.75f,
+                                animationSpec =
+                                    AppMotion
+                                        .microEnterSpec(),
+                            )
+                    ).togetherWith(
+                        fadeOut(
+                            animationSpec =
+                                AppMotion
+                                    .microExitSpec(),
+                        ) +
+                            scaleOut(
+                                targetScale = 0.75f,
+                                animationSpec =
+                                    AppMotion
+                                        .microExitSpec(),
+                            ),
+                    )
                 },
                 label = "PlayPauseIconTransition",
             ) { playing ->

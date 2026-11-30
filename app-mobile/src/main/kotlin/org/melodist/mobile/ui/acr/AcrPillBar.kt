@@ -3,6 +3,7 @@ package org.melodist.mobile.ui.acr
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import org.melodist.mobile.ui.theme.AppMotion
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -114,7 +115,10 @@ fun AcrPillBar(
 
         AnimatedContent(
             targetState = currentMode,
-            transitionSpec = { fadeIn(tween(280)) togetherWith fadeOut(tween(180)) },
+            transitionSpec = {
+                fadeIn(AppMotion.microEnterSpec()) togetherWith
+                    fadeOut(AppMotion.microExitSpec())
+            },
             label = "pill_mode_content",
         ) { mode ->
             when (mode) {
@@ -132,7 +136,10 @@ fun AcrPillBar(
                         val isBrief = showBriefSuccess && briefSuccessText.isNotBlank()
                         AnimatedContent(
                             targetState = isBrief,
-                            transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                            transitionSpec = {
+                                fadeIn(AppMotion.microEnterSpec()) togetherWith
+                                    fadeOut(AppMotion.microExitSpec())
+                            },
                             label = "pill_success_subcontent",
                         ) { briefMode ->
                             if (briefMode) {
