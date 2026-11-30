@@ -1,15 +1,21 @@
 package org.melodist.mobile.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -49,20 +55,27 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
+import kotlinx.coroutines.delay
 import org.melodist.mobile.ui.lyrics.MobileLyricsView
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
@@ -269,316 +282,375 @@ internal fun FullPlayerLandscapeLayout(
                 }
             }
         } else {
-            // 手机紧凑横屏三栏布局
-            Row(
+            // 手机紧凑横屏三栏布局：播放中 5 秒无操作自动收起右侧控制栏
+            var areControlsVisible by remember { mutableStateOf(true) }
+            var interactionTick by remember { mutableIntStateOf(0) }
+            val isActuallyPlaying = isPlaying && !isMuted
+
+            LaunchedEffect(isActuallyPlaying) {
+                if (!isActuallyPlaying) {
+                    delay(800L)
+                    areControlsVisible = true
+                }
+            }
+
+            LaunchedEffect(areControlsVisible, isActuallyPlaying, interactionTick) {
+                if (areControlsVisible && isActuallyPlaying) {
+                    delay(5000L)
+                    areControlsVisible = false
+                }
+            }
+
+            Box(
                 modifier =
                     Modifier
                         .fillMaxSize()
-                        .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                        .pointerInput(Unit) {
+                            val touchSlop = viewConfiguration.touchSlop
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                                if (!areControlsVisible) {
+                                    var movedBeyondSlop = false
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) {
+                                            if (!movedBeyondSlop) {
+                                                change.consume()
+                                                areControlsVisible = true
+                                                interactionTick++
+                                            }
+                                            break
+                                        }
+                                        if ((change.position - down.position).getDistance() > touchSlop) {
+                                            movedBeyondSlop = true
+                                            break
+                                        }
+                                    }
+                                } else {
+                                    interactionTick++
+                                }
+                            }
+                        },
             ) {
-                Column(
-                    modifier = Modifier.width(260.dp).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Box(
-                        modifier = Modifier.size(240.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        PlayerCoverCarousel(
-                            currentSong = song,
-                            prevSong = prevSong,
-                            nextSong = nextSong,
-                            onPlayNext = onPlayNext,
-                            onPlayPrevious = onPlayPrevious,
-                            onClick = {},
-                            onLongClick = { onLongClickCover(song) },
-                            shadowTint = monetColors.shadowTint,
-                            isDark = isDark,
-                            bottomOverlay = {
-                                CoverCornerOverlay(
-                                    badgeText = badgeText,
-                                    isFavorite = isFavorite,
-                                    isFavSupported = isFavSupported,
-                                    animatedAccentColor = animatedAccentColor,
-                                    onOpenQualitySheet = onOpenQualitySheet,
-                                    onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
-                                    modifier = Modifier.align(Alignment.BottomCenter),
-                                )
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-
-                    PlayerProgressSlider(
-                        durationMs = durationMs,
-                        accentColor = animatedAccentColor,
-                        onSeekTo = onSeekTo,
-                        textColor = contentSecondary,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(20.dp))
-
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Top,
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp)
-                                .padding(top = 2.dp, bottom = 6.dp),
+                        modifier = Modifier.width(260.dp).fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
                     ) {
-                        Text(
-                            text = song?.name ?: "未在播放",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = contentPrimary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            modifier = Modifier.basicMarquee(),
-                        )
+                        Box(
+                            modifier = Modifier.size(240.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PlayerCoverCarousel(
+                                currentSong = song,
+                                prevSong = prevSong,
+                                nextSong = nextSong,
+                                onPlayNext = onPlayNext,
+                                onPlayPrevious = onPlayPrevious,
+                                onClick = {},
+                                onLongClick = { onLongClickCover(song) },
+                                shadowTint = monetColors.shadowTint,
+                                isDark = isDark,
+                                bottomOverlay = {
+                                    CoverCornerOverlay(
+                                        badgeText = badgeText,
+                                        isFavorite = isFavorite,
+                                        isFavSupported = isFavSupported,
+                                        animatedAccentColor = animatedAccentColor,
+                                        onOpenQualitySheet = onOpenQualitySheet,
+                                        onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
+                                        modifier = Modifier.align(Alignment.BottomCenter),
+                                    )
+                                },
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
 
-                        Spacer(modifier = Modifier.height(2.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
-                        Text(
-                            text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = contentSecondary,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
-                    }
-
-                    Box(
-                        modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
-                    ) {
-                        val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                        MobileLyricsView(
-                            lyrics = lyrics,
-                            currentPositionMs = lyricPositionMs,
+                        PlayerProgressSlider(
+                            durationMs = durationMs,
+                            accentColor = animatedAccentColor,
                             onSeekTo = onSeekTo,
-                            highlightColor = animatedHighlightColor,
-                            textColor = contentPrimary.copy(alpha = 0.72f),
-                            transColor = contentPrimary.copy(alpha = 0.55f),
-                            modifier = Modifier.fillMaxSize(),
+                            textColor = contentSecondary,
+                            modifier = Modifier.width(240.dp * 0.92f),
                         )
                     }
-                }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                    Spacer(modifier = Modifier.width(20.dp))
 
-                val auxButtonShape = RoundedCornerShape(16.dp)
-                val auxButtonBgColor =
-                    if (isDark) {
-                        Color.White.copy(alpha = 0.08f)
-                    } else {
-                        Color.Black.copy(alpha = 0.05f)
-                    }
-
-                val queueInteractionSource = remember { MutableInteractionSource() }
-                val isQueuePressed by queueInteractionSource.collectIsPressedAsState()
-                val queueScale by animateFloatAsState(
-                    targetValue = if (isQueuePressed) 0.86f else 1f,
-                    animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    label = "queue_scale",
-                )
-
-                val playPauseInteractionSource = remember { MutableInteractionSource() }
-                val isPlayPausePressed by playPauseInteractionSource.collectIsPressedAsState()
-                val playPauseScale by animateFloatAsState(
-                    targetValue = if (isPlayPausePressed) 0.88f else 1f,
-                    animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    label = "play_pause_scale",
-                )
-
-                val loopInteractionSource = remember { MutableInteractionSource() }
-                val isLoopPressed by loopInteractionSource.collectIsPressedAsState()
-                val loopScale by animateFloatAsState(
-                    targetValue = if (isLoopPressed) 0.86f else 1f,
-                    animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                    label = "loop_scale",
-                )
-
-                Column(
-                    modifier = Modifier.width(60.dp).fillMaxHeight(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceEvenly,
-                ) {
-                    FilledTonalIconButton(
-                        onClick = onOpenQueueSheet,
-                        interactionSource = queueInteractionSource,
-                        modifier =
-                            Modifier
-                                .size(48.dp)
-                                .graphicsLayer {
-                                    scaleX = queueScale
-                                    scaleY = queueScale
-                                },
-                        shape = auxButtonShape,
-                        colors =
-                            IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = auxButtonBgColor,
-                                contentColor = contentPrimary.copy(alpha = 0.85f),
-                            ),
+                    Column(
+                        modifier = Modifier.weight(1f).fillMaxHeight(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Top,
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
-                            contentDescription = "播放队列",
-                            tint = contentPrimary.copy(alpha = 0.85f),
-                            modifier = Modifier.size(24.dp),
-                        )
-                    }
+                        Column(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp)
+                                    .padding(top = 2.dp, bottom = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Text(
+                                text = song?.name ?: "未在播放",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = contentPrimary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                                modifier = Modifier.basicMarquee(),
+                            )
 
-                    val playPauseContentColor =
-                        if (ColorUtils.calculateLuminance(animatedAccentColor.toArgb()) < 0.45) {
-                            Color.White
-                        } else {
-                            Color(0xFF1C1B1F)
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Text(
+                                text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = contentSecondary,
+                                textAlign = TextAlign.Center,
+                                maxLines = 1,
+                            )
                         }
-                    FilledIconButton(
-                        onClick = onTogglePlayPause,
-                        interactionSource = playPauseInteractionSource,
-                        modifier =
-                            Modifier
-                                .size(58.dp)
-                                .graphicsLayer {
-                                    scaleX = playPauseScale
-                                    scaleY = playPauseScale
-                                }.shadow(
-                                    elevation = 4.dp,
-                                    shape = RoundedCornerShape(22.dp),
-                                    spotColor = animatedAccentColor.copy(alpha = if (isDark) 0.38f else 0.22f),
-                                    ambientColor = animatedAccentColor.copy(alpha = 0.08f),
-                                    clip = false,
-                                ),
-                        shape = RoundedCornerShape(22.dp),
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = animatedAccentColor,
-                                contentColor = playPauseContentColor,
-                            ),
-                    ) {
-                        AnimatedContent(
-                            targetState = isPlaying && !isMuted,
-                            transitionSpec = {
-                                (
-                                    fadeIn(
-                                        animationSpec =
-                                            AppMotion
-                                                .microEnterSpec(),
-                                    ) +
-                                        scaleIn(
-                                            initialScale = 0.75f,
-                                            animationSpec =
-                                                AppMotion
-                                                    .microEnterSpec(),
-                                        )
-                                ).togetherWith(
-                                    fadeOut(
-                                        animationSpec =
-                                            AppMotion
-                                                .microExitSpec(),
-                                    ) +
-                                        scaleOut(
-                                            targetScale = 0.75f,
-                                            animationSpec =
-                                                AppMotion
-                                                    .microExitSpec(),
-                                        ),
-                                )
-                            },
-                            label = "PlayPauseLandscapeIconTransition",
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                contentDescription = if (playing) "暂停" else "播放",
-                                modifier = Modifier.size(32.dp),
+
+                        Box(
+                            modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
+                        ) {
+                            val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+                            MobileLyricsView(
+                                lyrics = lyrics,
+                                currentPositionMs = lyricPositionMs,
+                                onSeekTo = onSeekTo,
+                                highlightColor = animatedHighlightColor,
+                                textColor = contentPrimary.copy(alpha = 0.72f),
+                                transColor = contentPrimary.copy(alpha = 0.55f),
+                                modifier = Modifier.fillMaxSize(),
                             )
                         }
                     }
 
-                    val isLoopHighlighted = loopMode == PlaybackLoopMode.SingleRepeat
-                    FilledTonalIconButton(
-                        onClick = onToggleLoopMode,
-                        interactionSource = loopInteractionSource,
-                        modifier =
-                            Modifier
-                                .size(48.dp)
-                                .graphicsLayer {
-                                    scaleX = loopScale
-                                    scaleY = loopScale
-                                },
-                        shape = auxButtonShape,
-                        colors =
-                            IconButtonDefaults.filledTonalIconButtonColors(
-                                containerColor = if (isLoopHighlighted) animatedAccentColor.copy(alpha = 0.20f) else auxButtonBgColor,
-                                contentColor = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
-                            ),
+                    AnimatedVisibility(
+                        visible = areControlsVisible,
+                        enter = fadeIn(tween(220)) + expandHorizontally(expandFrom = Alignment.End, animationSpec = tween(260)),
+                        exit = fadeOut(tween(200)) + shrinkHorizontally(shrinkTowards = Alignment.End, animationSpec = tween(240)),
                     ) {
-                        AnimatedContent(
-                            targetState = loopMode,
-                            transitionSpec = {
-                                (
-                                    fadeIn(
-                                        animationSpec =
-                                            AppMotion
-                                                .microEnterSpec(),
-                                    ) +
-                                        scaleIn(
-                                            initialScale = 0.78f,
-                                            animationSpec =
-                                                AppMotion
-                                                    .microEnterSpec(),
-                                        )
-                                ).togetherWith(
-                                    fadeOut(
-                                        animationSpec =
-                                            AppMotion
-                                                .microExitSpec(),
-                                    ) +
-                                        scaleOut(
-                                            targetScale = 0.78f,
-                                            animationSpec =
-                                                AppMotion
-                                                    .microExitSpec(),
-                                        ),
-                                )
-                            },
-                            label = "LoopModeLandscapeIconTransition",
-                        ) { mode ->
-                            val loopIcon =
-                                when (mode) {
-                                    PlaybackLoopMode.ListRepeat -> Icons.Rounded.Repeat
-                                    PlaybackLoopMode.SingleRepeat -> Icons.Rounded.RepeatOne
-                                    PlaybackLoopMode.Shuffle -> Icons.Rounded.Shuffle
+                        Row(modifier = Modifier.fillMaxHeight()) {
+                            Spacer(modifier = Modifier.width(16.dp))
+
+                            val auxButtonShape = RoundedCornerShape(16.dp)
+                            val auxButtonBgColor =
+                                if (isDark) {
+                                    Color.White.copy(alpha = 0.08f)
+                                } else {
+                                    Color.Black.copy(alpha = 0.05f)
                                 }
-                            Icon(
-                                imageVector = loopIcon,
-                                contentDescription = "播放模式",
-                                tint = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
-                                modifier = Modifier.size(24.dp),
+
+                            val queueInteractionSource = remember { MutableInteractionSource() }
+                            val isQueuePressed by queueInteractionSource.collectIsPressedAsState()
+                            val queueScale by animateFloatAsState(
+                                targetValue = if (isQueuePressed) 0.86f else 1f,
+                                animationSpec =
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                label = "queue_scale",
                             )
+
+                            val playPauseInteractionSource = remember { MutableInteractionSource() }
+                            val isPlayPausePressed by playPauseInteractionSource.collectIsPressedAsState()
+                            val playPauseScale by animateFloatAsState(
+                                targetValue = if (isPlayPausePressed) 0.88f else 1f,
+                                animationSpec =
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                label = "play_pause_scale",
+                            )
+
+                            val loopInteractionSource = remember { MutableInteractionSource() }
+                            val isLoopPressed by loopInteractionSource.collectIsPressedAsState()
+                            val loopScale by animateFloatAsState(
+                                targetValue = if (isLoopPressed) 0.86f else 1f,
+                                animationSpec =
+                                    spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessMediumLow,
+                                    ),
+                                label = "loop_scale",
+                            )
+
+                            Column(
+                                modifier = Modifier.width(60.dp).fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                FilledTonalIconButton(
+                                    onClick = onOpenQueueSheet,
+                                    interactionSource = queueInteractionSource,
+                                    modifier =
+                                        Modifier
+                                            .size(48.dp)
+                                            .graphicsLayer {
+                                                scaleX = queueScale
+                                                scaleY = queueScale
+                                            },
+                                    shape = auxButtonShape,
+                                    colors =
+                                        IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = auxButtonBgColor,
+                                            contentColor = contentPrimary.copy(alpha = 0.85f),
+                                        ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                        contentDescription = "播放队列",
+                                        tint = contentPrimary.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(24.dp),
+                                    )
+                                }
+
+                                val playPauseContentColor =
+                                    if (ColorUtils.calculateLuminance(animatedAccentColor.toArgb()) < 0.45) {
+                                        Color.White
+                                    } else {
+                                        Color(0xFF1C1B1F)
+                                    }
+                                FilledIconButton(
+                                    onClick = onTogglePlayPause,
+                                    interactionSource = playPauseInteractionSource,
+                                    modifier =
+                                        Modifier
+                                            .size(58.dp)
+                                            .graphicsLayer {
+                                                scaleX = playPauseScale
+                                                scaleY = playPauseScale
+                                            }.shadow(
+                                                elevation = 4.dp,
+                                                shape = RoundedCornerShape(22.dp),
+                                                spotColor = animatedAccentColor.copy(alpha = if (isDark) 0.38f else 0.22f),
+                                                ambientColor = animatedAccentColor.copy(alpha = 0.08f),
+                                                clip = false,
+                                            ),
+                                    shape = RoundedCornerShape(22.dp),
+                                    colors =
+                                        IconButtonDefaults.filledIconButtonColors(
+                                            containerColor = animatedAccentColor,
+                                            contentColor = playPauseContentColor,
+                                        ),
+                                ) {
+                                    AnimatedContent(
+                                        targetState = isPlaying && !isMuted,
+                                        transitionSpec = {
+                                            (
+                                                fadeIn(
+                                                    animationSpec =
+                                                        AppMotion
+                                                            .microEnterSpec(),
+                                                ) +
+                                                    scaleIn(
+                                                        initialScale = 0.75f,
+                                                        animationSpec =
+                                                            AppMotion
+                                                                .microEnterSpec(),
+                                                    )
+                                            ).togetherWith(
+                                                fadeOut(
+                                                    animationSpec =
+                                                        AppMotion
+                                                            .microExitSpec(),
+                                                ) +
+                                                    scaleOut(
+                                                        targetScale = 0.75f,
+                                                        animationSpec =
+                                                            AppMotion
+                                                                .microExitSpec(),
+                                                    ),
+                                            )
+                                        },
+                                        label = "PlayPauseLandscapeIconTransition",
+                                    ) { playing ->
+                                        Icon(
+                                            imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = if (playing) "暂停" else "播放",
+                                            modifier = Modifier.size(32.dp),
+                                        )
+                                    }
+                                }
+
+                                val isLoopHighlighted = loopMode == PlaybackLoopMode.SingleRepeat
+                                FilledTonalIconButton(
+                                    onClick = onToggleLoopMode,
+                                    interactionSource = loopInteractionSource,
+                                    modifier =
+                                        Modifier
+                                            .size(48.dp)
+                                            .graphicsLayer {
+                                                scaleX = loopScale
+                                                scaleY = loopScale
+                                            },
+                                    shape = auxButtonShape,
+                                    colors =
+                                        IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = if (isLoopHighlighted) animatedAccentColor.copy(alpha = 0.20f) else auxButtonBgColor,
+                                            contentColor = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
+                                        ),
+                                ) {
+                                    AnimatedContent(
+                                        targetState = loopMode,
+                                        transitionSpec = {
+                                            (
+                                                fadeIn(
+                                                    animationSpec =
+                                                        AppMotion
+                                                            .microEnterSpec(),
+                                                ) +
+                                                    scaleIn(
+                                                        initialScale = 0.78f,
+                                                        animationSpec =
+                                                            AppMotion
+                                                                .microEnterSpec(),
+                                                    )
+                                            ).togetherWith(
+                                                fadeOut(
+                                                    animationSpec =
+                                                        AppMotion
+                                                            .microExitSpec(),
+                                                ) +
+                                                    scaleOut(
+                                                        targetScale = 0.78f,
+                                                        animationSpec =
+                                                            AppMotion
+                                                                .microExitSpec(),
+                                                    ),
+                                            )
+                                        },
+                                        label = "LoopModeLandscapeIconTransition",
+                                    ) { mode ->
+                                        val loopIcon =
+                                            when (mode) {
+                                                PlaybackLoopMode.ListRepeat -> Icons.Rounded.Repeat
+                                                PlaybackLoopMode.SingleRepeat -> Icons.Rounded.RepeatOne
+                                                PlaybackLoopMode.Shuffle -> Icons.Rounded.Shuffle
+                                            }
+                                        Icon(
+                                            imageVector = loopIcon,
+                                            contentDescription = "播放模式",
+                                            tint = if (isLoopHighlighted) animatedAccentColor else contentPrimary.copy(alpha = 0.85f),
+                                            modifier = Modifier.size(24.dp),
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
