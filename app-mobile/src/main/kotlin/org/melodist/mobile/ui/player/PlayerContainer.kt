@@ -113,10 +113,14 @@ fun PlayerContainer(
         var activeDirection by remember { mutableStateOf(SheetExpandDirection.BottomToTop) }
         val sheetOffsetY = remember { Animatable(if (effectiveExpanded) 0f else screenHeightPx) }
         val navigateExitOffsetX = remember { Animatable(0f) }
+        var isNavigatingOut by remember { mutableStateOf(false) }
 
         LaunchedEffect(effectiveExpanded, screenHeightPx) {
-            if (effectiveExpanded && navigateExitOffsetX.value != 0f) {
-                navigateExitOffsetX.snapTo(0f)
+            if (effectiveExpanded) {
+                isNavigatingOut = false
+                if (navigateExitOffsetX.value != 0f) {
+                    navigateExitOffsetX.snapTo(0f)
+                }
             }
             if (screenHeightPx > 0f) {
                 val collapsedTarget =
@@ -374,16 +378,21 @@ fun PlayerContainer(
                 }
 
                 fun collapseWithHorizontalExit(navigateAction: () -> Unit) {
+                    isNavigatingOut = true
                     navigateAction()
                     scope.launch {
-                        navigateExitOffsetX.animateTo(
-                            -screenWidthPx,
-                            AppMotion.pageSlideSpec(),
-                        )
-                        sheetOffsetY.snapTo(screenHeightPx)
-                        setExpanded(false)
-                        activeDirection = SheetExpandDirection.BottomToTop
-                        navigateExitOffsetX.snapTo(0f)
+                        try {
+                            navigateExitOffsetX.animateTo(
+                                -screenWidthPx,
+                                AppMotion.pageSlideSpec(),
+                            )
+                            sheetOffsetY.snapTo(screenHeightPx)
+                            setExpanded(false)
+                            activeDirection = SheetExpandDirection.BottomToTop
+                            navigateExitOffsetX.snapTo(0f)
+                        } finally {
+                            isNavigatingOut = false
+                        }
                     }
                 }
 
@@ -392,7 +401,7 @@ fun PlayerContainer(
                     isPlaying = isPlaying,
                     loopMode = loopMode,
                     lyrics = lyrics,
-                    isFullyExpanded = effectiveExpanded && panelOffsetY == 0,
+                    isFullyExpanded = effectiveExpanded && panelOffsetY == 0 && !isNavigatingOut,
                     onCollapse = { collapseNormally() },
                     onCollapseAndNavigate = { navigateAction -> collapseWithHorizontalExit(navigateAction) },
                     onDragStart = {
