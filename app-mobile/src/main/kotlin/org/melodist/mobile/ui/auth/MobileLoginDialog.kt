@@ -517,8 +517,8 @@ private fun PhoneLoginSection(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var countryCodeInput by remember { mutableStateOf("86") }
     var phoneInput by remember { mutableStateOf("") }
+    val isPhoneValid = remember(phoneInput) { phoneInput.matches(Regex("^1[3-9]\\d{9}$")) }
     var authCodeInput by remember { mutableStateOf("") }
     var isSendingCode by remember { mutableStateOf(false) }
     var isLoggingIn by remember { mutableStateOf(false) }
@@ -538,36 +538,18 @@ private fun PhoneLoginSection(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
+        OutlinedTextField(
+            value = phoneInput,
+            onValueChange = { value ->
+                phoneInput = value.filter { it.isDigit() }.take(11)
+            },
+            label = { Text("手机号") },
+            singleLine = true,
+            isError = phoneInput.length == 11 && !isPhoneValid,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+            enabled = !isLoggingIn,
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = countryCodeInput,
-                onValueChange = { value ->
-                    countryCodeInput = value.filter { it.isDigit() }.take(4)
-                },
-                label = { Text("区号") },
-                prefix = { Text("+") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                enabled = !isLoggingIn,
-                modifier = Modifier.width(92.dp),
-            )
-
-            OutlinedTextField(
-                value = phoneInput,
-                onValueChange = { value ->
-                    phoneInput = value.filter { it.isDigit() }
-                },
-                label = { Text("手机号") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                enabled = !isLoggingIn,
-                modifier = Modifier.weight(1f),
-            )
-        }
+        )
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -589,8 +571,8 @@ private fun PhoneLoginSection(
             FilledTonalButton(
                 onClick = {
                     val trimmedPhone = phoneInput.trim()
-                    if (trimmedPhone.isEmpty()) {
-                        statusText = "请输入手机号"
+                    if (!isPhoneValid) {
+                        statusText = "请输入有效的 11 位手机号"
                         isErrorStatus = true
                         return@FilledTonalButton
                     }
@@ -598,9 +580,8 @@ private fun PhoneLoginSection(
                     captchaUrl = null
                     statusText = ""
                     isErrorStatus = false
-                    val countryCode = countryCodeInput.toIntOrNull() ?: 86
                     scope.launch {
-                        when (val result = loginService.sendPhoneAuthCode(trimmedPhone, countryCode)) {
+                        when (val result = loginService.sendPhoneAuthCode(trimmedPhone)) {
                             PhoneAuthCodeResult.Sent -> {
                                 statusText = "验证码已发送，请查收短信"
                                 isErrorStatus = false
@@ -626,7 +607,7 @@ private fun PhoneLoginSection(
                         isSendingCode = false
                     }
                 },
-                enabled = !isSendingCode && !isLoggingIn && cooldownSeconds == 0 && phoneInput.isNotBlank(),
+                enabled = !isSendingCode && !isLoggingIn && cooldownSeconds == 0 && isPhoneValid,
                 modifier = Modifier.height(56.dp),
             ) {
                 Text(
@@ -701,7 +682,7 @@ private fun PhoneLoginSection(
                     }
                 }
             },
-            enabled = !isLoggingIn && phoneInput.isNotBlank() && authCodeInput.isNotBlank(),
+            enabled = !isLoggingIn && isPhoneValid && authCodeInput.isNotBlank(),
             modifier = Modifier.fillMaxWidth(),
         ) {
             if (isLoggingIn) {

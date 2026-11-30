@@ -40,6 +40,7 @@ sealed interface PhoneLoginResult {
 }
 
 private const val PHONE_LOGIN_UA = "QQMusic 14090008(android 14)"
+private val PHONE_NUMBER_REGEX = Regex("^1[3-9]\\d{9}$")
 
 internal suspend fun LoginApiService.sendPhoneAuthCodeImpl(
     phone: String,
@@ -47,8 +48,8 @@ internal suspend fun LoginApiService.sendPhoneAuthCodeImpl(
 ): PhoneAuthCodeResult =
     withContext(Dispatchers.IO) {
         val trimmedPhone = phone.trim()
-        if (trimmedPhone.isEmpty()) {
-            return@withContext PhoneAuthCodeResult.Error(-1, "请输入手机号")
+        if (!PHONE_NUMBER_REGEX.matches(trimmedPhone)) {
+            return@withContext PhoneAuthCodeResult.Error(-1, "请输入有效的 11 位手机号")
         }
 
         val payload =
@@ -150,8 +151,11 @@ internal suspend fun LoginApiService.loginWithPhoneAuthCodeImpl(
     withContext(Dispatchers.IO) {
         val trimmedPhone = phone.trim()
         val trimmedCode = authCode.trim()
-        if (trimmedPhone.isEmpty() || trimmedCode.isEmpty()) {
-            return@withContext PhoneLoginResult.Error(-1, "请输入手机号和验证码")
+        if (!PHONE_NUMBER_REGEX.matches(trimmedPhone)) {
+            return@withContext PhoneLoginResult.Error(-1, "请输入有效的 11 位手机号")
+        }
+        if (trimmedCode.isEmpty()) {
+            return@withContext PhoneLoginResult.Error(-1, "请输入验证码")
         }
 
         val payload =
