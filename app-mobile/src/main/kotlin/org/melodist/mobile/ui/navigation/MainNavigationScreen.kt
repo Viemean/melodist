@@ -476,14 +476,21 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    BackHandler(enabled = !showSettingsScreen && acrSuccessData != null) {
+    val isAcrActiveOrVisible =
+        isAcrControllerActive ||
+            acrUiState !is MobileAcrUiState.Idle ||
+            acrSuccessData != null
+
+    BackHandler(enabled = !showSettingsScreen && isAcrActiveOrVisible) {
+        isAcrControllerActive = false
         acrSuccessData = null
         showAcrResultCard = false
+        isAcrCardInteracting = false
         acrViewModel.reset()
     }
 
     PredictiveBackHandler(
-        enabled = !showSettingsScreen && acrSuccessData == null && (screenStack.isNotEmpty() || isSearching),
+        enabled = !showSettingsScreen && !isAcrActiveOrVisible && (screenStack.isNotEmpty() || isSearching),
     ) { progressFlow ->
         try {
             isPageBackActive = true
