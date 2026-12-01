@@ -1,10 +1,12 @@
 package org.melodist.tv
 
+import android.app.UiModeManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.Uri
@@ -202,6 +204,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyFullscreenImmersiveMode()
+        requestPostNotificationsIfNonTv()
         val filter =
             IntentFilter().apply {
                 addAction(Intent.ACTION_SCREEN_OFF)
@@ -820,6 +823,15 @@ class MainActivity : ComponentActivity() {
             }
         if (needed.isNotEmpty()) {
             requestPermissions(needed.toTypedArray(), 1001)
+        }
+    }
+
+    private fun requestPostNotificationsIfNonTv() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val uiModeManager = getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager
+        if (uiModeManager?.currentModeType == Configuration.UI_MODE_TYPE_TELEVISION) return
+        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1002)
         }
     }
 
