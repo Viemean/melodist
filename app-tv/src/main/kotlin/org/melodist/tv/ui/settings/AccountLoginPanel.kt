@@ -74,8 +74,12 @@ fun AccountLoginPanel(
 
     if (isLoggedIn) {
         // 已登录界面
+        val loggedInScrollState = rememberScrollState()
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(loggedInScrollState),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
@@ -114,8 +118,15 @@ fun AccountLoginPanel(
 
             Spacer(modifier = Modifier.height(8.dp))
 
+            val vipStatusText =
+                when {
+                    currentUserProfile.isSvip -> "超级会员"
+                    currentUserProfile.isHugeVip || currentUserProfile.isVip -> "豪华绿钻"
+                    else -> "普通用户"
+                }
+
             Text(
-                text = "UIN: ${currentUserProfile.uin.ifBlank { "已授权" }} · 授权状态有效",
+                text = "UIN: ${currentUserProfile.uin.ifBlank { "已授权" }} · $vipStatusText",
                 fontSize = 15.sp,
                 color = Color.White,
             )
@@ -156,7 +167,7 @@ fun AccountLoginPanel(
                 contentPadding = PaddingValues(horizontal = 28.dp, vertical = 12.dp),
             ) {
                 Text(
-                    text = "退出登录 / 切换账号",
+                    text = "退出账号",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                 )
