@@ -1,7 +1,10 @@
 package org.melodist.tv.ui.settings
 
 import android.content.Context
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
+import android.media.MediaCodecInfo
 import android.media.MediaCodecList
 import android.os.Build
 import android.util.Log
@@ -55,6 +58,7 @@ private data class CodecItem(
 )
 
 private data class AudioProbeReport(
+    val hasExternalHdmi: Boolean,
     val maxOutputChannels: Int,
     val supportedDirectFormats: List<String>,
     val systemDecoders: List<CodecItem>,
@@ -277,7 +281,12 @@ fun AboutPanel(menuRequester: FocusRequester) {
                 }
             } else {
                 Text(
-                    text = "标准立体声 PCM 输出已就绪",
+                    text =
+                        if (probeReport?.hasExternalHdmi == true) {
+                            "标准立体声 PCM 输出已就绪"
+                        } else {
+                            "未检测到接 HDMI / eARC设备"
+                        },
                     fontSize = 12.sp,
                     color = Color.White,
                     modifier = Modifier.padding(vertical = 4.dp),
@@ -467,25 +476,52 @@ private fun CodecRowItem(
 
 @Suppress("DEPRECATION")
 private fun probeAudioCapabilities(context: Context): AudioProbeReport {
-    val audioCaps = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null)
-    val maxChannels = audioCaps.maxChannelCount
+    val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    val outputDevices = audioManager?.getDevices(AudioManager.GET_DEVICES_OUTPUTS).orEmpty()
+    val externalHdmiDevice =
+        outputDevices
+            .filter { device ->
+                device.type == AudioDeviceInfo.TYPE_HDMI ||
+                    device.type == AudioDeviceInfo.TYPE_HDMI_ARC ||
+                    (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.type == AudioDeviceInfo.TYPE_HDMI_EARC)
+            }.maxByOrNull { device ->
+                val priority =
+                    when {
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && device.type == AudioDeviceInfo.TYPE_HDMI_EARC -> 3
+                        device.type == AudioDeviceInfo.TYPE_HDMI_ARC -> 2
+                        else -> 1
+                    }
+                priority * 100 + (device.channelCounts.maxOrNull() ?: 0)
+            }
 
-    val candidateFormats =
-        listOf(
-            "PCM 24-bit" to AudioFormat.ENCODING_PCM_24BIT_PACKED,
-            "PCM 32-bit Float" to AudioFormat.ENCODING_PCM_FLOAT,
-            "Dolby Atmos" to AudioFormat.ENCODING_E_AC3_JOC,
-            "Dolby Digital Plus" to AudioFormat.ENCODING_E_AC3,
-            "Dolby Digital" to AudioFormat.ENCODING_AC3,
-            "Dolby TrueHD" to AudioFormat.ENCODING_DOLBY_TRUEHD,
-            "DTS" to AudioFormat.ENCODING_DTS,
-            "DTS-HD" to AudioFormat.ENCODING_DTS_HD,
-        )
+    val maxChannels: Int
+    val supportedDirects: List<String>
 
-    val supportedDirects =
-        candidateFormats
-            .filter { (_, encoding) -> audioCaps.supportsEncoding(encoding) }
-            .map { (label, _) -> label }
+    if (externalHdmiDevice != null) {
+        val audioCaps = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, externalHdmiDevice)
+        maxChannels = externalHdmiDevice.channelCounts.maxOrNull() ?: audioCaps.maxChannelCount
+
+        val candidateFormats =
+            listOf(
+                "PCM 24-bit" to AudioFormat.ENCODING_PCM_24BIT_PACKED,
+                "PCM 32-bit Float" to AudioFormat.ENCODING_PCM_FLOAT,
+                "Dolby Atmos" to AudioFormat.ENCODING_E_AC3_JOC,
+                "Dolby Digital Plus" to AudioFormat.ENCODING_E_AC3,
+                "Dolby Digital" to AudioFormat.ENCODING_AC3,
+                "Dolby TrueHD" to AudioFormat.ENCODING_DOLBY_TRUEHD,
+                "DTS" to AudioFormat.ENCODING_DTS,
+                "DTS-HD" to AudioFormat.ENCODING_DTS_HD,
+            )
+
+        supportedDirects =
+            candidateFormats
+                .filter { (_, encoding) -> audioCaps.supportsEncoding(encoding) }
+                .map { (label, _) -> label }
+    } else {
+        val speakerDevice = outputDevices.firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+        maxChannels = speakerDevice?.channelCounts?.maxOrNull()?.coerceAtLeast(2) ?: 2
+        supportedDirects = emptyList()
+    }
 
     val codecList = mutableListOf<CodecItem>()
     try {
@@ -504,25 +540,27 @@ private fun probeAudioCapabilities(context: Context): AudioProbeReport {
                 "DTS" to "audio/dts",
             )
         for ((name, mime) in mimeFilters) {
+            val candidates =
+                mcl.codecInfos.filter { info ->
+                    !info.isEncoder &&
+                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !info.isAlias) &&
+                        info.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) }
+                }
             val decoder =
-                mcl.codecInfos.firstOrNull {
-                    !it.isEncoder && it.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) }
+                candidates.maxByOrNull { info ->
+                    val isHw = isDecoderHardwareAccelerated(info)
+                    val maxCh =
+                        runCatching {
+                            info.getCapabilitiesForType(mime).audioCapabilities?.maxInputChannelCount ?: 0
+                        }.getOrDefault(0)
+                    (if (isHw) 1_000 else 0) + maxCh
                 }
             if (decoder != null) {
                 val caps = decoder.getCapabilitiesForType(mime)
                 val aCaps = caps.audioCapabilities
                 val maxCh = aCaps?.maxInputChannelCount ?: 2
-                val isHw =
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                        decoder.isHardwareAccelerated
-                    } else {
-                        !decoder.name.startsWith("OMX.google.", ignoreCase = true) &&
-                            !decoder.name.startsWith("c2.android.", ignoreCase = true)
-                    }
-                val sampleRateDesc =
-                    aCaps?.supportedSampleRateRanges?.let { ranges ->
-                        if (ranges.isNotEmpty()) "${ranges.first().lower / 1000}k~${ranges.last().upper / 1000}kHz" else "自适应"
-                    } ?: "全频带"
+                val isHw = isDecoderHardwareAccelerated(decoder)
+                val sampleRateDesc = formatAudioSampleRateRange(aCaps)
                 codecList.add(CodecItem(name, mime, decoder.name, isHw, maxCh, sampleRateDesc))
             }
         }
@@ -532,8 +570,49 @@ private fun probeAudioCapabilities(context: Context): AudioProbeReport {
     }
 
     return AudioProbeReport(
+        hasExternalHdmi = externalHdmiDevice != null,
         maxOutputChannels = maxChannels,
         supportedDirectFormats = supportedDirects,
         systemDecoders = codecList,
     )
 }
+
+private fun isDecoderHardwareAccelerated(decoder: MediaCodecInfo): Boolean =
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        decoder.isHardwareAccelerated
+    } else {
+        !decoder.name.startsWith("OMX.google.", ignoreCase = true) &&
+            !decoder.name.startsWith("c2.android.", ignoreCase = true)
+    }
+
+private fun formatAudioSampleRateRange(aCaps: MediaCodecInfo.AudioCapabilities?): String {
+    if (aCaps == null) return "全频带"
+    val discreteRates = aCaps.supportedSampleRates
+    if (discreteRates != null && discreteRates.isNotEmpty()) {
+        val minRate = discreteRates.min()
+        val maxRate = discreteRates.max()
+        return if (minRate == maxRate) {
+            "${formatKhz(minRate)}Hz"
+        } else {
+            "${formatKhz(minRate)}~${formatKhz(maxRate)}Hz"
+        }
+    }
+    val ranges = aCaps.supportedSampleRateRanges
+    if (!ranges.isNullOrEmpty()) {
+        val minRate = ranges.minOf { it.lower }
+        val maxRate = ranges.maxOf { it.upper }
+        return if (minRate == maxRate) {
+            "${formatKhz(minRate)}Hz"
+        } else {
+            "${formatKhz(minRate)}~${formatKhz(maxRate)}Hz"
+        }
+    }
+    return "自适应"
+}
+
+private fun formatKhz(hz: Int): String =
+    if (hz % 1000 == 0) {
+        "${hz / 1000}k"
+    } else {
+        String.format(java.util.Locale.ROOT, "%.1fk", hz / 1000.0)
+    }
