@@ -135,6 +135,7 @@ class MainActivity : ComponentActivity() {
             .init(this)
         org.melodist.mobile.mcp.McpServerManager
             .init(this)
+        AppShortcuts.registerShortcuts(this)
 
         if (UserSession.isLoggedIn) {
             lifecycleScope.launch(Dispatchers.IO) {
@@ -228,6 +229,7 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: android.content.Intent?) {
         if (intent == null) return
+        if (AppShortcuts.handleIntent(intent)) return
         org.melodist.playback.usb.UsbAudioPermissionHelper
             .handleIntent(this, intent)
         if (handleExternalAudioIntent(intent)) return

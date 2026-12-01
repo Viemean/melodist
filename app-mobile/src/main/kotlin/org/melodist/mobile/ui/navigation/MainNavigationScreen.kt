@@ -297,6 +297,92 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     // 是否正在挂载无 UI 识别控制器
     var isAcrControllerActive by remember { mutableStateOf(false) }
 
+    val pendingShortcut by org.melodist.mobile.AppShortcuts.pendingActionFlow
+        .collectAsState()
+    LaunchedEffect(pendingShortcut) {
+        val action = pendingShortcut ?: return@LaunchedEffect
+        org.melodist.mobile.AppShortcuts
+            .consume(action)
+        // 使用不会随 pendingShortcut 置空而取消的 coroutineScope 执行异步加载与播放
+        coroutineScope.launch {
+            showSettingsScreen = false
+            when (action) {
+                org.melodist.mobile.AppShortcutAction.RECOGNIZE -> {
+                    isFullPlayerExpanded = false
+                    while (navController.navigateBack()) {
+                        // 清空详情返回栈回到首页
+                    }
+                    pagerState.scrollToPage(HomeFilter.Discover.ordinal)
+                    isAcrControllerActive = true
+                }
+
+                org.melodist.mobile.AppShortcutAction.FAVORITES -> {
+                    isFullPlayerExpanded = false
+                    navController.navigateToPlaylist(
+                        Playlist(
+                            dirId = 201L,
+                            name = "我喜欢的音乐",
+                            songCount = 0,
+                            isFav = true,
+                        ),
+                        clearStack = true,
+                    )
+                    val favSongs =
+                        org.melodist.data.UserLibraryCacheManager.favoriteSongsFlow.value
+                            .ifEmpty {
+                                withContext(Dispatchers.IO) {
+                                    org.melodist.data.UserLibraryCacheManager
+                                        .loadFavoriteSongs(MusicApiService(), forceRefresh = false)
+                                }
+                            }
+                    if (favSongs.isNotEmpty()) {
+                        PlaybackManager.setPlaylist(songs = favSongs, startIndex = 0)
+                    }
+                }
+
+                org.melodist.mobile.AppShortcutAction.GUESS -> {
+                    isFullPlayerExpanded = true
+                    val cached =
+                        org.melodist.data.GuessRecommendManager.songsFlow.value
+                    if (cached.isNotEmpty()) {
+                        PlaybackManager.setPlaylist(songs = cached, startIndex = 0, isRadio = true)
+                    } else {
+                        withContext(Dispatchers.IO) {
+                            org.melodist.data.GuessRecommendManager
+                                .refresh(forceRefresh = true)
+                        }
+                        val fresh =
+                            org.melodist.data.GuessRecommendManager.songsFlow.value
+                        if (fresh.isNotEmpty()) {
+                            PlaybackManager.setPlaylist(songs = fresh, startIndex = 0, isRadio = true)
+                        }
+                    }
+                }
+
+                org.melodist.mobile.AppShortcutAction.RESUME -> {
+                    val hasActiveQueue =
+                        PlaybackManager.currentSong.value != null ||
+                            PlaybackManager.playlist.value.isNotEmpty()
+                    if (hasActiveQueue) {
+                        PlaybackManager.play()
+                        isFullPlayerExpanded = true
+                    } else {
+                        val recentSongs =
+                            withContext(Dispatchers.IO) {
+                                org.melodist.data.RecentPlaybackManager
+                                    .getRecentSongEntries()
+                                    .map { it.song }
+                            }
+                        if (recentSongs.isNotEmpty()) {
+                            PlaybackManager.setPlaylist(songs = recentSongs, startIndex = 0)
+                            isFullPlayerExpanded = true
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     val isLoggedIn = UserSession.isLoggedIn
 
     LaunchedEffect(isLoggedIn) {
