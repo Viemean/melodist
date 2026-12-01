@@ -443,9 +443,16 @@ class PlaybackService : MediaSessionService() {
 
     private fun createFavoriteButton(isFavorite: Boolean): CommandButton {
         val icon = if (isFavorite) CommandButton.ICON_HEART_FILLED else CommandButton.ICON_HEART_UNFILLED
+        val iconResId =
+            if (isFavorite) {
+                org.melodist.core.playback.R.drawable.ic_media_favorite_filled
+            } else {
+                org.melodist.core.playback.R.drawable.ic_media_favorite_unfilled
+            }
         val displayName = if (isFavorite) "取消收藏" else "收藏"
         return CommandButton
             .Builder(icon)
+            .setCustomIconResId(iconResId)
             .setSessionCommand(SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY))
             .setDisplayName(displayName)
             .setEnabled(true)

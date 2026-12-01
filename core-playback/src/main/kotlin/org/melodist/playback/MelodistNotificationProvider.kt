@@ -39,34 +39,43 @@ class MelodistNotificationProvider(
                 .build()
         val defaultButtons = super.getMediaButtons(session, effectiveCommands, customLayout, showPauseButton)
 
-        val prevButton =
+        val prevMatch =
             defaultButtons.firstOrNull {
                 it.playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS || it.playerCommand == Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM
-            } ?: CommandButton
+            }
+        val prevButton =
+            CommandButton
                 .Builder(CommandButton.ICON_PREVIOUS)
-                .setPlayerCommand(Player.COMMAND_SEEK_TO_PREVIOUS)
-                .setDisplayName("上一首")
-                .setEnabled(true)
+                .setCustomIconResId(R.drawable.ic_media_previous)
+                .setPlayerCommand(prevMatch?.playerCommand ?: Player.COMMAND_SEEK_TO_PREVIOUS)
+                .setDisplayName(prevMatch?.displayName ?: "上一首")
+                .setEnabled(prevMatch?.isEnabled ?: true)
                 .build()
 
-        val playPauseButton =
+        val playPauseMatch =
             defaultButtons.firstOrNull {
                 it.playerCommand == Player.COMMAND_PLAY_PAUSE
-            } ?: CommandButton
+            }
+        val playPauseButton =
+            CommandButton
                 .Builder(if (showPauseButton) CommandButton.ICON_PAUSE else CommandButton.ICON_PLAY)
+                .setCustomIconResId(if (showPauseButton) R.drawable.ic_media_pause else R.drawable.ic_media_play)
                 .setPlayerCommand(Player.COMMAND_PLAY_PAUSE)
-                .setDisplayName(if (showPauseButton) "暂停" else "播放")
-                .setEnabled(true)
+                .setDisplayName(playPauseMatch?.displayName ?: if (showPauseButton) "暂停" else "播放")
+                .setEnabled(playPauseMatch?.isEnabled ?: true)
                 .build()
 
-        val nextButton =
+        val nextMatch =
             defaultButtons.firstOrNull {
                 it.playerCommand == Player.COMMAND_SEEK_TO_NEXT || it.playerCommand == Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM
-            } ?: CommandButton
+            }
+        val nextButton =
+            CommandButton
                 .Builder(CommandButton.ICON_NEXT)
-                .setPlayerCommand(Player.COMMAND_SEEK_TO_NEXT)
-                .setDisplayName("下一首")
-                .setEnabled(true)
+                .setCustomIconResId(R.drawable.ic_media_next)
+                .setPlayerCommand(nextMatch?.playerCommand ?: Player.COMMAND_SEEK_TO_NEXT)
+                .setDisplayName(nextMatch?.displayName ?: "下一首")
+                .setEnabled(nextMatch?.isEnabled ?: true)
                 .build()
 
         val favoriteButton =
@@ -83,7 +92,7 @@ class MelodistNotificationProvider(
         }
 
         for (button in defaultButtons) {
-            if (button !== prevButton && button !== playPauseButton && button !== nextButton && button !== favoriteButton) {
+            if (button !== prevMatch && button !== playPauseMatch && button !== nextMatch && button !== favoriteButton) {
                 result.add(button)
             }
         }
