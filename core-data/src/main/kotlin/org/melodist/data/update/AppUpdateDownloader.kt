@@ -1,11 +1,18 @@
 package org.melodist.data.update
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
+import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -36,10 +43,13 @@ sealed interface UpdateDownloadState {
 }
 
 object AppUpdateDownloader {
+    private const val TAG = "AppUpdateDownloader"
+    private const val MIN_VALID_APK_BYTES = 1024 * 1024L
+
     private val httpClient by lazy {
         OkHttpClient
             .Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
+            .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
             .build()
     }
@@ -62,22 +72,28 @@ object AppUpdateDownloader {
     }
 
     /**
-     * 清理所有历史残余 APK 及临时文件，确保空间及时释放
+     * 清理历史残余 APK 及临时文件，保留当前目标文件以便断点续传
      */
     fun cleanOldApks(
         context: Context,
         excludeFile: File? = null,
+        excludeFiles: Set<File> = emptySet(),
     ) {
+        val excludedPaths =
+            buildSet {
+                excludeFile?.let { add(it.absolutePath) }
+                excludeFiles.forEach { add(it.absolutePath) }
+            }
         val dir = getUpdatesDir(context)
         dir.listFiles()?.forEach { file ->
-            if (excludeFile == null || file.absolutePath != excludeFile.absolutePath) {
+            if (file.absolutePath !in excludedPaths) {
                 file.delete()
             }
         }
     }
 
     /**
-     * 流式下载 APK 文件，输出进度 Flow
+     * 流式下载 APK 文件（支持 HTTP Range 断点续传与单调进度保护）
      */
     fun downloadApk(
         context: Context,
@@ -91,103 +107,136 @@ object AppUpdateDownloader {
             val finalApk = File(dir, "melodist_$cleanTag.apk")
             val tmpApk = File(dir, "melodist_$cleanTag.apk.tmp")
 
-            // 若当前已经存在完整同名 APK（且大小大于 1MB），直接复用
-            if (finalApk.exists() && finalApk.length() > 1024 * 1024) {
+            if (finalApk.exists() && finalApk.length() > MIN_VALID_APK_BYTES) {
                 emit(UpdateDownloadState.Completed(finalApk))
                 return@flow
             }
 
-            cleanOldApks(context, excludeFile = finalApk)
+            cleanOldApks(context, excludeFiles = setOf(finalApk, tmpApk))
 
             val candidateUrls = getCandidateDownloadUrls(downloadUrl)
             var lastErrorMessage: String? = null
             var downloadSuccess = false
+            var maxProgressEmitted = 0f
+            var maxBytesEmitted = if (tmpApk.exists()) tmpApk.length() else 0L
 
             for (url in candidateUrls) {
-                if (tmpApk.exists()) {
-                    tmpApk.delete()
-                }
-                val request =
-                    Request
-                        .Builder()
-                        .url(url)
-                        .header("User-Agent", "Melodist-UpdateDownloader")
-                        .build()
-
-                try {
-                    val response = httpClient.newCall(request).execute()
-                    if (!response.isSuccessful) {
-                        lastErrorMessage = "HTTP ${response.code}"
-                        response.close()
-                        continue
+                var attempt = 0
+                while (attempt < 2 && !downloadSuccess) {
+                    attempt++
+                    val existingBytes = if (tmpApk.exists()) tmpApk.length() else 0L
+                    val requestBuilder =
+                        Request
+                            .Builder()
+                            .url(url)
+                            .header("User-Agent", "Melodist-UpdateDownloader")
+                    if (existingBytes > 0L) {
+                        requestBuilder.header("Range", "bytes=$existingBytes-")
                     }
-                    val body = response.body
-                    val totalBytes = body.contentLength()
-                    var bytesDownloaded = 0L
 
-                    body.byteStream().use { input ->
-                        FileOutputStream(tmpApk).use { output ->
-                            val buffer = ByteArray(32 * 1024)
-                            var read: Int
-                            var lastEmitTime = 0L
-                            while (input.read(buffer).also { read = it } != -1) {
-                                output.write(buffer, 0, read)
-                                bytesDownloaded += read
-                                val now = System.currentTimeMillis()
-                                // 节流推送进度更新
-                                if (now - lastEmitTime >= 100L || bytesDownloaded == totalBytes) {
-                                    lastEmitTime = now
-                                    val progress = if (totalBytes > 0) bytesDownloaded.toFloat() / totalBytes else 0f
-                                    emit(UpdateDownloadState.Downloading(progress, bytesDownloaded, totalBytes))
-                                }
+                    try {
+                        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+                            if (response.code == 416) {
+                                // 分片范围无效，清理残余文件后从头重下
+                                tmpApk.delete()
+                                maxBytesEmitted = 0L
+                                maxProgressEmitted = 0f
+                                lastErrorMessage = "HTTP 416"
+                                return@use
                             }
-                            output.flush()
-                        }
-                    }
-
-                    val sizeOk = totalBytes <= 0L || bytesDownloaded == totalBytes
-                    val isZip =
-                        tmpApk.exists() && tmpApk.length() >= 4L &&
-                            try {
-                                tmpApk.inputStream().use { s ->
-                                    val m = ByteArray(4)
-                                    s.read(m) == 4 &&
-                                        m[0] == 0x50.toByte() &&
-                                        m[1] == 0x4B.toByte() &&
-                                        m[2] == 0x03.toByte() &&
-                                        m[3] == 0x04.toByte()
-                                }
-                            } catch (_: Exception) {
-                                false
+                            if (!response.isSuccessful) {
+                                lastErrorMessage = "HTTP ${response.code}"
+                                attempt = 2
+                                return@use
                             }
 
-                    if (!sizeOk || !isZip) {
-                        tmpApk.delete()
-                        lastErrorMessage = "安装包校验失败 (非有效 APK 或内容损坏)"
-                        continue
-                    }
+                            val isPartial = response.code == 206 && existingBytes > 0L
+                            val body = response.body
+                            val bodyLen = body.contentLength()
+                            val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
+                            val totalBytes =
+                                when {
+                                    contentRangeTotal > 0L -> contentRangeTotal
+                                    isPartial && bodyLen > 0L -> existingBytes + bodyLen
+                                    else -> bodyLen
+                                }
+                            var bytesDownloaded = if (isPartial) existingBytes else 0L
+                            if (totalBytes > 0L && bytesDownloaded > 0L) {
+                                val resumedProgress = (bytesDownloaded.toFloat() / totalBytes).coerceIn(0f, 1f)
+                                if (resumedProgress > maxProgressEmitted) {
+                                    maxProgressEmitted = resumedProgress
+                                }
+                            }
 
-                    if (tmpApk.exists() && tmpApk.length() > 0) {
-                        if (finalApk.exists()) {
-                            finalApk.delete()
+                            body.byteStream().use { input ->
+                                FileOutputStream(tmpApk, isPartial).use { output ->
+                                    val buffer = ByteArray(32 * 1024)
+                                    var read: Int
+                                    var lastEmitTime = 0L
+                                    while (input.read(buffer).also { read = it } != -1) {
+                                        output.write(buffer, 0, read)
+                                        bytesDownloaded += read
+                                        if (bytesDownloaded > maxBytesEmitted) {
+                                            maxBytesEmitted = bytesDownloaded
+                                        }
+                                        val now = System.currentTimeMillis()
+                                        if (now - lastEmitTime >= 100L || (totalBytes > 0L && bytesDownloaded >= totalBytes)) {
+                                            lastEmitTime = now
+                                            val rawProgress =
+                                                if (totalBytes > 0L) {
+                                                    (bytesDownloaded.toFloat() / totalBytes).coerceIn(0f, 1f)
+                                                } else {
+                                                    0f
+                                                }
+                                            if (rawProgress > maxProgressEmitted) {
+                                                maxProgressEmitted = rawProgress
+                                            }
+                                            emit(
+                                                UpdateDownloadState.Downloading(
+                                                    progress = maxProgressEmitted,
+                                                    bytesDownloaded = maxBytesEmitted,
+                                                    totalBytes = totalBytes,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    output.flush()
+                                }
+                            }
+
+                            val sizeOk = totalBytes <= 0L || bytesDownloaded == totalBytes
+                            if (!sizeOk || !isValidZipHeader(tmpApk)) {
+                                tmpApk.delete()
+                                maxBytesEmitted = 0L
+                                maxProgressEmitted = 0f
+                                lastErrorMessage = "安装包校验失败 (非有效 APK 或内容损坏)"
+                                attempt = 2
+                                return@use
+                            }
+
+                            if (finalApk.exists()) {
+                                finalApk.delete()
+                            }
+                            if (tmpApk.renameTo(finalApk)) {
+                                emit(UpdateDownloadState.Completed(finalApk))
+                                downloadSuccess = true
+                            } else {
+                                lastErrorMessage = "重命名安装包文件失败"
+                                attempt = 2
+                            }
                         }
-                        if (tmpApk.renameTo(finalApk)) {
-                            emit(UpdateDownloadState.Completed(finalApk))
-                            downloadSuccess = true
-                            break
-                        } else {
-                            lastErrorMessage = "重命名安装包文件失败"
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // 保留已下载分片，便于下一轮重试或切换镜像续传
+                        lastErrorMessage = e.message ?: "下载过程中发生异常"
+                        if (tmpApk.exists() && tmpApk.length() == existingBytes) {
+                            // 本次未推进任何字节，直接切换下一镜像节点
+                            attempt = 2
                         }
-                    } else {
-                        lastErrorMessage = "下载文件未成功生成"
                     }
-                } catch (e: CancellationException) {
-                    tmpApk.delete()
-                    throw e
-                } catch (e: Exception) {
-                    tmpApk.delete()
-                    lastErrorMessage = e.message ?: "下载过程中发生异常"
                 }
+                if (downloadSuccess) break
             }
 
             if (!downloadSuccess) {
@@ -195,8 +244,31 @@ object AppUpdateDownloader {
             }
         }.flowOn(Dispatchers.IO)
 
+    private fun parseContentRangeTotal(header: String?): Long {
+        if (header.isNullOrBlank()) return -1L
+        val slashIndex = header.lastIndexOf('/')
+        if (slashIndex < 0 || slashIndex == header.lastIndex) return -1L
+        return header.substring(slashIndex + 1).trim().toLongOrNull() ?: -1L
+    }
+
+    private fun isValidZipHeader(file: File): Boolean {
+        if (!file.exists() || file.length() < 4L) return false
+        return try {
+            file.inputStream().use { s ->
+                val m = ByteArray(4)
+                s.read(m) == 4 &&
+                    m[0] == 0x50.toByte() &&
+                    m[1] == 0x4B.toByte() &&
+                    m[2] == 0x03.toByte() &&
+                    m[3] == 0x04.toByte()
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /**
-     * 调起系统安装器安装 APK
+     * 优先使用 PackageInstaller 会话安装 APK，失败时自动回退系统安装器
      */
     fun installApk(
         context: Context,
@@ -204,19 +276,151 @@ object AppUpdateDownloader {
     ): Boolean {
         if (!apkFile.exists() || apkFile.length() <= 0) return false
         val appContext = context.applicationContext
-        return try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (!appContext.packageManager.canRequestPackageInstalls()) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            if (!appContext.packageManager.canRequestPackageInstalls()) {
+                return try {
                     val manageIntent =
                         Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                             data = Uri.parse("package:${appContext.packageName}")
                             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
                     context.startActivity(manageIntent)
-                    return false
+                    false
+                } catch (_: Exception) {
+                    false
+                }
+            }
+        }
+
+        if (installWithPackageInstaller(appContext, apkFile)) {
+            return true
+        }
+        return installWithActionView(appContext, apkFile)
+    }
+
+    private fun installWithPackageInstaller(
+        appContext: Context,
+        apkFile: File,
+    ): Boolean {
+        val packageInstaller = appContext.packageManager.packageInstaller
+        var session: PackageInstaller.Session? = null
+        var receiver: BroadcastReceiver? = null
+        return try {
+            val params =
+                PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(appContext.packageName)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    }
+                }
+            val sessionId = packageInstaller.createSession(params)
+            session = packageInstaller.openSession(sessionId)
+
+            apkFile.inputStream().use { input ->
+                session.openWrite("base.apk", 0, apkFile.length()).use { output ->
+                    input.copyTo(output, bufferSize = 32 * 1024)
+                    session.fsync(output)
                 }
             }
 
+            val action = "${appContext.packageName}.ACTION_UPDATE_INSTALL_$sessionId"
+            receiver =
+                object : BroadcastReceiver() {
+                    override fun onReceive(
+                        ctx: Context?,
+                        intent: Intent?,
+                    ) {
+                        if (intent == null) return
+                        val status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)
+                        when (status) {
+                            PackageInstaller.STATUS_PENDING_USER_ACTION -> {
+                                val confirmIntent =
+                                    IntentCompat.getParcelableExtra(
+                                        intent,
+                                        Intent.EXTRA_INTENT,
+                                        Intent::class.java,
+                                    )
+                                if (confirmIntent != null) {
+                                    confirmIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    try {
+                                        appContext.startActivity(confirmIntent)
+                                    } catch (e: Exception) {
+                                        Log.w(TAG, "Failed to launch PackageInstaller confirmation, falling back", e)
+                                        safeUnregisterReceiver(appContext, this)
+                                        installWithActionView(appContext, apkFile)
+                                    }
+                                } else {
+                                    safeUnregisterReceiver(appContext, this)
+                                    installWithActionView(appContext, apkFile)
+                                }
+                            }
+
+                            PackageInstaller.STATUS_SUCCESS -> {
+                                safeUnregisterReceiver(appContext, this)
+                            }
+
+                            PackageInstaller.STATUS_FAILURE_ABORTED -> {
+                                safeUnregisterReceiver(appContext, this)
+                            }
+
+                            else -> {
+                                val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
+                                Log.w(TAG, "PackageInstaller failed ($status: $msg), falling back to ACTION_VIEW")
+                                safeUnregisterReceiver(appContext, this)
+                                installWithActionView(appContext, apkFile)
+                            }
+                        }
+                    }
+                }
+            ContextCompat.registerReceiver(
+                appContext,
+                receiver,
+                IntentFilter(action),
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+
+            val callbackIntent =
+                Intent(action).apply {
+                    setPackage(appContext.packageName)
+                }
+            val piFlags =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+            val pendingIntent = PendingIntent.getBroadcast(appContext, sessionId, callbackIntent, piFlags)
+            session.commit(pendingIntent.intentSender)
+            session.close()
+            true
+        } catch (e: Exception) {
+            Log.w(TAG, "PackageInstaller session failed, falling back to ACTION_VIEW", e)
+            try {
+                session?.abandon()
+            } catch (abandonError: Exception) {
+                Log.w(TAG, "Failed to abandon PackageInstaller session", abandonError)
+            }
+            receiver?.let { safeUnregisterReceiver(appContext, it) }
+            false
+        }
+    }
+
+    private fun safeUnregisterReceiver(
+        context: Context,
+        receiver: BroadcastReceiver,
+    ) {
+        try {
+            context.unregisterReceiver(receiver)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to unregister install receiver", e)
+        }
+    }
+
+    private fun installWithActionView(
+        appContext: Context,
+        apkFile: File,
+    ): Boolean =
+        try {
             val authority = "${appContext.packageName}.fileprovider"
             val apkUri = FileProvider.getUriForFile(appContext, authority, apkFile)
             val installIntent =
@@ -225,10 +429,9 @@ object AppUpdateDownloader {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-            context.startActivity(installIntent)
+            appContext.startActivity(installIntent)
             true
         } catch (_: Exception) {
             false
         }
-    }
 }

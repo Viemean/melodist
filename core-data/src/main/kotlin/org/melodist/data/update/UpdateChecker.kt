@@ -186,7 +186,11 @@ object UpdateChecker {
         val keywordLower = targetKeyword.lowercase()
 
         if (keywordLower.contains("originos")) {
-            val originOsMatch = apkAssets.firstOrNull { it.first.lowercase().contains("originos") }
+            val originOsMatch =
+                apkAssets.firstOrNull { (name, _) ->
+                    val lower = name.lowercase()
+                    lower.contains("originos") && !lower.contains("widget")
+                } ?: apkAssets.firstOrNull { it.first.lowercase().contains("originos") }
             if (originOsMatch != null) {
                 return originOsMatch.second
             }
