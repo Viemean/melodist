@@ -55,6 +55,7 @@
             android:name=".MainActivity"
             android:banner="@android:drawable/ic_media_play"
             android:exported="true"
+            android:screenOrientation="sensorLandscape"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
