@@ -484,6 +484,19 @@ fun ArtistTvScreen(
                             }
                         } else {
                             val albumGridState = rememberLazyGridState()
+                            val rightEntryAlbumIndex by remember(albums.size) {
+                                derivedStateOf {
+                                    val visibleItems = albumGridState.layoutInfo.visibleItemsInfo
+                                    if (visibleItems.isEmpty()) {
+                                        0
+                                    } else {
+                                        val firstFullyVisible = visibleItems.firstOrNull { it.offset.y >= 0 }
+                                        (firstFullyVisible ?: visibleItems.first())
+                                            .index
+                                            .coerceIn(0, (albums.size - 1).coerceAtLeast(0))
+                                    }
+                                }
+                            }
 
                             // 触底加载更多专辑
                             val shouldLoadMoreAlbums =
@@ -535,7 +548,12 @@ fun ArtistTvScreen(
                                 ) { index, album ->
                                     ArtistAlbumGridItem(
                                         album = album,
-                                        modifier = if (index == 0) Modifier.focusRequester(firstAlbumFocusRequester) else Modifier,
+                                        modifier =
+                                            if (index == rightEntryAlbumIndex) {
+                                                Modifier.focusRequester(firstAlbumFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
                                         onClick = {
                                             onNavigateToAlbum(album.mid, album.title)
                                         },

@@ -290,6 +290,20 @@ fun PlaylistTvTrackList(
                     }
                 }
 
+                val rightEntrySongIndex by remember(playlistSongs.size) {
+                    derivedStateOf {
+                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                        if (visibleItems.isEmpty()) {
+                            0
+                        } else {
+                            val firstFullyVisible = visibleItems.firstOrNull { it.offset >= 0 }
+                            (firstFullyVisible ?: visibleItems.first())
+                                .index
+                                .coerceIn(0, (playlistSongs.size - 1).coerceAtLeast(0))
+                        }
+                    }
+                }
+
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
@@ -300,7 +314,7 @@ fun PlaylistTvTrackList(
                         items = playlistSongs,
                         key = { index, song -> song.songMid.ifBlank { "${song.songId}_$index" } },
                     ) { index, song ->
-                        val isFirst = index == 0
+                        val isRightEntryTarget = index == rightEntrySongIndex
                         val isTarget = index == pageTargetFocusIndex
                         val effectiveReturnIndex = if (dynamicReturnTargetIndex >= 0) dynamicReturnTargetIndex else returnTargetIndex
                         val isReturnTarget = effectiveReturnIndex >= 0 && index == effectiveReturnIndex
@@ -317,11 +331,22 @@ fun PlaylistTvTrackList(
                                         PlaylistScreenCache.lastFocusedIndex = index
                                     }
                                 }.then(
-                                    when {
-                                        isReturnTarget -> Modifier.focusRequester(returnSongRequester)
-                                        isTarget -> Modifier.focusRequester(pageFocusRequester)
-                                        isFirst -> Modifier.focusRequester(firstSongRequester)
-                                        else -> Modifier
+                                    if (isReturnTarget) {
+                                        Modifier.focusRequester(returnSongRequester)
+                                    } else {
+                                        Modifier
+                                    },
+                                ).then(
+                                    if (isTarget) {
+                                        Modifier.focusRequester(pageFocusRequester)
+                                    } else {
+                                        Modifier
+                                    },
+                                ).then(
+                                    if (isRightEntryTarget) {
+                                        Modifier.focusRequester(firstSongRequester)
+                                    } else {
+                                        Modifier
                                     },
                                 ).focusProperties {
                                     left = playAllRequester

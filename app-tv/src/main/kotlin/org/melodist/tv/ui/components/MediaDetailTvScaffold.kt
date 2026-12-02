@@ -605,6 +605,19 @@ fun MediaDetailTvScaffold(
                                 }
                             } else {
                                 val coroutineScope = rememberCoroutineScope()
+                                val rightEntrySongIndex by remember(songs.size) {
+                                    derivedStateOf {
+                                        val visibleItems = listState.layoutInfo.visibleItemsInfo
+                                        if (visibleItems.isEmpty()) {
+                                            0
+                                        } else {
+                                            val firstFullyVisible = visibleItems.firstOrNull { it.offset >= 0 }
+                                            (firstFullyVisible ?: visibleItems.first())
+                                                .index
+                                                .coerceIn(0, (songs.size - 1).coerceAtLeast(0))
+                                        }
+                                    }
+                                }
 
                                 LazyColumn(
                                     state = listState,
@@ -616,7 +629,7 @@ fun MediaDetailTvScaffold(
                                         items = songs,
                                         key = { _, song -> song.songMid.ifBlank { song.songId.toString() } },
                                     ) { index, itemSong ->
-                                        val isFirst = index == 0
+                                        val isRightEntryTarget = index == rightEntrySongIndex
                                         val isTarget = index == pageTargetFocusIndex
                                         val isReturnTarget = dynamicReturnTargetIndex >= 0 && index == dynamicReturnTargetIndex
                                         val isPlaying =
@@ -630,11 +643,22 @@ fun MediaDetailTvScaffold(
                                             modifier =
                                                 Modifier
                                                     .then(
-                                                        when {
-                                                            isReturnTarget -> Modifier.focusRequester(returnSongFocusRequester)
-                                                            isTarget -> Modifier.focusRequester(pageFocusRequester)
-                                                            isFirst -> Modifier.focusRequester(firstSongFocusRequester)
-                                                            else -> Modifier
+                                                        if (isReturnTarget) {
+                                                            Modifier.focusRequester(returnSongFocusRequester)
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ).then(
+                                                        if (isTarget) {
+                                                            Modifier.focusRequester(pageFocusRequester)
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ).then(
+                                                        if (isRightEntryTarget) {
+                                                            Modifier.focusRequester(firstSongFocusRequester)
+                                                        } else {
+                                                            Modifier
                                                         },
                                                     ).onPreviewKeyEvent { event ->
                                                         if (event.key == Key.Back || event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
