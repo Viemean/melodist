@@ -12,6 +12,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -159,6 +162,8 @@ fun ArtistTvScreen(
             if (subMode == ArtistSubMode.Albums) "收录专辑共 $totalAlbumCount 张" else "共收录 $totalSongCount 首歌曲"
         } ?: if (subMode == ArtistSubMode.Albums) "收录专辑共 $totalAlbumCount 张" else "共收录 $totalSongCount 首歌曲"
 
+    val firstAlbumFocusRequester = remember { FocusRequester() }
+
     MediaDetailTvScaffold(
         surfaceColor = surfaceColor,
         headerImageUrl = avatarUrl,
@@ -221,7 +226,8 @@ fun ArtistTvScreen(
                 }
             }
         },
-        bottomContent = {
+        customRightFocusRequester = if (subMode == ArtistSubMode.Albums && albums.isNotEmpty()) firstAlbumFocusRequester else null,
+        bottomContent = { rightFocusRequester ->
             // “播放全部”下方紧凑并排放置 3 个功能切换按钮
             Row(
                 modifier =
@@ -374,7 +380,12 @@ fun ArtistTvScreen(
                     modifier =
                         Modifier
                             .weight(1f)
-                            .height(38.dp),
+                            .height(38.dp)
+                            .focusProperties {
+                                if (rightFocusRequester != null) {
+                                    right = rightFocusRequester
+                                }
+                            },
                     shape =
                         ButtonDefaults.shape(
                             shape = MelodistShapes.CardCorner,
@@ -521,9 +532,10 @@ fun ArtistTvScreen(
                                 itemsIndexed(
                                     items = albums,
                                     key = { _, album -> album.mid.ifBlank { album.id.toString() } },
-                                ) { _, album ->
+                                ) { index, album ->
                                     ArtistAlbumGridItem(
                                         album = album,
+                                        modifier = if (index == 0) Modifier.focusRequester(firstAlbumFocusRequester) else Modifier,
                                         onClick = {
                                             onNavigateToAlbum(album.mid, album.title)
                                         },
@@ -582,13 +594,14 @@ fun ArtistTvScreen(
 private fun ArtistAlbumGridItem(
     album: Album,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var isFocused by remember { mutableStateOf(false) }
 
     Card(
         onClick = onClick,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .onFocusChanged { isFocused = it.isFocused },
         shape =

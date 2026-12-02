@@ -90,7 +90,8 @@ fun MediaDetailTvScaffold(
     onNavigateToAlbum: ((albumMid: String, albumName: String) -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
     isLoadingMore: Boolean = false,
-    bottomContent: (@Composable () -> Unit)? = null,
+    customRightFocusRequester: FocusRequester? = null,
+    bottomContent: (@Composable (rightFocusRequester: FocusRequester?) -> Unit)? = null,
     rightContent: (@Composable () -> Unit)? = null,
 ) {
     val metrics = rememberTvWindowMetrics()
@@ -404,6 +405,12 @@ fun MediaDetailTvScaffold(
                             }
                         }
 
+                        val activeRightFocusRequester =
+                            when {
+                                rightContent != null -> customRightFocusRequester
+                                songs.isNotEmpty() -> firstSongFocusRequester
+                                else -> null
+                            }
                         Button(
                             onClick = {
                                 onPlayAll()
@@ -421,8 +428,8 @@ fun MediaDetailTvScaffold(
                                     .height(46.dp)
                                     .focusRequester(playAllFocusRequester)
                                     .focusProperties {
-                                        if (songs.isNotEmpty()) {
-                                            right = firstSongFocusRequester
+                                        if (activeRightFocusRequester != null) {
+                                            right = activeRightFocusRequester
                                         }
                                     }.onFocusChanged {
                                         isPlayAllFocused = it.isFocused
@@ -478,7 +485,7 @@ fun MediaDetailTvScaffold(
                         }
 
                         if (bottomContent != null) {
-                            bottomContent()
+                            bottomContent(activeRightFocusRequester)
                         }
                     }
                 }
