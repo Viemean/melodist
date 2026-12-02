@@ -125,7 +125,7 @@ fun HomeTvScreen(
                     }
 
                     is HomeFocusTarget.HeroCard -> {
-                        heroButtonsRequester.requestFocus()
+                        heroCardRequester.requestFocus()
                     }
 
                     is HomeFocusTarget.CoreCard -> {
