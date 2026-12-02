@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -45,6 +46,7 @@ fun MelodistAsyncImage(
     shape: Shape? = null,
     bleedCrop: Boolean = false,
     contentScale: ContentScale = ContentScale.Crop,
+    filterQuality: FilterQuality = FilterQuality.Low,
     preferRawCover: Boolean = false,
     errorContent: (@Composable () -> Unit)? = null,
 ) {
@@ -161,6 +163,7 @@ fun MelodistAsyncImage(
                 contentDescription = contentDescription,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = contentScale,
+                filterQuality = filterQuality,
                 onState = { state ->
                     if (state is AsyncImagePainter.State.Success) {
                         lastSuccessPainter = state.painter

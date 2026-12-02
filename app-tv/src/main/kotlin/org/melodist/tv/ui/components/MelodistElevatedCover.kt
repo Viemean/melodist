@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,6 +36,7 @@ fun MelodistElevatedCover(
     shape: Shape = RoundedCornerShape(6.dp),
     isCircle: Boolean = false,
     elevation: Dp = 10.dp,
+    filterQuality: FilterQuality = FilterQuality.Low,
     preferRawCover: Boolean = false,
     onClick: (() -> Unit)? = null,
     errorContent: (@Composable () -> Unit)? = null,
@@ -79,6 +81,7 @@ fun MelodistElevatedCover(
             artistMid = artistMid,
             contentDescription = contentDescription,
             shape = actualShape,
+            filterQuality = filterQuality,
             preferRawCover = preferRawCover,
             errorContent = errorContent,
             modifier = Modifier.fillMaxSize(),

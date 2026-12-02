@@ -1,6 +1,5 @@
 package org.melodist.tv.ui.components
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -206,18 +205,12 @@ private fun LyricLineItem(
             animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
             label = "LyricAlpha",
         )
-    val animatedTransColor by animateColorAsState(
-        targetValue =
-            if (isCurrent) {
-                highlightColor.copy(
-                    alpha = 0.88f,
-                )
-            } else {
-                Color.White.copy(alpha = (alphaVal * 0.88f).coerceIn(0.40f, 0.88f))
-            },
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
-        label = "LyricTransColor",
-    )
+    val transColor =
+        if (isCurrent) {
+            highlightColor.copy(alpha = 0.88f)
+        } else {
+            Color.White.copy(alpha = (alphaVal * 0.88f).coerceIn(0.40f, 0.88f))
+        }
 
     val fontSp = baseFontSize.sp
     val lineHeightSp = (baseFontSize * 1.42f).sp
@@ -264,7 +257,7 @@ private fun LyricLineItem(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = line.transText,
-                color = animatedTransColor,
+                color = transColor,
                 fontSize = (baseFontSize * 0.70f).sp,
                 fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
                 textAlign = TextAlign.Center,

@@ -24,6 +24,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -220,6 +221,7 @@ fun RotatingTrackCard(
                             songMid = currentItem.songMid,
                             contentDescription = null,
                             shape = RoundedCornerShape(8.dp),
+                            filterQuality = FilterQuality.High,
                             modifier = Modifier.size(singleSize),
                         )
                     } else {
