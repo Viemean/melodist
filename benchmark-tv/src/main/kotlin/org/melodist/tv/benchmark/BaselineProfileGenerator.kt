@@ -40,6 +40,22 @@ class BaselineProfileGenerator {
                 device.pressDPadLeft()
                 Thread.sleep(400)
             }
+
+            // 进入歌单 -> 播放页（覆盖二级页面与内嵌播放器/歌词热路径）
+            device.findObject(By.text("每日推荐"))?.click()
+            device.wait(Until.hasObject(By.text("播放全部")), 3000L)
+            device.findObject(By.text("播放全部"))?.click()
+            Thread.sleep(1500L)
+            device.pressBack()
+            Thread.sleep(500L)
+            device.pressBack()
+            Thread.sleep(500L)
+
+            // 进入设置页
+            device.findObject(By.text("设置"))?.click()
+            Thread.sleep(600L)
+            device.pressBack()
+            Thread.sleep(400L)
         }
     }
 }
