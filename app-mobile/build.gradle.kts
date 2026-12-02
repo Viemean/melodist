@@ -44,11 +44,20 @@ android {
     }
 
     flavorDimensions += "channel"
+    val injectedAbi = providers.gradleProperty("android.injected.build.abi").orNull
+    val targetAbis =
+        injectedAbi
+            ?.split(',')
+            ?.map { it.trim() }
+            ?.filter { it.isNotEmpty() }
+            ?.takeIf { it.isNotEmpty() }
+            ?: listOf("arm64-v8a")
+
     productFlavors {
         create("standard") {
             dimension = "channel"
             ndk {
-                abiFilters += listOf("arm64-v8a")
+                abiFilters += targetAbis
             }
         }
         create("originOs") {
@@ -56,7 +65,7 @@ android {
             applicationId = "com.tencent.qqmusic"
             versionName = "20.1.9.1"
             ndk {
-                abiFilters += listOf("arm64-v8a")
+                abiFilters += targetAbis
             }
         }
     }
@@ -171,6 +180,10 @@ dependencies {
 
     // Kotlinx Serialization JSON
     implementation(libs.kotlinx.serialization.json)
+
+    // Shizuku API
+    implementation(libs.shizuku.api)
+    implementation(libs.shizuku.provider)
 
     // Baseline Profile Installer
     implementation(libs.androidx.profileinstaller)
