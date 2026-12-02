@@ -1,9 +1,47 @@
 package org.melodist.tv.ui.theme
 
+import android.app.ActivityManager
+import android.content.Context
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+
+private const val LOW_RAM_THRESHOLD_BYTES = 2560L * 1024L * 1024L
+
+private object TvDevicePerformanceCache {
+    @Volatile
+    var isLowPerformance: Boolean? = null
+}
+
+/**
+ * 判定当前设备是否为低内存/入门级 TV（系统标记 isLowRamDevice 或物理总内存低于 2.5 GiB，
+ * 覆盖 1.5GB / 2GB 机型同时避免误伤 3GB 主流设备）
+ */
+fun isLowPerformanceTv(context: Context): Boolean {
+    TvDevicePerformanceCache.isLowPerformance?.let { return it }
+    val am = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+    val result =
+        if (am == null) {
+            false
+        } else if (am.isLowRamDevice) {
+            true
+        } else {
+            val memInfo = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(memInfo)
+            memInfo.totalMem in 1L until LOW_RAM_THRESHOLD_BYTES
+        }
+    TvDevicePerformanceCache.isLowPerformance = result
+    return result
+}
+
+@Composable
+fun rememberIsLowPerformanceTv(): Boolean {
+    val context = LocalContext.current
+    return remember(context) { isLowPerformanceTv(context) }
+}
 
 /**
  * 遵循 Google Android TV 官方设计指南的响应式尺寸计算系统

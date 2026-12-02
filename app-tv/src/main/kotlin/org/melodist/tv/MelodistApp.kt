@@ -1,6 +1,5 @@
 package org.melodist.tv
 
-import android.app.ActivityManager
 import android.app.Application
 import android.content.Context
 import android.util.Log
@@ -14,6 +13,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.Dispatchers
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import org.melodist.tv.ui.theme.isLowPerformanceTv
 import java.util.concurrent.TimeUnit
 
 class MelodistApp :
@@ -74,8 +74,7 @@ class MelodistApp :
                     chain.proceed(request)
                 }.build()
 
-        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-        val isLowRam = activityManager?.isLowRamDevice == true
+        val isLowRam = isLowPerformanceTv(context)
         val memoryPercent = if (isLowRam) 0.15 else 0.25
         val tvIoDispatcher = Dispatchers.IO.limitedParallelism(4)
 

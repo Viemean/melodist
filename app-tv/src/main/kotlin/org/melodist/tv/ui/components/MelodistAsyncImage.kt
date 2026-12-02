@@ -25,6 +25,10 @@ import coil3.request.crossfade
 import org.melodist.api.MusicApiService
 import org.melodist.api.getSongVisualMid
 import org.melodist.model.CoverUrlResolver
+import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
+
+private const val COVER_DIMENSION_LOW_RAM = 800
+private const val COVER_DIMENSION_STANDARD = 1200
 
 /**
  * 支持多分辨率降级与边缘安全裁切的封面组件
@@ -45,6 +49,7 @@ fun MelodistAsyncImage(
     errorContent: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
+    val isLowPerformanceTv = rememberIsLowPerformanceTv()
     var dynamicVisualMid by remember(songMid) { mutableStateOf("") }
     var lastSuccessPainter by remember { mutableStateOf<Painter?>(null) }
 
@@ -66,7 +71,7 @@ fun MelodistAsyncImage(
     val effectiveVisualMid = visualMid.ifBlank { dynamicVisualMid }
 
     val candidates =
-        remember(coverUrl, albumMid, artistMid, effectiveVisualMid, preferRawCover) {
+        remember(coverUrl, albumMid, artistMid, effectiveVisualMid, preferRawCover, isLowPerformanceTv) {
             val list = mutableListOf<String>()
             val isLocalFile = coverUrl.startsWith("/") || coverUrl.startsWith("file://")
             if (isLocalFile && coverUrl.isNotBlank()) {
@@ -81,9 +86,10 @@ fun MelodistAsyncImage(
                 }
                 list.add(normalized)
             } else {
-                // 封面分辨率：全屏播放页优先 1200x1200，主页卡片优先 800x800
+                // 3GB 及以上设备统一请求 1200x1200 封面以复用磁盘缓存；低内存设备回退 800x800 减轻解码压力
                 if (coverUrl.isNotBlank()) {
-                    val targetDimension = if (preferRawCover) 1200 else 800
+                    val targetDimension =
+                        if (isLowPerformanceTv) COVER_DIMENSION_LOW_RAM else COVER_DIMENSION_STANDARD
                     val upgraded = CoverUrlResolver.upgradeTvCoverUrl(coverUrl, targetDimension)
                     if (upgraded != coverUrl) {
                         list.add(upgraded)

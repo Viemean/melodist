@@ -189,6 +189,7 @@ fun ArtistTvScreen(
             val index = artistSongs.indexOfFirst { it.songMid == song.songMid }
             PlaybackManager.setPlaylist(artistSongs, startIndex = if (index >= 0) index else 0)
         },
+        onNavigateToPlayer = onNavigateToPlayer,
         onNavigateToArtist = onNavigateToArtist,
         onNavigateToAlbum = onNavigateToAlbum,
         onSongLongClick = { song ->
