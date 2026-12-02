@@ -995,7 +995,7 @@ fun PlaylistTvScreen(
         surfaceColor = surfaceColor,
         isControlsHidden = (screenMode == PlaylistScreenMode.Player && isControlsHidden),
         controlsBottomPadding =
-            if (screenMode == PlaylistScreenMode.Player || metrics.screenHeightDp >= 480.dp) 100.dp else 0.dp,
+            if (screenMode == PlaylistScreenMode.Player) 100.dp else metrics.verticalSafePadding,
         onUserInteraction = { lastInteractionTimeMs = System.currentTimeMillis() },
         leftPanel = { coverSize ->
             PlaylistTvLeftPanel(

@@ -36,7 +36,7 @@ fun MelodistElevatedCover(
     shape: Shape = RoundedCornerShape(6.dp),
     isCircle: Boolean = false,
     elevation: Dp = 10.dp,
-    filterQuality: FilterQuality = FilterQuality.Low,
+    filterQuality: FilterQuality = FilterQuality.High,
     preferRawCover: Boolean = false,
     onClick: (() -> Unit)? = null,
     errorContent: (@Composable () -> Unit)? = null,

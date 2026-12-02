@@ -70,7 +70,7 @@ fun rememberTvWindowMetrics(): TvWindowMetrics {
     // 正在播放卡片高度
     val heroHeight = (height * 0.46f).coerceIn(220.dp, 360.dp)
 
-    val coverSize = (height * 0.52f).coerceIn(220.dp, 440.dp)
+    val coverSize = (height * 0.56f).coerceIn(220.dp, 480.dp)
 
     // 推荐轨道卡片宽度：占屏幕宽度约 26%
     val trackWidth = (width * 0.26f).coerceIn(220.dp, 380.dp)

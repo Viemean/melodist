@@ -46,7 +46,7 @@ fun MelodistAsyncImage(
     shape: Shape? = null,
     bleedCrop: Boolean = false,
     contentScale: ContentScale = ContentScale.Crop,
-    filterQuality: FilterQuality = FilterQuality.Low,
+    filterQuality: FilterQuality = FilterQuality.High,
     preferRawCover: Boolean = false,
     errorContent: (@Composable () -> Unit)? = null,
 ) {
@@ -139,6 +139,7 @@ fun MelodistAsyncImage(
                 ImageRequest
                     .Builder(context)
                     .data(currentUrl)
+                    .size(700, 700)
                     .crossfade(false)
                     .precision(coil3.size.Precision.INEXACT)
                     .build()
@@ -166,6 +167,7 @@ fun MelodistAsyncImage(
                 filterQuality = filterQuality,
                 onState = { state ->
                     if (state is AsyncImagePainter.State.Success) {
+                        (state.result.image as? coil3.BitmapImage)?.bitmap?.setHasMipMap(true)
                         lastSuccessPainter = state.painter
                     } else if (state is AsyncImagePainter.State.Error) {
                         if (candidateIndex + 1 < candidates.size) {

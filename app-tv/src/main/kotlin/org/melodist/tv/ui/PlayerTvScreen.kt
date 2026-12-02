@@ -107,7 +107,8 @@ fun PlayerTvScreen(
     val activeSong = currentSong ?: song
     val isFavorite = activeSong?.songMid in favoriteSongMids
     val songName = activeSong?.name ?: "未选择曲目"
-    val songArtist = if (activeSong != null) "${activeSong.singer} · ${activeSong.album}" else "请从歌单中选择歌曲播放"
+    val songArtist = activeSong?.singer?.ifBlank { "未知艺术家" } ?: "请从歌单中选择歌曲播放"
+    val songAlbum = activeSong?.album.orEmpty()
     val coverUrl = activeSong?.coverUrl ?: ""
     val themeHighlightColor =
         remember(surfaceColor) {
@@ -139,17 +140,39 @@ fun PlayerTvScreen(
                     fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     color = MelodistColors.TextPrimary,
+                    style =
+                        androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = songArtist,
-                    fontSize = 15.sp,
-                    color = MelodistColors.TextSecondary,
+                    fontSize = 16.sp,
+                    color = MelodistColors.TextPrimary.copy(alpha = 0.82f),
+                    style =
+                        androidx.compose.ui.text.TextStyle(
+                            platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                        ),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (songAlbum.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = songAlbum,
+                        fontSize = 14.sp,
+                        color = MelodistColors.TextPrimary.copy(alpha = 0.70f),
+                        style =
+                            androidx.compose.ui.text.TextStyle(
+                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                            ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
                 if (errorMessage != null) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(

@@ -268,10 +268,10 @@ fun MediaDetailTvScaffold(
         surfaceColor = surfaceColor,
         isControlsHidden = (screenMode == MediaDetailScreenMode.Player && isControlsHidden),
         controlsBottomPadding =
-            if (screenMode == MediaDetailScreenMode.Player || (bottomContent == null && metrics.screenHeightDp >= 480.dp)) {
+            if (screenMode == MediaDetailScreenMode.Player) {
                 100.dp
             } else {
-                0.dp
+                metrics.verticalSafePadding
             },
         leftScrollEnabled = (screenMode == MediaDetailScreenMode.Detail && bottomContent != null),
         onUserInteraction = { lastInteractionTimeMs = System.currentTimeMillis() },
@@ -336,12 +336,15 @@ fun MediaDetailTvScaffold(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
-            Crossfade(
+            AnimatedContent(
                 targetState = isPlayerMode,
-                animationSpec = tween(durationMillis = 250),
-                label = "MediaDetailLeftPanelCrossfade",
+                transitionSpec = {
+                    fadeIn(animationSpec = tween(durationMillis = 180, delayMillis = 50)) togetherWith
+                        fadeOut(animationSpec = tween(durationMillis = 50))
+                },
+                label = "MediaDetailLeftPanelTransition",
             ) { inPlayer ->
                 if (inPlayer) {
                     Column(modifier = Modifier.offset(x = 8.dp)) {
@@ -350,17 +353,40 @@ fun MediaDetailTvScaffold(
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
                             color = MelodistColors.TextPrimary,
+                            style =
+                                androidx.compose.ui.text.TextStyle(
+                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = if (activePlayingSong != null) "${activePlayingSong.singer} · ${activePlayingSong.album}" else "正在同步曲目信息...",
-                            fontSize = 15.sp,
-                            color = MelodistColors.TextSecondary,
+                            text = activePlayingSong?.singer?.ifBlank { "未知艺术家" } ?: "正在同步曲目信息...",
+                            fontSize = 16.sp,
+                            color = MelodistColors.TextPrimary.copy(alpha = 0.82f),
+                            style =
+                                androidx.compose.ui.text.TextStyle(
+                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                        val albumName = activePlayingSong?.album.orEmpty()
+                        if (albumName.isNotBlank()) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = albumName,
+                                fontSize = 14.sp,
+                                color = MelodistColors.TextPrimary.copy(alpha = 0.70f),
+                                style =
+                                    androidx.compose.ui.text.TextStyle(
+                                        platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                    ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (playbackErrorMessage != null) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
@@ -374,9 +400,9 @@ fun MediaDetailTvScaffold(
                 } else {
                     Column(
                         modifier = Modifier.width(coverSize),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 text = title,
                                 fontSize = 24.sp,
@@ -425,7 +451,7 @@ fun MediaDetailTvScaffold(
                             modifier =
                                 Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .height(42.dp)
                                     .focusRequester(playAllFocusRequester)
                                     .focusProperties {
                                         if (activeRightFocusRequester != null) {
