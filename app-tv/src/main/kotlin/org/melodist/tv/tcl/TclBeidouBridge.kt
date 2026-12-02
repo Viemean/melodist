@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -67,8 +68,11 @@ object TclBeidouBridge {
             combine(
                 PlaybackManager.lyrics,
                 PlaybackManager.currentPositionMs,
-            ) { lyrics, posMs ->
-                findCurrentLyricLine(lyrics, posMs)
+                AppSettingsManager.settings
+                    .map { it.showBilingualLyrics && it.islandLyricTransOnly }
+                    .distinctUntilChanged(),
+            ) { lyrics, posMs, translationOnly ->
+                findCurrentLyricLine(lyrics, posMs, translationOnly)
             }.distinctUntilChanged()
                 .collect { lineText ->
                     if (!lineText.isNullOrBlank()) {
@@ -129,9 +133,18 @@ object TclBeidouBridge {
     private fun findCurrentLyricLine(
         lyrics: List<LyricLine>,
         posMs: Long,
+        translationOnly: Boolean,
     ): String? {
-        if (lyrics.isEmpty()) return null
-        val idx = lyrics.indexOfLast { it.timestampMs <= posMs }
-        return if (idx >= 0) lyrics[idx].text else null
+        val idx = if (lyrics.isEmpty()) -1 else lyrics.indexOfLast { it.timestampMs <= posMs }
+        return if (idx < 0) {
+            null
+        } else {
+            val line = lyrics[idx]
+            if (translationOnly) {
+                line.transText.trim().ifBlank { line.text }
+            } else {
+                line.text
+            }
+        }
     }
 }

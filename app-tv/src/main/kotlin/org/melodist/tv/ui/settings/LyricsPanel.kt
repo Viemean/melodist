@@ -30,6 +30,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.*
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.LyricFontSize
+import org.melodist.tv.BuildConfig
 import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
@@ -59,6 +60,18 @@ fun LyricsPanel(menuRequester: FocusRequester) {
                 AppSettingsManager.updateShowBilingualLyrics(!settings.showBilingualLyrics)
             },
         )
+
+        if (BuildConfig.FLAVOR == "qqtv" && settings.showBilingualLyrics) {
+            SettingSwitchCard(
+                title = "仅发送翻译",
+                subtitle = "用于 TCL 桌面等厂商桌面音乐卡片",
+                checked = settings.islandLyricTransOnly,
+                menuRequester = menuRequester,
+                onToggle = {
+                    AppSettingsManager.setIslandLyricTransOnly(!settings.islandLyricTransOnly)
+                },
+            )
+        }
 
         // 自动匹配歌词
         SettingSwitchCard(
