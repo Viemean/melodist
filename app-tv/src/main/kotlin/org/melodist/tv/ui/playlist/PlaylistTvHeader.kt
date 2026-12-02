@@ -219,7 +219,11 @@ fun PlaylistTvLeftPanel(
                                 .fillMaxWidth()
                                 .height(46.dp)
                                 .focusRequester(playAllRequester)
-                                .onFocusChanged { onPlayAllFocusChanged(it.isFocused) },
+                                .focusProperties {
+                                    if (hasSongs) {
+                                        right = firstSongRequester
+                                    }
+                                }.onFocusChanged { onPlayAllFocusChanged(it.isFocused) },
                         shape =
                             ButtonDefaults.shape(
                                 shape = RoundedCornerShape(8.dp),

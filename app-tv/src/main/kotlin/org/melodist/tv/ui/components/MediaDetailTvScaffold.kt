@@ -3,11 +3,13 @@ package org.melodist.tv.ui.components
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -22,6 +24,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -30,8 +33,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,7 +62,7 @@ enum class MediaDetailScreenMode {
  * 电视端通用媒体详情骨架屏（专辑 / 歌手通用）
  * 基于 TvSplitPlaybackScaffold 分栏底座，支持双模态播放展开与返回
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun MediaDetailTvScaffold(
     surfaceColor: Color,
@@ -414,7 +419,11 @@ fun MediaDetailTvScaffold(
                                     .fillMaxWidth()
                                     .height(46.dp)
                                     .focusRequester(playAllFocusRequester)
-                                    .onFocusChanged {
+                                    .focusProperties {
+                                        if (songs.isNotEmpty()) {
+                                            right = firstSongFocusRequester
+                                        }
+                                    }.onFocusChanged {
                                         isPlayAllFocused = it.isFocused
                                     },
                             shape =
@@ -476,11 +485,30 @@ fun MediaDetailTvScaffold(
         },
         rightContent = {
             // 模式 1：详情内容（外部自定义如选专辑网格，或默认曲目列表）
-            AnimatedVisibility(
-                visible = (screenMode == MediaDetailScreenMode.Detail),
-                modifier = Modifier.fillMaxSize(),
-                enter = fadeIn(tween(durationMillis = 250)) + slideInHorizontally(tween(durationMillis = 250)) { -30 },
-                exit = fadeOut(tween(durationMillis = 200)) + slideOutHorizontally(tween(durationMillis = 200)) { -30 },
+            val isDetailVisible = (screenMode == MediaDetailScreenMode.Detail)
+            val detailProgress by animateFloatAsState(
+                targetValue = if (isDetailVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = if (isDetailVisible) 250 else 200),
+                label = "MediaDetailListTransition",
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                if (isDetailVisible || detailProgress > 0f) {
+                                    placeable.place(0, 0)
+                                }
+                            }
+                        }.graphicsLayer {
+                            alpha = detailProgress
+                            translationX = -30f * (1f - detailProgress)
+                        }.focusProperties {
+                            canFocus = isDetailVisible
+                            onEnter = { if (!isDetailVisible) cancelFocusChange() }
+                        }.focusGroup(),
             ) {
                 if (rightContent != null) {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -655,48 +683,87 @@ fun MediaDetailTvScaffold(
             }
 
             // 模式 2：双语逐字歌词流
-            AnimatedVisibility(
-                visible = (screenMode == MediaDetailScreenMode.Player),
-                modifier = Modifier.fillMaxSize(),
-                enter = fadeIn(tween(durationMillis = 300)) + slideInHorizontally(tween(durationMillis = 300)) { 30 },
-                exit = fadeOut(tween(durationMillis = 200)) + slideOutHorizontally(tween(durationMillis = 200)) { 30 },
+            val isPlayerVisible = (screenMode == MediaDetailScreenMode.Player)
+            val lyricsProgress by animateFloatAsState(
+                targetValue = if (isPlayerVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = if (isPlayerVisible) 300 else 200),
+                label = "MediaDetailLyricsTransition",
+            )
+            val lyrics by PlaybackManager.lyrics.collectAsState()
+            val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                if (isPlayerVisible || lyricsProgress > 0f) {
+                                    placeable.place(0, 0)
+                                }
+                            }
+                        }.graphicsLayer {
+                            alpha = lyricsProgress
+                            translationX = 30f * (1f - lyricsProgress)
+                        }.focusProperties {
+                            canFocus = isPlayerVisible
+                            onEnter = { if (!isPlayerVisible) cancelFocusChange() }
+                        }.focusGroup(),
+                contentAlignment = Alignment.Center,
             ) {
-                val lyrics by PlaybackManager.lyrics.collectAsState()
-                val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (lyrics.isNotEmpty()) {
-                        val lyricsCurrentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                        CenterAlignedKaraokeLyricsView(
-                            lyrics = lyrics,
-                            currentPositionMs = lyricsCurrentPositionMs,
-                            highlightColor = themeHighlightColor,
-                        )
-                    } else if (isPlaybackLoading) {
-                        Text(
-                            text = "正在拉取直链与同步歌词...",
-                            color = MelodistColors.TextSecondary,
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    } else {
-                        Text(
-                            text = "暂无同步歌词",
-                            color = MelodistColors.TextMuted,
-                            fontSize = 18.sp,
-                        )
-                    }
+                if (lyrics.isNotEmpty()) {
+                    val lyricsCurrentPositionMs =
+                        if (isPlayerVisible) {
+                            PlaybackManager.currentPositionMs.collectAsState().value
+                        } else {
+                            0L
+                        }
+                    CenterAlignedKaraokeLyricsView(
+                        lyrics = lyrics,
+                        currentPositionMs = lyricsCurrentPositionMs,
+                        highlightColor = themeHighlightColor,
+                    )
+                } else if (isPlaybackLoading) {
+                    Text(
+                        text = "正在拉取直链与同步歌词...",
+                        color = MelodistColors.TextSecondary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                } else {
+                    Text(
+                        text = "暂无同步歌词",
+                        color = MelodistColors.TextMuted,
+                        fontSize = 18.sp,
+                    )
                 }
             }
         },
         bottomBar = {
-            AnimatedVisibility(
-                visible = (screenMode == MediaDetailScreenMode.Player && !isControlsHidden),
-                modifier = Modifier.align(Alignment.BottomCenter),
-                enter = fadeIn(animationSpec = tween(durationMillis = 150)),
-                exit = fadeOut(animationSpec = tween(durationMillis = 150)),
+            val isBarVisible = (screenMode == MediaDetailScreenMode.Player && !isControlsHidden)
+            val barAlpha by animateFloatAsState(
+                targetValue = if (isBarVisible) 1f else 0f,
+                animationSpec = tween(durationMillis = 150),
+                label = "MediaDetailBottomBarAlpha",
+            )
+            Box(
+                modifier =
+                    Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .layout { measurable, constraints ->
+                            val placeable = measurable.measure(constraints)
+                            layout(placeable.width, placeable.height) {
+                                if (isBarVisible || barAlpha > 0f) {
+                                    placeable.place(0, 0)
+                                }
+                            }
+                        }.graphicsLayer {
+                            alpha = barAlpha
+                        }.focusProperties {
+                            canFocus = isBarVisible
+                            onEnter = { if (!isBarVisible) cancelFocusChange() }
+                        },
             ) {
                 val durationMs by PlaybackManager.durationMs.collectAsState()
                 val isPlaying by PlaybackManager.isPlaying.collectAsState()
@@ -749,6 +816,7 @@ fun MediaDetailTvScaffold(
                         val targetMs = (currentPos + deltaMs).coerceIn(0L, totalDurationMs)
                         PlaybackManager.seekTo(targetMs)
                     },
+                    autoRequestFocus = isBarVisible,
                     queueCount = playlist.size,
                     onQueueClick = { showQueueSidebar = true },
                     onDownPress = {

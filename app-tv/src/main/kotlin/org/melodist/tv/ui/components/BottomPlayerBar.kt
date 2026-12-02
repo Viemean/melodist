@@ -78,6 +78,7 @@ fun BottomPlayerBar(
     onFullscreenClick: () -> Unit = {},
     onDownPress: () -> Unit = {},
     onSeekBy: (Long) -> Unit = {},
+    autoRequestFocus: Boolean = true,
     accentColor: Color = MelodistColors.AccentGreen,
     modifier: Modifier = Modifier,
 ) {
@@ -102,8 +103,10 @@ fun BottomPlayerBar(
     val qualityRequester = remember { FocusRequester() }
     val queueRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        playPauseRequester.requestFocus()
+    LaunchedEffect(autoRequestFocus) {
+        if (autoRequestFocus) {
+            playPauseRequester.requestFocus()
+        }
     }
 
     Column(

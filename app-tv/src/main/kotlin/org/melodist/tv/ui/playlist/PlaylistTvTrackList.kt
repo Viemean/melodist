@@ -1,13 +1,10 @@
 package org.melodist.tv.ui.playlist
 
 import android.util.Log
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,17 +31,20 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,7 +70,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
  * TV 端歌单曲目列表面板组件，包含分类筛选 Chips、表头、未登录/加载中/空列表占位、
  * 具备分页跳跃功能的 LazyColumn 曲目行以及触底加载更多监听。
  */
-@OptIn(ExperimentalTvMaterial3Api::class)
+@OptIn(ExperimentalTvMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun PlaylistTvTrackList(
     visible: Boolean,
@@ -100,12 +100,30 @@ fun PlaylistTvTrackList(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val transitionProgress by animateFloatAsState(
+        targetValue = if (visible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (visible) 250 else 200),
+        label = "PlaylistTrackListTransition",
+    )
 
-    AnimatedVisibility(
-        visible = visible,
-        modifier = modifier.fillMaxSize(),
-        enter = fadeIn(tween(durationMillis = 250)) + slideInHorizontally(tween(durationMillis = 250)) { -30 },
-        exit = fadeOut(tween(durationMillis = 200)) + slideOutHorizontally(tween(durationMillis = 200)) { -30 },
+    Box(
+        modifier =
+            modifier
+                .fillMaxSize()
+                .layout { measurable, constraints ->
+                    val placeable = measurable.measure(constraints)
+                    layout(placeable.width, placeable.height) {
+                        if (visible || transitionProgress > 0f) {
+                            placeable.place(0, 0)
+                        }
+                    }
+                }.graphicsLayer {
+                    alpha = transitionProgress
+                    translationX = -30f * (1f - transitionProgress)
+                }.focusProperties {
+                    canFocus = visible
+                    onEnter = { if (!visible) cancelFocusChange() }
+                }.focusGroup(),
     ) {
         Column(
             modifier = Modifier.fillMaxSize(),
