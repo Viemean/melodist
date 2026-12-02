@@ -332,14 +332,14 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
  *
  * @param singerMid 歌手 MID 字符串
  * @param page 分页页码，从 1 起始
- * @param pageSize 每页抓取歌曲数，默认 30
+ * @param pageSize 每页抓取歌曲数，默认 50
  * @param isHotOrder 是否按热度降序排序，传 `false` 表示按发布时间降序
  * @return 包含当前页歌曲列表与歌手歌曲总数的 [Pair]；请求失败返回空列表与总数 0
  */
 suspend fun MusicApiService.getSingerSongList(
     singerMid: String,
     page: Int = 1,
-    pageSize: Int = 30,
+    pageSize: Int = 50,
     isHotOrder: Boolean = true,
 ): Pair<List<Song>, Int> =
     withContext(Dispatchers.IO) {

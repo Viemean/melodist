@@ -131,7 +131,7 @@ object ArtistAlbumCacheManager {
     suspend fun getSingerSongList(
         singerMid: String,
         page: Int = 1,
-        pageSize: Int = 30,
+        pageSize: Int = 50,
         isHotOrder: Boolean = true,
         forceRefresh: Boolean = false,
     ): Pair<List<Song>, Int> =

@@ -99,7 +99,7 @@ fun ArtistTvScreen(
                 ArtistAlbumCacheManager.getSingerSongList(
                     singerMid = artistMid,
                     page = 1,
-                    pageSize = 30,
+                    pageSize = 50,
                     isHotOrder = isHotOrder,
                 )
             artistSongs = songs
@@ -211,7 +211,7 @@ fun ArtistTvScreen(
                         ArtistAlbumCacheManager.getSingerSongList(
                             singerMid = artistMid,
                             page = nextPage,
-                            pageSize = 30,
+                            pageSize = 50,
                             isHotOrder = isHotOrder,
                         )
                     if (moreSongs.isNotEmpty()) {

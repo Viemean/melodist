@@ -306,7 +306,7 @@ fun ArtistDetailScreen(
                 ArtistAlbumCacheManager.getSingerSongList(
                     singerMid = artistMid,
                     page = 1,
-                    pageSize = 30,
+                    pageSize = 50,
                     isHotOrder = isHotOrder,
                     forceRefresh = true,
                 )
@@ -358,7 +358,7 @@ fun ArtistDetailScreen(
                 ArtistAlbumCacheManager.getSingerSongList(
                     singerMid = artistMid,
                     page = 1,
-                    pageSize = 30,
+                    pageSize = 50,
                     isHotOrder = isHotOrder,
                 )
             songs = firstPageSongs
@@ -415,7 +415,7 @@ fun ArtistDetailScreen(
                             ArtistAlbumCacheManager.getSingerSongList(
                                 singerMid = artistMid,
                                 page = nextPage,
-                                pageSize = 30,
+                                pageSize = 50,
                                 isHotOrder = isHotOrder,
                             )
                         val effectiveSongTotal = maxOf(total, artistDetail?.totalSongs ?: 0, totalSongs)
