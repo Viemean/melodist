@@ -85,6 +85,22 @@ class UpdateCheckerTest {
             "https://github.com/melodist/mobile-originos.apk",
             UpdateChecker.resolveDownloadUrl(fullMixedAssets, "originos", "https://fallback.com"),
         )
+
+        val tvMixedAssets =
+            listOf(
+                "melodist-qqtv-1.9.2.apk" to "https://github.com/melodist/tv-qqtv.apk",
+                "melodist-tv-1.9.2.apk" to "https://github.com/melodist/tv-standard.apk",
+            )
+        // 普通 tv 请求必须排除 qqtv 包，即使 qqtv 包排在前面
+        org.junit.jupiter.api.Assertions.assertEquals(
+            "https://github.com/melodist/tv-standard.apk",
+            UpdateChecker.resolveDownloadUrl(tvMixedAssets, "tv", "https://fallback.com"),
+        )
+        // qqtv 请求匹配 qqtv 包
+        org.junit.jupiter.api.Assertions.assertEquals(
+            "https://github.com/melodist/tv-qqtv.apk",
+            UpdateChecker.resolveDownloadUrl(tvMixedAssets, "qqtv", "https://fallback.com"),
+        )
     }
 
     @Test

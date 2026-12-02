@@ -207,12 +207,23 @@ object UpdateChecker {
             }
         }
 
+        if (keywordLower == "tv") {
+            val standardTvMatch =
+                apkAssets.firstOrNull {
+                    val lower = it.first.lowercase()
+                    lower.contains("tv") && !lower.contains("qqtv")
+                }
+            if (standardTvMatch != null) {
+                return standardTvMatch.second
+            }
+        }
+
         val directMatch = apkAssets.firstOrNull { it.first.lowercase().contains(keywordLower) }
         if (directMatch != null) {
             return directMatch.second
         }
 
-        val otherPlatformKeywords = listOf("tv", "mobile", "originos").filter { it != keywordLower }
+        val otherPlatformKeywords = listOf("tv", "qqtv", "mobile", "originos").filter { it != keywordLower }
         val universalApk =
             apkAssets.firstOrNull { (name, _) ->
                 val lowerName = name.lowercase()

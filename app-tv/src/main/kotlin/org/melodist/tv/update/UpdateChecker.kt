@@ -9,10 +9,13 @@ typealias UpdateResult = CoreUpdateResult
 object UpdateChecker {
     const val REPO_WEB_URL = CoreUpdateChecker.REPO_WEB_URL
 
+    private val targetKeyword: String
+        get() = if (BuildConfig.FLAVOR == "qqtv") "qqtv" else "tv"
+
     suspend fun checkUpdate(): UpdateResult =
         CoreUpdateChecker.checkUpdate(
             currentVersion = BuildConfig.VERSION_NAME,
-            targetKeyword = "tv",
+            targetKeyword = targetKeyword,
         )
 
     suspend fun checkUpdateDaily(
@@ -22,7 +25,7 @@ object UpdateChecker {
         CoreUpdateChecker.checkUpdateDaily(
             context = context,
             currentVersion = BuildConfig.VERSION_NAME,
-            targetKeyword = "tv",
+            targetKeyword = targetKeyword,
             force = force,
         )
 
