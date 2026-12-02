@@ -11,7 +11,10 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.getSingerSongList
 import org.melodist.api.search
+import org.melodist.api.searchArtists
+import org.melodist.model.Song
 import org.melodist.playback.PlaybackLoopMode
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.TvScreenDestination
@@ -35,6 +38,8 @@ object TclVoiceRouter {
     private const val CONTROL_PAUSE = 1
     private const val CONTROL_PREVIOUS = 2
     private const val CONTROL_NEXT = 3
+    private const val CONTROL_ADD_FAVORITE = 5
+    private const val CONTROL_REMOVE_FAVORITE = 6
     private const val CONTROL_FAST_FORWARD = 7
     private const val CONTROL_FAST_BACKWARD = 8
     private const val CONTROL_STOP = 9
@@ -108,6 +113,22 @@ object TclVoiceRouter {
                 PlaybackManager.playNext()
             }
 
+            CONTROL_ADD_FAVORITE -> {
+                PlaybackManager.currentSong.value?.let { song ->
+                    if (!PlaybackManager.isSongFavorite(song.songMid)) {
+                        PlaybackManager.toggleSongFavorite(song)
+                    }
+                }
+            }
+
+            CONTROL_REMOVE_FAVORITE -> {
+                PlaybackManager.currentSong.value?.let { song ->
+                    if (PlaybackManager.isSongFavorite(song.songMid)) {
+                        PlaybackManager.toggleSongFavorite(song)
+                    }
+                }
+            }
+
             CONTROL_FAST_FORWARD -> {
                 val deltaMs = (if (m1 > 0) m1 else 15) * 1000L
                 PlaybackManager.seekTo(PlaybackManager.currentPositionMs.value + deltaMs)
@@ -136,6 +157,9 @@ object TclVoiceRouter {
         }
     }
 
+    private const val SEARCH_PAGE_SIZE = 20
+    private const val ARTIST_PAGE_SIZE = 50
+
     private fun handleSearchAndPlay(
         uri: Uri,
         scope: CoroutineScope,
@@ -147,10 +171,28 @@ object TclVoiceRouter {
         }
         scope.launch(Dispatchers.IO) {
             try {
-                val songs = MusicApiService().search(keyword, page = 1, pageSize = 20)
+                val api = MusicApiService()
+                val songs = api.search(keyword, page = 1, pageSize = SEARCH_PAGE_SIZE)
+                val artistMatches =
+                    songs.filter { it.singer.contains(keyword, ignoreCase = true) }
+                val isArtistQuery =
+                    songs.isNotEmpty() &&
+                        songs.take(5).count { it.singer.contains(keyword, ignoreCase = true) } >= 3 &&
+                        !songs.first().name.contains(keyword, ignoreCase = true) &&
+                        artistMatches.size >= 3
+                val artistPlaylist =
+                    if (isArtistQuery) {
+                        resolveArtistSongs(api, keyword, artistMatches)
+                    } else {
+                        null
+                    }
                 withContext(Dispatchers.Main) {
                     if (songs.isNotEmpty()) {
-                        PlaybackManager.setPlaylist(songs, startIndex = 0)
+                        if (artistPlaylist != null) {
+                            PlaybackManager.setPlaylist(artistPlaylist, startIndex = 0)
+                        } else {
+                            PlaybackManager.insertAndPlay(songs.first())
+                        }
                         _navigationEvents.tryEmit(TvScreenDestination.Player)
                     } else {
                         _navigationEvents.tryEmit(TvScreenDestination.Search)
@@ -161,6 +203,30 @@ object TclVoiceRouter {
                 Log.w(TAG, "Voice search failed for keyword=$keyword", e)
             }
         }
+    }
+
+    private suspend fun resolveArtistSongs(
+        api: MusicApiService,
+        keyword: String,
+        fallbackMatches: List<Song>,
+    ): List<Song> {
+        val artists = api.searchArtists(keyword, page = 1, pageSize = 5)
+        val matchedArtist =
+            artists.firstOrNull { it.name.equals(keyword, ignoreCase = true) }
+                ?: artists.firstOrNull { it.name.contains(keyword, ignoreCase = true) }
+        if (matchedArtist != null) {
+            val (singerSongs, _) =
+                api.getSingerSongList(
+                    singerMid = matchedArtist.mid,
+                    page = 1,
+                    pageSize = ARTIST_PAGE_SIZE,
+                    isHotOrder = true,
+                )
+            if (singerSongs.isNotEmpty()) {
+                return singerSongs
+            }
+        }
+        return fallbackMatches
     }
 
     private fun extractSearchKeyword(uri: Uri): String {
