@@ -7,6 +7,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -20,6 +21,7 @@ private data class OriginWidgetState(
     val title: String = "",
     val artist: String = "",
     val isPlaying: Boolean = false,
+    val progress: Int = 0,
     val playBgColor: Int? = null,
     val playIconColor: Int? = null,
     val coverBitmap: Bitmap? = null,
@@ -84,10 +86,17 @@ class WidgetProvider : AppWidgetProvider() {
         bundle: Bundle,
     ) {
         synchronized(stateLock) {
-            val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
-            val parsed = parseSyncState(bundle, coverBytes)
-            cachedState = parsed
-            saveState(context, parsed, coverBytes)
+            if (bundle.getBoolean(EXTRA_PROGRESS_ONLY, false)) {
+                val nextProgress = bundle.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX)
+                val updated = getState(context).copy(progress = nextProgress)
+                cachedState = updated
+                saveProgress(context, nextProgress)
+            } else {
+                val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
+                val parsed = parseSyncState(bundle, coverBytes)
+                cachedState = parsed
+                saveState(context, parsed, coverBytes)
+            }
         }
         renderAll(context)
     }
@@ -118,6 +127,7 @@ class WidgetProvider : AppWidgetProvider() {
             title = bundle.getString(EXTRA_TITLE).orEmpty(),
             artist = bundle.getString(EXTRA_ARTIST).orEmpty(),
             isPlaying = bundle.getBoolean(EXTRA_IS_PLAYING, false),
+            progress = bundle.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX),
             playBgColor = playBg,
             playIconColor = playIcon,
             coverBitmap = decodedCover,
@@ -206,6 +216,21 @@ class WidgetProvider : AppWidgetProvider() {
             R.id.widget_btn_play_pause,
             if (state.isPlaying) R.drawable.ic_widget_pause else R.drawable.ic_widget_play,
         )
+
+        views.setProgressBar(R.id.widget_progress, PROGRESS_MAX, state.progress, false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColorStateList(
+                R.id.widget_progress,
+                "setProgressTintList",
+                ColorStateList.valueOf(colors.primaryTextColor),
+            )
+            val trackColor = (colors.primaryTextColor and COLOR_RGB_MASK) or (PROGRESS_TRACK_ALPHA shl ALPHA_SHIFT)
+            views.setColorStateList(
+                R.id.widget_progress,
+                "setProgressBackgroundTintList",
+                ColorStateList.valueOf(trackColor),
+            )
+        }
     }
 
     private fun bindClickActions(
@@ -356,6 +381,7 @@ class WidgetProvider : AppWidgetProvider() {
             putString(EXTRA_TITLE, state.title)
             putString(EXTRA_ARTIST, state.artist)
             putBoolean(EXTRA_IS_PLAYING, state.isPlaying)
+            putInt(EXTRA_PROGRESS, state.progress)
             if (state.playBgColor != null) putInt(EXTRA_PLAY_BG_COLOR, state.playBgColor) else remove(EXTRA_PLAY_BG_COLOR)
             if (state.playIconColor != null) {
                 putInt(EXTRA_PLAY_ICON_COLOR, state.playIconColor)
@@ -377,6 +403,17 @@ class WidgetProvider : AppWidgetProvider() {
         }
     }
 
+    private fun saveProgress(
+        context: Context,
+        progress: Int,
+    ) {
+        context
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(EXTRA_PROGRESS, progress)
+            .apply()
+    }
+
     private fun loadState(context: Context): OriginWidgetState {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val coverFile = File(context.filesDir, COVER_CACHE_FILE)
@@ -394,6 +431,7 @@ class WidgetProvider : AppWidgetProvider() {
             title = prefs.getString(EXTRA_TITLE, "").orEmpty(),
             artist = prefs.getString(EXTRA_ARTIST, "").orEmpty(),
             isPlaying = prefs.getBoolean(EXTRA_IS_PLAYING, false),
+            progress = prefs.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX),
             playBgColor =
                 if (prefs.contains(EXTRA_PLAY_BG_COLOR)) prefs.getInt(EXTRA_PLAY_BG_COLOR, DEFAULT_PLAY_BG) else null,
             playIconColor =
@@ -441,6 +479,8 @@ class WidgetProvider : AppWidgetProvider() {
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
         const val EXTRA_IS_PLAYING = "is_playing"
+        const val EXTRA_PROGRESS = "progress"
+        const val EXTRA_PROGRESS_ONLY = "progress_only"
         const val EXTRA_PLAY_BG_COLOR = "play_bg_color"
         const val EXTRA_PLAY_ICON_COLOR = "play_icon_color"
         const val EXTRA_COVER_BYTES = "cover_bytes"
@@ -476,6 +516,10 @@ class WidgetProvider : AppWidgetProvider() {
         private const val PREFS_NAME = "melodist_origin_widget_state"
         private const val COVER_CACHE_FILE = "widget_cover.png"
         private const val SYNC_REQUEST_THROTTLE_MS = 2_000L
+        private const val PROGRESS_MAX = 1000
+        private const val PROGRESS_TRACK_ALPHA = 56
+        private const val COLOR_RGB_MASK = 0x00FFFFFF
+        private const val ALPHA_SHIFT = 24
 
         private val stateLock = Any()
 

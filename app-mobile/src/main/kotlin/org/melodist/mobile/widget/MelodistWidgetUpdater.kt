@@ -228,7 +228,8 @@ object MelodistWidgetUpdater {
                 val manager = AppWidgetManager.getInstance(appContext)
                 val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
                 val allWidgetIds = manager.getAppWidgetIds(provider)
-                if (allWidgetIds.isEmpty()) {
+                val hasOriginWidget = isOriginWidgetInstalled(appContext)
+                if (allWidgetIds.isEmpty() && !hasOriginWidget) {
                     return@combine
                 }
                 val expandedIds = findWidgetIdsByLayout(appContext, R.layout.widget_melodist_player_expanded)
@@ -251,11 +252,15 @@ object MelodistWidgetUpdater {
                 }
 
                 val durationMs = PlaybackManager.durationMs.value
-                val progressBucket = computeProgressValue(positionMs, durationMs) / PROGRESS_UPDATE_STEP
+                val progress = computeProgressValue(positionMs, durationMs)
+                val progressBucket = progress / PROGRESS_UPDATE_STEP
                 val progressKey = "$songMid|$progressBucket"
                 if (progressKey != lastWidgetProgressKey) {
                     lastWidgetProgressKey = progressKey
                     idsToUpdate.addAll(allWidgetIds.toList())
+                    if (hasOriginWidget) {
+                        pushOriginWidgetProgress(appContext, progress)
+                    }
                 }
 
                 if (idsToUpdate.isNotEmpty()) {
@@ -846,17 +851,42 @@ object MelodistWidgetUpdater {
                 null
             }
 
+        val progress =
+            if (song == null) {
+                0
+            } else {
+                computeProgressValue(PlaybackManager.currentPositionMs.value, PlaybackManager.durationMs.value)
+            }
         val payload =
             Bundle().apply {
                 putString("title", song?.name.orEmpty())
                 putString("artist", song?.singer.orEmpty())
                 putBoolean("is_playing", PlaybackManager.isPlaying.value)
+                putInt("progress", progress)
                 putInt("play_bg_color", theme.playBtnBgColor)
                 putInt("play_icon_color", theme.playBtnIconColor)
                 putByteArray("cover_bytes", coverBytes)
                 putString("host_package", context.packageName)
             }
-        val appContext = context.applicationContext
+        dispatchOriginSyncPayload(context.applicationContext, payload)
+    }
+
+    private fun pushOriginWidgetProgress(
+        context: Context,
+        progress: Int,
+    ) {
+        val payload =
+            Bundle().apply {
+                putBoolean("progress_only", true)
+                putInt("progress", progress)
+            }
+        dispatchOriginSyncPayload(context.applicationContext, payload)
+    }
+
+    private fun dispatchOriginSyncPayload(
+        appContext: Context,
+        payload: Bundle,
+    ) {
         scope.launch(originSyncDispatcher) {
             val syncedViaProvider =
                 try {
