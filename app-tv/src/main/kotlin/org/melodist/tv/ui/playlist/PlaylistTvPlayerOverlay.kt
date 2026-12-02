@@ -1,13 +1,12 @@
 package org.melodist.tv.ui.playlist
 
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,7 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
@@ -32,10 +33,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.Text
 import org.melodist.model.AudioQualityTier
-import org.melodist.model.LyricLine
 import org.melodist.model.Song
-import org.melodist.playback.PlaybackLoopMode
 import org.melodist.playback.PlaybackManager
+import org.melodist.playback.SleepTimerManager
 import org.melodist.tv.ui.components.BottomPlayerBar
 import org.melodist.tv.ui.components.CenterAlignedKaraokeLyricsView
 import org.melodist.tv.ui.theme.MelodistColors
@@ -43,8 +43,6 @@ import org.melodist.tv.ui.theme.MelodistColors
 @Composable
 fun PlaylistTvLyricsOverlay(
     visible: Boolean,
-    lyrics: List<LyricLine>,
-    isPlaybackLoading: Boolean,
     themeHighlightColor: Color,
     modifier: Modifier = Modifier,
 ) {
@@ -54,6 +52,8 @@ fun PlaylistTvLyricsOverlay(
         enter = fadeIn(tween(durationMillis = 300)) + slideInHorizontally(tween(durationMillis = 300)) { 30 },
         exit = fadeOut(tween(durationMillis = 200)) + slideOutHorizontally(tween(durationMillis = 200)) { 30 },
     ) {
+        val lyrics by PlaybackManager.lyrics.collectAsState()
+        val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
         Box(
             modifier = Modifier.fillMaxSize(),
             contentAlignment = Alignment.Center,
@@ -92,13 +92,6 @@ fun PlaylistTvBottomBar(
     accentColor: Color,
     horizontalSafePadding: Dp,
     activePlayingSong: Song?,
-    durationMs: Long,
-    isPlaying: Boolean,
-    favoriteSongMids: Set<String>,
-    loopMode: PlaybackLoopMode,
-    selectedTier: AudioQualityTier,
-    queueCount: Int,
-    isTimerActive: Boolean = false,
     onTimerClick: () -> Unit = {},
     onFavoriteClick: () -> Unit,
     onPrevClick: () -> Unit,
@@ -115,17 +108,17 @@ fun PlaylistTvBottomBar(
     AnimatedVisibility(
         visible = visible,
         modifier = modifier,
-        enter =
-            slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = tween(durationMillis = 300),
-            ) + fadeIn(animationSpec = tween(durationMillis = 300)),
-        exit =
-            slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = tween(durationMillis = 300),
-            ) + fadeOut(animationSpec = tween(durationMillis = 300)),
+        enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+        exit = fadeOut(animationSpec = tween(durationMillis = 150)),
     ) {
+        val durationMs by PlaybackManager.durationMs.collectAsState()
+        val isPlaying by PlaybackManager.isPlaying.collectAsState()
+        val favoriteSongMids by PlaybackManager.favoriteSongMids.collectAsState()
+        val loopMode by PlaybackManager.loopMode.collectAsState()
+        val selectedTier by PlaybackManager.currentTier.collectAsState()
+        val playlist by PlaybackManager.playlist.collectAsState()
+        val isTimerActive by SleepTimerManager.isTimerActive.collectAsState()
+
         val canFavorite = PlaybackManager.isSongFavoriteSupported(activePlayingSong)
         val totalDurationMs =
             if (durationMs > 0L) {
@@ -158,7 +151,7 @@ fun PlaylistTvBottomBar(
             onQualityClick = onQualityClick,
             onFullscreenClick = onFullscreenClick,
             onSeekBy = onSeekBy,
-            queueCount = queueCount,
+            queueCount = playlist.size,
             onQueueClick = onQueueClick,
             onDownPress = onDownPress,
         )
@@ -183,7 +176,9 @@ fun PlaylistTvFullscreenRestoreOverlay(
                     .focusRequester(restoreRequester)
                     .focusable()
                     .onPreviewKeyEvent { event ->
-                        if (event.type == KeyEventType.KeyDown) {
+                        if (event.key == Key.Back || event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                            false
+                        } else if (event.type == KeyEventType.KeyDown) {
                             onWakeControls()
                             true
                         } else {

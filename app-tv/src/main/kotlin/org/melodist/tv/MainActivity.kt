@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -56,7 +57,7 @@ import org.melodist.tv.ui.WebDavTvScreen
 import org.melodist.tv.ui.connect.ConnectTvScreen
 import org.melodist.tv.ui.settings.ScreenSaverOverlay
 import org.melodist.tv.ui.theme.MelodistTvTheme
-import org.melodist.tv.ui.theme.rememberMonetSurfaceColor
+import org.melodist.tv.ui.theme.rememberMonetSurfaceColorState
 
 private const val MAX_BACK_DEPTH = 3
 
@@ -266,14 +267,19 @@ class MainActivity : ComponentActivity() {
                                 MusicApiService.getAlbumCoverUrl(it)
                             }
                     }
-                val globalMonetBg = rememberMonetSurfaceColor(activeMonetCoverUrl)
+                val (globalMonetBg, globalMonetBgState) = rememberMonetSurfaceColorState(activeMonetCoverUrl)
 
-                CompositionLocalProvider(org.melodist.tv.ui.theme.LocalMonetSurface provides globalMonetBg) {
+                CompositionLocalProvider(
+                    org.melodist.tv.ui.theme.LocalMonetSurface provides globalMonetBg,
+                    org.melodist.tv.ui.theme.LocalMonetSurfaceState provides globalMonetBgState,
+                ) {
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxSize()
-                                .background(globalMonetBg),
+                                .drawBehind {
+                                    drawRect(globalMonetBgState.value)
+                                },
                     ) {
                         val saveableStateHolder = rememberSaveableStateHolder()
                         var currentDestination by remember { mutableStateOf<TvScreenDestination>(TvScreenDestination.Home) }
@@ -571,7 +577,9 @@ class MainActivity : ComponentActivity() {
                                         artistMid = dest.mid,
                                         artistName = dest.name,
                                         surfaceColor = globalMonetBg,
-                                        onNavigateToPlayer = {},
+                                        onNavigateToPlayer = {
+                                            navigateTo(TvScreenDestination.Player)
+                                        },
                                         onNavigateToArtist = { mid, name ->
                                             navigateTo(TvScreenDestination.Artist(mid, name))
                                         },
@@ -590,7 +598,9 @@ class MainActivity : ComponentActivity() {
                                         albumName = dest.name,
                                         surfaceColor = globalMonetBg,
                                         isReturningFromPlayer = isReturningFromPlayer,
-                                        onNavigateToPlayer = {},
+                                        onNavigateToPlayer = {
+                                            navigateTo(TvScreenDestination.Player)
+                                        },
                                         onNavigateToArtist = { mid, name ->
                                             navigateTo(TvScreenDestination.Artist(mid, name))
                                         },

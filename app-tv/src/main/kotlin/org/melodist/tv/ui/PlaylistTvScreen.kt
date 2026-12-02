@@ -35,6 +35,7 @@ import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.components.TvSplitPlaybackScaffold
 import org.melodist.tv.ui.playlist.*
 import org.melodist.tv.ui.theme.MonetColorExtractor
+import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 
 typealias PlaylistScreenCache = org.melodist.tv.ui.playlist.PlaylistScreenCache
@@ -92,6 +93,7 @@ fun PlaylistTvScreen(
 
     val coroutineScope = rememberCoroutineScope()
     val metrics = rememberTvWindowMetrics()
+    val isLowPerformanceTv = rememberIsLowPerformanceTv()
     val apiService = remember { MusicApiService() }
 
     val cacheKey = "${categoryId}_${dirId}_${tid}_$albumMid"
@@ -854,17 +856,7 @@ fun PlaylistTvScreen(
     var showArtistAlbumDialog by remember { mutableStateOf(false) }
     var lastInteractionTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val playlist by PlaybackManager.playlist.collectAsState()
-    val isPlaying by PlaybackManager.isPlaying.collectAsState()
-    val isTimerActive by org.melodist.playback.SleepTimerManager.isTimerActive
-        .collectAsState()
-    val durationMs by PlaybackManager.durationMs.collectAsState()
-    val selectedTier by PlaybackManager.currentTier.collectAsState()
-    val lyrics by PlaybackManager.lyrics.collectAsState()
-    val loopMode by PlaybackManager.loopMode.collectAsState()
-    val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
     val playbackErrorMessage by PlaybackManager.errorMessage.collectAsState()
-    val favoriteSongMids by PlaybackManager.favoriteSongMids.collectAsState()
 
     val themeHighlightColor =
         remember(surfaceColor) {
@@ -1001,7 +993,7 @@ fun PlaylistTvScreen(
     TvSplitPlaybackScaffold(
         surfaceColor = surfaceColor,
         isControlsHidden = (screenMode == PlaylistScreenMode.Player && isControlsHidden),
-        controlsBottomPadding = if (screenMode == PlaylistScreenMode.Player) 100.dp else 0.dp,
+        controlsBottomPadding = 100.dp,
         onUserInteraction = { lastInteractionTimeMs = System.currentTimeMillis() },
         leftPanel = { coverSize ->
             PlaylistTvLeftPanel(
@@ -1033,7 +1025,13 @@ fun PlaylistTvScreen(
                             )
                         }
                         syncFullPlaylistToPlayback()
-                        onNavigateToPlayer()
+                        if (isLowPerformanceTv) {
+                            onNavigateToPlayer()
+                        } else {
+                            isControlsHidden = false
+                            lastInteractionTimeMs = System.currentTimeMillis()
+                            screenMode = PlaylistScreenMode.Player
+                        }
                     }
                     onPlayAll()
                 },
@@ -1083,7 +1081,13 @@ fun PlaylistTvScreen(
                         )
                     }
                     syncFullPlaylistToPlayback()
-                    onNavigateToPlayer()
+                    if (isLowPerformanceTv) {
+                        onNavigateToPlayer()
+                    } else {
+                        isControlsHidden = false
+                        lastInteractionTimeMs = System.currentTimeMillis()
+                        screenMode = PlaylistScreenMode.Player
+                    }
                     onSongClick(song)
                 },
                 onSongLongClick = { song ->
@@ -1103,8 +1107,6 @@ fun PlaylistTvScreen(
             // 模式 2：双语逐字歌词流
             PlaylistTvLyricsOverlay(
                 visible = (screenMode == PlaylistScreenMode.Player),
-                lyrics = lyrics,
-                isPlaybackLoading = isPlaybackLoading,
                 themeHighlightColor = themeHighlightColor,
             )
         },
@@ -1115,13 +1117,6 @@ fun PlaylistTvScreen(
                 accentColor = themeHighlightColor,
                 horizontalSafePadding = metrics.horizontalSafePadding,
                 activePlayingSong = currentSong,
-                durationMs = durationMs,
-                isPlaying = isPlaying,
-                favoriteSongMids = favoriteSongMids,
-                loopMode = loopMode,
-                selectedTier = selectedTier,
-                queueCount = playlist.size,
-                isTimerActive = isTimerActive,
                 onTimerClick = { showTimerDialog = true },
                 onFavoriteClick = { PlaybackManager.toggleCurrentSongFavorite() },
                 onPrevClick = { PlaybackManager.playPrevious() },
@@ -1135,7 +1130,13 @@ fun PlaylistTvScreen(
                 },
                 onFullscreenClick = { isControlsHidden = true },
                 onSeekBy = { deltaMs ->
-                    val totalDurationMs = if (durationMs > 0L) durationMs else currentSong?.durationSeconds?.toLong()?.times(1000L) ?: 240000L
+                    val currentDurationMs = PlaybackManager.durationMs.value
+                    val totalDurationMs =
+                        if (currentDurationMs > 0L) {
+                            currentDurationMs
+                        } else {
+                            currentSong?.durationSeconds?.toLong()?.times(1000L) ?: 240000L
+                        }
                     val currentPos = PlaybackManager.currentPositionMs.value
                     val targetMs = (currentPos + deltaMs).coerceIn(0L, totalDurationMs)
                     PlaybackManager.seekTo(targetMs)
@@ -1158,15 +1159,17 @@ fun PlaylistTvScreen(
                 },
             )
 
+            val dialogPlaylist by PlaybackManager.playlist.collectAsState()
+            val dialogSelectedTier by PlaybackManager.currentTier.collectAsState()
             PlaylistTvDialogs(
                 showQueueSidebar = showQueueSidebar,
                 onDismissQueueSidebar = { showQueueSidebar = false },
-                playlist = playlist,
+                playlist = dialogPlaylist,
                 currentSong = currentSong,
                 surfaceColor = surfaceColor,
                 onSelectQueueSong = { selectedSong -> PlaybackManager.playSong(selectedSong) },
                 showQualityDialog = showQualityDialog,
-                selectedTier = selectedTier,
+                selectedTier = dialogSelectedTier,
                 onSelectTier = { PlaybackManager.switchTier(it) },
                 onDismissQualityDialog = { showQualityDialog = false },
                 showTimerDialog = showTimerDialog,

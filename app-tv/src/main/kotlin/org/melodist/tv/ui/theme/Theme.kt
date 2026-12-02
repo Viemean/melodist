@@ -227,25 +227,31 @@ object MonetColorExtractor {
  * 支持切歌时的淡入过渡动画
  */
 @Composable
-fun rememberMonetSurfaceColor(coverUrl: String? = null): Color {
+fun rememberMonetSurfaceColorState(coverUrl: String? = null): Pair<Color, State<Color>> {
     val context = LocalContext.current
     val cached = remember(coverUrl) { MonetColorExtractor.getCachedColor(coverUrl) }
     var targetColor by remember(coverUrl) { mutableStateOf(cached ?: MonetColorExtractor.DefaultSurfaceColor) }
 
     LaunchedEffect(coverUrl) {
-        if (!coverUrl.isNullOrBlank()) {
-            targetColor = MonetColorExtractor.extractFromUrl(context, coverUrl)
-        } else {
-            targetColor = MonetColorExtractor.DefaultSurfaceColor
-        }
+        targetColor =
+            if (!coverUrl.isNullOrBlank()) {
+                MonetColorExtractor.extractFromUrl(context, coverUrl)
+            } else {
+                MonetColorExtractor.DefaultSurfaceColor
+            }
     }
 
-    return animateColorAsState(
-        targetValue = targetColor,
-        animationSpec = tween(durationMillis = 700),
-        label = "MonetSurfaceColorTransition",
-    ).value
+    val animatedState =
+        animateColorAsState(
+            targetValue = targetColor,
+            animationSpec = tween(durationMillis = 700),
+            label = "MonetSurfaceColorTransition",
+        )
+    return targetColor to animatedState
 }
+
+@Composable
+fun rememberMonetSurfaceColor(coverUrl: String? = null): Color = rememberMonetSurfaceColorState(coverUrl).second.value
 
 @Composable
 fun rememberMonetSurfaceColor(baseColor: Color): Color =
@@ -256,6 +262,8 @@ fun rememberMonetSurfaceColor(baseColor: Color): Color =
     }
 
 val LocalMonetSurface = compositionLocalOf { MonetColorExtractor.DefaultSurfaceColor }
+
+val LocalMonetSurfaceState = compositionLocalOf<State<Color>?> { null }
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
