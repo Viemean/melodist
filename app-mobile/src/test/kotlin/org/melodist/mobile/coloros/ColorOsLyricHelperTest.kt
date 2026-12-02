@@ -65,4 +65,20 @@ class ColorOsLyricHelperTest {
         assertEquals("dummy_mid_1001", json["songId"]?.jsonPrimitive?.content)
         assertEquals(lrcText, json["lyric"]?.jsonPrimitive?.content)
     }
+
+    @Test
+    fun `test formatLyricsToLrc uses translation when translationOnly is enabled`() {
+        val lyrics =
+            listOf(
+                LyricLine(timestampMs = 0L, text = "Original 1", transText = "译文 1"),
+                LyricLine(timestampMs = 2000L, text = "Original 2", transText = ""),
+            )
+
+        val lrc = ColorOsLyricHelper.formatLyricsToLrc(lyrics, translationOnly = true)
+        val lines = lrc.trimEnd().split('\n')
+
+        assertEquals(2, lines.size)
+        assertEquals("[00:00.00]译文 1", lines[0])
+        assertEquals("[00:02.00]Original 2", lines[1])
+    }
 }

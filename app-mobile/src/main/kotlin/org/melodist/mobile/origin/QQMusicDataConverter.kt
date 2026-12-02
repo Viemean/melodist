@@ -38,6 +38,9 @@ object QQMusicDataConverter {
     private var cachedShowBilingual: Boolean = false
 
     @Volatile
+    private var cachedTranslationOnly: Boolean = false
+
+    @Volatile
     private var cachedFormattedLrc: String = ""
 
     /**
@@ -158,9 +161,15 @@ object QQMusicDataConverter {
      */
     fun formatLyricsToLrc(lyrics: List<LyricLine>): String {
         if (lyrics.isEmpty() || lyrics.none { it.isTimed }) return ""
-        val showBilingual = AppSettingsManager.settings.value.showBilingualLyrics
+        val settings = AppSettingsManager.settings.value
+        val showBilingual = settings.showBilingualLyrics
+        val translationOnly = showBilingual && settings.islandLyricTransOnly
         val currentCachedLyrics = cachedLyricsList
-        if (currentCachedLyrics === lyrics && cachedShowBilingual == showBilingual) {
+        if (
+            currentCachedLyrics === lyrics &&
+            cachedShowBilingual == showBilingual &&
+            cachedTranslationOnly == translationOnly
+        ) {
             return cachedFormattedLrc
         }
 
@@ -171,10 +180,10 @@ object QQMusicDataConverter {
             val sec = (ms % 60000) / 1000
             val hundredths = (ms % 1000) / 10
             val text =
-                if (showBilingual && line.hasTranslation) {
-                    "${line.text}^${line.transText}"
-                } else {
-                    line.text
+                when {
+                    translationOnly && line.hasTranslation -> line.transText
+                    showBilingual && line.hasTranslation -> "${line.text}^${line.transText}"
+                    else -> line.text
                 }
             sb.append('[')
             if (min < 10) sb.append('0')
@@ -188,6 +197,7 @@ object QQMusicDataConverter {
         val formatted = sb.toString()
         cachedLyricsList = lyrics
         cachedShowBilingual = showBilingual
+        cachedTranslationOnly = translationOnly
         cachedFormattedLrc = formatted
         return formatted
     }

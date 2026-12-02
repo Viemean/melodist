@@ -94,7 +94,7 @@ class QQMusicEventNotifier(
 
         scope.launch {
             AppSettingsManager.settings
-                .map { it.showBilingualLyrics }
+                .map { it.showBilingualLyrics to it.islandLyricTransOnly }
                 .distinctUntilChanged()
                 .collectLatest {
                     if (PlaybackManager.lyrics.value.isNotEmpty()) {

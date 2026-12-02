@@ -195,6 +195,17 @@ fun SettingsPlaybackSection(
         // 歌词分组
         SettingsGroupTitle(title = "歌词")
         SettingsGroupCard {
+            val supportsLiveUpdate =
+                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA
+            SettingsSwitchRow(
+                icon = Icons.Rounded.MusicNote,
+                title = "实况歌词",
+                subtitle = "显示Android16实况歌词",
+                checked = supportsLiveUpdate && settings.enableLiveUpdateLyrics,
+                enabled = supportsLiveUpdate,
+                onCheckedChange = { AppSettingsManager.setEnableLiveUpdateLyrics(it) },
+            )
+
             SettingsSwitchRow(
                 icon = Icons.Rounded.Translate,
                 title = "歌词翻译",
@@ -202,6 +213,16 @@ fun SettingsPlaybackSection(
                 checked = settings.showBilingualLyrics,
                 onCheckedChange = { AppSettingsManager.setShowBilingualTranslation(it) },
             )
+
+            if (settings.showBilingualLyrics) {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.Translate,
+                    title = "实况仅显示翻译",
+                    subtitle = "这还会影响发送到岛上的歌词",
+                    checked = settings.islandLyricTransOnly,
+                    onCheckedChange = { AppSettingsManager.setIslandLyricTransOnly(it) },
+                )
+            }
 
             SettingsSwitchRow(
                 icon = Icons.Rounded.Sync,

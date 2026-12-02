@@ -143,6 +143,8 @@ data class AppSettings(
     val ignoreEmbeddedLyrics: Boolean = false,
     // 播放与歌词
     val showBilingualLyrics: Boolean = true,
+    val islandLyricTransOnly: Boolean = false,
+    val enableLiveUpdateLyrics: Boolean = true,
     val enableWordByWordAnim: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
     val lyricFontSize: LyricFontSize = LyricFontSize.Normal,
@@ -203,6 +205,8 @@ object AppSettingsManager {
     private const val KEY_AUTO_MATCH_LYRICS = "auto_match_lyrics"
     private const val KEY_IGNORE_EMBEDDED_LYRICS = "ignore_embedded_lyrics"
     private const val KEY_BILINGUAL_TRANS = "bilingual_translation"
+    private const val KEY_ISLAND_LYRIC_TRANS_ONLY = "island_lyric_trans_only"
+    private const val KEY_LIVE_UPDATE_LYRICS = "live_update_lyrics"
     private const val KEY_WORD_ANIM = "word_animation"
     private const val KEY_KEEP_SCREEN_ON_ON_LYRICS = "keep_screen_on_on_lyrics"
     private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"
@@ -281,6 +285,8 @@ object AppSettingsManager {
         val autoLyrics = p.getBoolean(KEY_AUTO_MATCH_LYRICS, true)
         val ignoreEmbedded = p.getBoolean(KEY_IGNORE_EMBEDDED_LYRICS, false)
         val bilingual = p.getBoolean(KEY_BILINGUAL_TRANS, true)
+        val islandLyricTransOnly = p.getBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, false)
+        val liveUpdateLyrics = p.getBoolean(KEY_LIVE_UPDATE_LYRICS, true)
         val wordAnim = p.getBoolean(KEY_WORD_ANIM, true)
         val keepScreenOn = p.getBoolean(KEY_KEEP_SCREEN_ON_ON_LYRICS, false)
         val fontName = p.getString(KEY_LYRIC_FONT_SIZE, LyricFontSize.Normal.name) ?: LyricFontSize.Normal.name
@@ -346,6 +352,8 @@ object AppSettingsManager {
                 enableAutoMatchLyrics = autoLyrics,
                 ignoreEmbeddedLyrics = ignoreEmbedded,
                 showBilingualLyrics = bilingual,
+                islandLyricTransOnly = islandLyricTransOnly,
+                enableLiveUpdateLyrics = liveUpdateLyrics,
                 enableWordByWordAnim = wordAnim,
                 keepScreenOnOnLyrics = keepScreenOn,
                 lyricFontSize = font,
@@ -466,6 +474,16 @@ object AppSettingsManager {
     }
 
     fun updateShowBilingualLyrics(enable: Boolean) = setShowBilingualTranslation(enable)
+
+    fun setIslandLyricTransOnly(enable: Boolean) {
+        _settings.value = _settings.value.copy(islandLyricTransOnly = enable)
+        prefs?.edit()?.putBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, enable)?.apply()
+    }
+
+    fun setEnableLiveUpdateLyrics(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableLiveUpdateLyrics = enable)
+        prefs?.edit()?.putBoolean(KEY_LIVE_UPDATE_LYRICS, enable)?.apply()
+    }
 
     fun setEnableWordByWordAnimation(enable: Boolean) {
         _settings.value = _settings.value.copy(enableWordByWordAnim = enable)

@@ -57,6 +57,8 @@ class MelodistMobileApp :
             .init(this)
         org.melodist.mobile.coloros.ColorOsLyricBridge
             .init()
+        org.melodist.mobile.lyricisland.LyricIslandCoordinator
+            .init(this)
         org.melodist.mobile.widget.MelodistWidgetUpdater
             .init(this)
         try {

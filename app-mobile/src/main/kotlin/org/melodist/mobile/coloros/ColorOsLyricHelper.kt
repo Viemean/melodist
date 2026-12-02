@@ -3,6 +3,7 @@ package org.melodist.mobile.coloros
 import android.os.Bundle
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import java.util.Locale
@@ -22,7 +23,10 @@ object ColorOsLyricHelper {
      * @return 符合 LRC 规范的歌词字符串
      */
     @Suppress("MagicNumber")
-    fun formatLyricsToLrc(lyrics: List<LyricLine>): String {
+    fun formatLyricsToLrc(
+        lyrics: List<LyricLine>,
+        translationOnly: Boolean = isTranslationOnlyEnabled(),
+    ): String {
         if (lyrics.isEmpty() || lyrics.none { it.isTimed }) return ""
         val sb = StringBuilder(lyrics.size * 32)
         val firstLine = lyrics.firstOrNull()
@@ -34,8 +38,14 @@ object ColorOsLyricHelper {
             val minutes = totalSeconds / 60
             val seconds = totalSeconds % 60
             val millis = (line.timestampMs % 1000) / 10
+            val rawText =
+                if (translationOnly && line.hasTranslation) {
+                    line.transText
+                } else {
+                    line.text
+                }
             val cleanedText =
-                line.text
+                rawText
                     .replace('\r', ' ')
                     .replace('\n', ' ')
                     .trim()
@@ -45,6 +55,12 @@ object ColorOsLyricHelper {
         }
         return sb.toString()
     }
+
+    private fun isTranslationOnlyEnabled(): Boolean =
+        runCatching {
+            val settings = AppSettingsManager.settings.value
+            settings.showBilingualLyrics && settings.islandLyricTransOnly
+        }.getOrDefault(false)
 
     /**
      * 按照 ColorOS OplusMediaDataManagerExImpl 规范构建 lyricInfo JSON 字符串。
