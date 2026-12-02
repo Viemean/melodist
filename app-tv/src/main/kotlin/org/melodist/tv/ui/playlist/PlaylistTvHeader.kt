@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -190,7 +191,7 @@ fun PlaylistTvLeftPanel(
                 }
             } else {
                 Column(
-                    modifier = Modifier.offset(x = 8.dp),
+                    modifier = Modifier.width(coverSize),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -221,8 +222,8 @@ fun PlaylistTvLeftPanel(
                                 .onFocusChanged { onPlayAllFocusChanged(it.isFocused) },
                         shape =
                             ButtonDefaults.shape(
-                                shape = MelodistShapes.CardCorner,
-                                focusedShape = MelodistShapes.CardCorner,
+                                shape = RoundedCornerShape(8.dp),
+                                focusedShape = RoundedCornerShape(8.dp),
                             ),
                         colors =
                             ButtonDefaults.colors(
@@ -236,12 +237,12 @@ fun PlaylistTvLeftPanel(
                                 border =
                                     Border(
                                         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                                        shape = MelodistShapes.CardCorner,
+                                        shape = RoundedCornerShape(8.dp),
                                     ),
                                 focusedBorder =
                                     Border(
                                         border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                        shape = MelodistShapes.CardCorner,
+                                        shape = RoundedCornerShape(8.dp),
                                     ),
                             ),
                         scale = ButtonDefaults.scale(focusedScale = 1.0f),

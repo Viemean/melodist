@@ -44,6 +44,7 @@ import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
+import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 import android.view.KeyEvent as AndroidKeyEvent
 
@@ -78,6 +79,7 @@ fun MediaDetailTvScaffold(
     onPlayAll: () -> Unit = {},
     onSongClick: (Song) -> Unit = {},
     onSongLongClick: (Song) -> Unit = {},
+    onNavigateToPlayer: (() -> Unit)? = null,
     onNavigateToArtist: ((artistMid: String, artistName: String) -> Unit)? = null,
     onNavigateToAlbum: ((albumMid: String, albumName: String) -> Unit)? = null,
     onLoadMore: (() -> Unit)? = null,
@@ -86,6 +88,7 @@ fun MediaDetailTvScaffold(
     rightContent: (@Composable () -> Unit)? = null,
 ) {
     val metrics = rememberTvWindowMetrics()
+    val isLowPerformanceTv = rememberIsLowPerformanceTv()
     val listState = rememberLazyListState()
 
     // 屏幕模式与播放态
@@ -100,17 +103,7 @@ fun MediaDetailTvScaffold(
     var lastInteractionTimeMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
-    val playlist by PlaybackManager.playlist.collectAsState()
-    val isPlaying by PlaybackManager.isPlaying.collectAsState()
-    val isTimerActive by org.melodist.playback.SleepTimerManager.isTimerActive
-        .collectAsState()
-    val durationMs by PlaybackManager.durationMs.collectAsState()
-    val selectedTier by PlaybackManager.currentTier.collectAsState()
-    val lyrics by PlaybackManager.lyrics.collectAsState()
-    val loopMode by PlaybackManager.loopMode.collectAsState()
-    val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
     val playbackErrorMessage by PlaybackManager.errorMessage.collectAsState()
-    val favoriteSongMids by PlaybackManager.favoriteSongMids.collectAsState()
 
     val themeHighlightColor =
         remember(surfaceColor) {
@@ -267,7 +260,13 @@ fun MediaDetailTvScaffold(
     TvSplitPlaybackScaffold(
         surfaceColor = surfaceColor,
         isControlsHidden = (screenMode == MediaDetailScreenMode.Player && isControlsHidden),
-        controlsBottomPadding = if (screenMode == MediaDetailScreenMode.Player) 100.dp else 0.dp,
+        controlsBottomPadding =
+            if (screenMode == MediaDetailScreenMode.Player || (bottomContent == null && metrics.screenHeightDp >= 480.dp)) {
+                100.dp
+            } else {
+                0.dp
+            },
+        leftScrollEnabled = (screenMode == MediaDetailScreenMode.Detail && bottomContent != null),
         onUserInteraction = { lastInteractionTimeMs = System.currentTimeMillis() },
         leftPanel = { coverSize ->
             val isPlayerMode = (screenMode == MediaDetailScreenMode.Player)
@@ -367,7 +366,7 @@ fun MediaDetailTvScaffold(
                     }
                 } else {
                     Column(
-                        modifier = Modifier.offset(x = 8.dp),
+                        modifier = Modifier.width(coverSize),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -402,7 +401,13 @@ fun MediaDetailTvScaffold(
                         Button(
                             onClick = {
                                 onPlayAll()
-                                screenMode = MediaDetailScreenMode.Player
+                                if (isLowPerformanceTv && onNavigateToPlayer != null) {
+                                    onNavigateToPlayer()
+                                } else {
+                                    isControlsHidden = false
+                                    lastInteractionTimeMs = System.currentTimeMillis()
+                                    screenMode = MediaDetailScreenMode.Player
+                                }
                             },
                             modifier =
                                 Modifier
@@ -414,8 +419,8 @@ fun MediaDetailTvScaffold(
                                     },
                             shape =
                                 ButtonDefaults.shape(
-                                    shape = MelodistShapes.CardCorner,
-                                    focusedShape = MelodistShapes.CardCorner,
+                                    shape = RoundedCornerShape(8.dp),
+                                    focusedShape = RoundedCornerShape(8.dp),
                                 ),
                             colors =
                                 ButtonDefaults.colors(
@@ -429,12 +434,12 @@ fun MediaDetailTvScaffold(
                                     border =
                                         Border(
                                             border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                                            shape = MelodistShapes.CardCorner,
+                                            shape = RoundedCornerShape(8.dp),
                                         ),
                                     focusedBorder =
                                         Border(
                                             border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                            shape = MelodistShapes.CardCorner,
+                                            shape = RoundedCornerShape(8.dp),
                                         ),
                                 ),
                             scale = ButtonDefaults.scale(focusedScale = 1.0f),
@@ -613,7 +618,13 @@ fun MediaDetailTvScaffold(
                                                     },
                                             onClick = {
                                                 onSongClick(itemSong)
-                                                screenMode = MediaDetailScreenMode.Player
+                                                if (isLowPerformanceTv && onNavigateToPlayer != null) {
+                                                    onNavigateToPlayer()
+                                                } else {
+                                                    isControlsHidden = false
+                                                    lastInteractionTimeMs = System.currentTimeMillis()
+                                                    screenMode = MediaDetailScreenMode.Player
+                                                }
                                             },
                                             onLongClick = { onSongLongClick(itemSong) },
                                         )
@@ -650,6 +661,8 @@ fun MediaDetailTvScaffold(
                 enter = fadeIn(tween(durationMillis = 300)) + slideInHorizontally(tween(durationMillis = 300)) { 30 },
                 exit = fadeOut(tween(durationMillis = 200)) + slideOutHorizontally(tween(durationMillis = 200)) { 30 },
             ) {
+                val lyrics by PlaybackManager.lyrics.collectAsState()
+                val isPlaybackLoading by PlaybackManager.isLoading.collectAsState()
                 Box(
                     modifier = Modifier.fillMaxSize(),
                     contentAlignment = Alignment.Center,
@@ -682,17 +695,17 @@ fun MediaDetailTvScaffold(
             AnimatedVisibility(
                 visible = (screenMode == MediaDetailScreenMode.Player && !isControlsHidden),
                 modifier = Modifier.align(Alignment.BottomCenter),
-                enter =
-                    slideInVertically(
-                        initialOffsetY = { it },
-                        animationSpec = tween(durationMillis = 300),
-                    ) + fadeIn(animationSpec = tween(durationMillis = 300)),
-                exit =
-                    slideOutVertically(
-                        targetOffsetY = { it },
-                        animationSpec = tween(durationMillis = 300),
-                    ) + fadeOut(animationSpec = tween(durationMillis = 300)),
+                enter = fadeIn(animationSpec = tween(durationMillis = 150)),
+                exit = fadeOut(animationSpec = tween(durationMillis = 150)),
             ) {
+                val durationMs by PlaybackManager.durationMs.collectAsState()
+                val isPlaying by PlaybackManager.isPlaying.collectAsState()
+                val favoriteSongMids by PlaybackManager.favoriteSongMids.collectAsState()
+                val loopMode by PlaybackManager.loopMode.collectAsState()
+                val selectedTier by PlaybackManager.currentTier.collectAsState()
+                val playlist by PlaybackManager.playlist.collectAsState()
+                val isTimerActive by org.melodist.playback.SleepTimerManager.isTimerActive
+                    .collectAsState()
                 val activePlayingSong = currentPlayingSong
                 val canFavorite = PlaybackManager.isSongFavoriteSupported(activePlayingSong)
                 val totalDurationMs =
@@ -760,7 +773,9 @@ fun MediaDetailTvScaffold(
                             .focusRequester(restoreRequester)
                             .focusable()
                             .onPreviewKeyEvent { event ->
-                                if (event.type == KeyEventType.KeyDown) {
+                                if (event.key == Key.Back || event.nativeKeyEvent.keyCode == AndroidKeyEvent.KEYCODE_BACK) {
+                                    false
+                                } else if (event.type == KeyEventType.KeyDown) {
                                     isControlsHidden = false
                                     lastInteractionTimeMs = System.currentTimeMillis()
                                     true
@@ -790,8 +805,9 @@ fun MediaDetailTvScaffold(
                 )
             }
 
+            val dialogPlaylist by PlaybackManager.playlist.collectAsState()
             PlayerQueueSidebar(
-                playlist = playlist,
+                playlist = dialogPlaylist,
                 currentSong = currentPlayingSong,
                 surfaceColor = surfaceColor,
                 isOpen = showQueueSidebar,
@@ -804,8 +820,9 @@ fun MediaDetailTvScaffold(
 
             // 音质切换弹窗
             if (showQualityDialog) {
+                val dialogSelectedTier by PlaybackManager.currentTier.collectAsState()
                 AudioQualityDialog(
-                    selectedTier = selectedTier,
+                    selectedTier = dialogSelectedTier,
                     onSelectTier = {
                         PlaybackManager.switchTier(it)
                     },

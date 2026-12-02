@@ -1,19 +1,19 @@
 package org.melodist.tv.ui.components
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.melodist.tv.ui.theme.LocalMonetSurfaceState
 import org.melodist.tv.ui.theme.MonetColorExtractor
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 
@@ -27,6 +27,7 @@ fun TvSplitPlaybackScaffold(
     surfaceColor: Color = MonetColorExtractor.DefaultSurfaceColor,
     isControlsHidden: Boolean = false,
     controlsBottomPadding: Dp = 100.dp,
+    leftScrollEnabled: Boolean = false,
     onUserInteraction: () -> Unit = {},
     leftPanel: @Composable ColumnScope.(coverSize: Dp) -> Unit,
     rightContent: @Composable BoxScope.() -> Unit,
@@ -34,19 +35,16 @@ fun TvSplitPlaybackScaffold(
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
     val metrics = rememberTvWindowMetrics()
-
-    val contentBottomPadding by animateDpAsState(
-        targetValue = if (isControlsHidden) metrics.verticalSafePadding else controlsBottomPadding,
-        animationSpec = tween(durationMillis = 300),
-        label = "TvScaffoldBottomPadding",
-    )
+    val monetSurfaceState = LocalMonetSurfaceState.current
+    val contentBottomPadding = if (isControlsHidden) metrics.verticalSafePadding else controlsBottomPadding
 
     Box(
         modifier =
             modifier
                 .fillMaxSize()
-                .background(surfaceColor)
-                .onPreviewKeyEvent { event ->
+                .drawBehind {
+                    drawRect(monetSurfaceState?.value ?: surfaceColor)
+                }.onPreviewKeyEvent { event ->
                     if (event.type == KeyEventType.KeyDown) {
                         onUserInteraction()
                     }
@@ -70,8 +68,15 @@ fun TvSplitPlaybackScaffold(
                 modifier =
                     Modifier
                         .fillMaxHeight()
-                        .weight(0.40f),
-                verticalArrangement = Arrangement.Center,
+                        .weight(0.40f)
+                        .let { base ->
+                            if (leftScrollEnabled) {
+                                base.verticalScroll(rememberScrollState())
+                            } else {
+                                base
+                            }
+                        }.padding(top = 8.dp),
+                verticalArrangement = Arrangement.Top,
             ) {
                 leftPanel(metrics.playerCoverSize)
             }

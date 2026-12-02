@@ -993,7 +993,8 @@ fun PlaylistTvScreen(
     TvSplitPlaybackScaffold(
         surfaceColor = surfaceColor,
         isControlsHidden = (screenMode == PlaylistScreenMode.Player && isControlsHidden),
-        controlsBottomPadding = 100.dp,
+        controlsBottomPadding =
+            if (screenMode == PlaylistScreenMode.Player || metrics.screenHeightDp >= 480.dp) 100.dp else 0.dp,
         onUserInteraction = { lastInteractionTimeMs = System.currentTimeMillis() },
         leftPanel = { coverSize ->
             PlaylistTvLeftPanel(
