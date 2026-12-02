@@ -13,6 +13,7 @@ import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import kotlinx.coroutines.Dispatchers
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
+import org.melodist.tv.tcl.TclBeidouBridge
 import org.melodist.tv.ui.theme.isLowPerformanceTv
 import java.util.concurrent.TimeUnit
 
@@ -45,6 +46,7 @@ class MelodistApp :
             .init(this)
         org.melodist.playback.AudioQualityAuditor
             .cleanOrphanProbeFiles(this)
+        TclBeidouBridge.init()
         org.melodist.data.AppSettingsManager.imageCacheClearAction = {
             try {
                 SingletonImageLoader.get(this@MelodistApp).diskCache?.clear()

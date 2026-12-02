@@ -42,6 +42,7 @@ import org.melodist.playback.DeviceAudioCapability
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.connect.TvConnectManager
 import org.melodist.tv.screensaver.ScreenSaverManager
+import org.melodist.tv.tcl.TclVoiceRouter
 import org.melodist.tv.ui.AcrTvScreen
 import org.melodist.tv.ui.AlbumTvScreen
 import org.melodist.tv.ui.ArtistTvScreen
@@ -202,6 +203,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        TclVoiceRouter.handleIntent(intent, lifecycleScope)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyFullscreenImmersiveMode()
@@ -255,6 +262,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         checkAndRefreshUserSession("onCreate")
+        TclVoiceRouter.handleIntent(intent, lifecycleScope)
         setContent {
             MelodistTvTheme {
                 val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
@@ -356,6 +364,12 @@ class MainActivity : ComponentActivity() {
                         LaunchedEffect(Unit) {
                             TvConnectManager.navigateToPlayerEvent.collect {
                                 navigateTo(TvScreenDestination.Player)
+                            }
+                        }
+
+                        LaunchedEffect(Unit) {
+                            TclVoiceRouter.navigationEvents.collect { dest ->
+                                navigateTo(dest)
                             }
                         }
 

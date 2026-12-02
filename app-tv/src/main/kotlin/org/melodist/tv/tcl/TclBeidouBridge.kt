@@ -1,0 +1,137 @@
+package org.melodist.tv.tcl
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaMetadata
+import android.os.Bundle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import org.melodist.model.LyricLine
+import org.melodist.model.Song
+import org.melodist.playback.PlaybackManager
+import org.melodist.playback.PlaybackMediaItemFactory
+import java.io.File
+
+/**
+ * 灵控桌面（T-UI / Beidou）媒体元数据与实时歌词、进度同步桥接。
+ */
+object TclBeidouBridge {
+    private const val META_DATA_ALBUM_PIC = "META_DATA_ALBUM_PIC"
+    private const val KEY_SONG_PIC_BITMAP = "BEIDOU_METADATA_KEY_SONG_PIC_BITMAP"
+    private const val KEY_HAS_LYRICS = "BEIDOU_METADATA_KET_HAS_LYRICS"
+    private const val EVENT_ON_POSITION = "onPosition"
+    private const val EVENT_ON_LYRIC_ROW_CHANGE = "onLyricRowChange"
+    private const val KEY_LYRIC_CONTENT = "lyricContent"
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @Volatile
+    private var initialized = false
+
+    @Volatile
+    private var cachedArtMid: String? = null
+
+    @Volatile
+    private var cachedArtBitmap: Bitmap? = null
+
+    fun init() {
+        if (initialized) return
+        initialized = true
+
+        PlaybackMediaItemFactory.extraMetadataProvider = { song, lyrics ->
+            buildBeidouExtras(song, lyrics)
+        }
+
+        // 同步秒级播放进度至灵控桌面音乐卡片
+        scope.launch {
+            PlaybackManager.currentPositionMs
+                .map { (it / 1000L).toInt().coerceAtLeast(0) }
+                .distinctUntilChanged()
+                .collect { posSec ->
+                    if (PlaybackManager.isPlaying.value) {
+                        PlaybackManager.sendLegacySessionEvent(
+                            EVENT_ON_POSITION,
+                            Bundle().apply { putInt(EVENT_ON_POSITION, posSec) },
+                        )
+                    }
+                }
+        }
+
+        // 同步当前高亮歌词行至灵控桌面音乐卡片
+        scope.launch {
+            combine(
+                PlaybackManager.lyrics,
+                PlaybackManager.currentPositionMs,
+            ) { lyrics, posMs ->
+                findCurrentLyricLine(lyrics, posMs)
+            }.distinctUntilChanged()
+                .collect { lineText ->
+                    if (!lineText.isNullOrBlank()) {
+                        PlaybackManager.sendLegacySessionEvent(
+                            EVENT_ON_LYRIC_ROW_CHANGE,
+                            Bundle().apply {
+                                putStringArrayList(KEY_LYRIC_CONTENT, arrayListOf(lineText))
+                            },
+                        )
+                    }
+                }
+        }
+    }
+
+    private fun buildBeidouExtras(
+        song: Song,
+        lyrics: List<LyricLine>,
+    ): Bundle =
+        Bundle().apply {
+            if (song.singer.isNotBlank()) {
+                putString(MediaMetadata.METADATA_KEY_AUTHOR, song.singer)
+            }
+            val coverUrl = song.coverUrl
+            if (coverUrl.startsWith("http://") || coverUrl.startsWith("https://")) {
+                putString(META_DATA_ALBUM_PIC, coverUrl)
+                putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, coverUrl)
+            } else if (coverUrl.startsWith("file://")) {
+                loadLocalBitmap(song.songMid, coverUrl)?.let { bitmap ->
+                    putParcelable(KEY_SONG_PIC_BITMAP, bitmap)
+                }
+            }
+            putLong(KEY_HAS_LYRICS, if (lyrics.isNotEmpty()) 1L else 0L)
+        }
+
+    private fun loadLocalBitmap(
+        songMid: String,
+        fileUri: String,
+    ): Bitmap? {
+        if (cachedArtMid == songMid && cachedArtBitmap?.isRecycled == false) {
+            return cachedArtBitmap
+        }
+        val path = fileUri.removePrefix("file://").substringBefore('?')
+        val file = File(path)
+        if (!file.exists() || file.length() !in 1..(2 * 1024 * 1024)) {
+            return null
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(path, bounds)
+        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+        val sampleSize = if (maxSide > 512) (maxSide / 512).coerceAtLeast(1) else 1
+        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        return BitmapFactory.decodeFile(path, opts)?.also { bmp ->
+            cachedArtMid = songMid
+            cachedArtBitmap = bmp
+        }
+    }
+
+    private fun findCurrentLyricLine(
+        lyrics: List<LyricLine>,
+        posMs: Long,
+    ): String? {
+        if (lyrics.isEmpty()) return null
+        val idx = lyrics.indexOfLast { it.timestampMs <= posMs }
+        return if (idx >= 0) lyrics[idx].text else null
+    }
+}
