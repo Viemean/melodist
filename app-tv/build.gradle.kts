@@ -33,6 +33,17 @@ android {
         localeFilters += listOf("zh", "zh-rCN", "en")
     }
 
+    flavorDimensions += "channel"
+    productFlavors {
+        create("standard") {
+            dimension = "channel"
+        }
+        create("qqtv") {
+            dimension = "channel"
+            applicationId = "com.tencent.qqmusictv"
+        }
+    }
+
     val releaseKeystore = file("release.jks")
     val keystorePassword = System.getenv("KEYSTORE_PASSWORD")
     val keyAlias = System.getenv("KEY_ALIAS")

@@ -105,12 +105,18 @@ jobs:
           
           mkdir -p release-assets
 
-          # TV 全架构 APK
+          # TV 全架构 APK (标准版与 qqtv 变体)
           if [ "${{ steps.targets.outputs.build_tv }}" = "true" ]; then
-            TV_SRC="app-tv/build/outputs/apk/release/app-tv-release.apk"
+            TV_SRC="app-tv/build/outputs/apk/standard/release/app-tv-standard-release.apk"
             TV_DST="release-assets/melodist-tv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
             if [ -f "$TV_SRC" ]; then
               cp "$TV_SRC" "$TV_DST"
+            fi
+
+            QQTV_SRC="app-tv/build/outputs/apk/qqtv/release/app-tv-qqtv-release.apk"
+            QQTV_DST="release-assets/melodist-qqtv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
+            if [ -f "$QQTV_SRC" ]; then
+              cp "$QQTV_SRC" "$QQTV_DST"
             fi
           fi
 

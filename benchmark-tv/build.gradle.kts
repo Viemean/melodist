@@ -14,6 +14,16 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    flavorDimensions += "channel"
+    productFlavors {
+        create("standard") {
+            dimension = "channel"
+        }
+        create("qqtv") {
+            dimension = "channel"
+        }
+    }
+
     targetProjectPath = ":app-tv"
 }
 
