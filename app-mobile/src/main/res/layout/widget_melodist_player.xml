@@ -12,6 +12,25 @@
         android:scaleType="fitXY"
         android:src="@drawable/bg_widget_card" />
 
+    <ImageView
+        android:id="@+id/widget_bg_acrylic"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@drawable/bg_widget_acrylic_mask"
+        android:clipToOutline="true"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/widget_bg_border"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="fitXY"
+        android:src="@drawable/bg_widget_acrylic_border"
+        android:visibility="gone" />
+
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
@@ -51,6 +70,7 @@
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
+                android:layout_marginStart="6dp"
                 android:layout_weight="1"
                 android:gravity="center_vertical"
                 android:orientation="vertical">
@@ -79,42 +99,64 @@
                     android:textSize="13sp" />
             </LinearLayout>
 
+            <ProgressBar
+                android:id="@+id/widget_progress"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="4dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginTop="4dp"
+                android:layout_marginEnd="6dp"
+                android:layout_marginBottom="4dp"
+                android:clickable="false"
+                android:focusable="false"
+                android:max="1000"
+                android:progress="0"
+                android:progressDrawable="@drawable/bg_widget_progress" />
+
             <LinearLayout
                 android:layout_width="match_parent"
-                android:layout_height="48dp"
+                android:layout_height="40dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <ImageButton
                     android:id="@+id/widget_btn_prev"
-                    android:layout_width="0dp"
+                    android:layout_width="36dp"
                     android:layout_height="48dp"
-                    android:layout_weight="1"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/widget_cd_prev"
-                    android:padding="4dp"
+                    android:padding="2dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_widget_prev" />
 
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
                 <ImageButton
                     android:id="@+id/widget_btn_play_pause"
-                    android:layout_width="0dp"
+                    android:layout_width="36dp"
                     android:layout_height="48dp"
-                    android:layout_weight="1"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/widget_cd_play_pause"
-                    android:padding="4dp"
+                    android:padding="2dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_widget_play" />
 
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
+
                 <ImageButton
                     android:id="@+id/widget_btn_next"
-                    android:layout_width="0dp"
+                    android:layout_width="36dp"
                     android:layout_height="48dp"
-                    android:layout_weight="1"
                     android:background="?android:attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@string/widget_cd_next"
-                    android:padding="4dp"
+                    android:padding="2dp"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_widget_next" />
             </LinearLayout>

@@ -4,6 +4,7 @@ import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import org.melodist.playback.PlaybackManager
@@ -26,6 +27,17 @@ class MelodistWidgetProvider : AppWidgetProvider() {
         super.onUpdate(context, appWidgetManager, appWidgetIds)
         MelodistWidgetUpdater.init(context)
         MelodistWidgetUpdater.updateAllWidgets(context, appWidgetIds)
+    }
+
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: Bundle,
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        MelodistWidgetUpdater.init(context)
+        MelodistWidgetUpdater.updateAllWidgets(context, intArrayOf(appWidgetId))
     }
 
     override fun onReceive(
