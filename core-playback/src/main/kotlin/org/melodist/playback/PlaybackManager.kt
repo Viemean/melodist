@@ -604,6 +604,14 @@ object PlaybackManager {
     ): MediaItem = PlaybackMediaItemFactory.buildMediaItemForSong(song, remoteDeviceName, lyrics)
 
     var legacyMetadataSyncCallback: ((song: Song, lyrics: List<LyricLine>) -> Unit)? = null
+    var legacySessionEventCallback: ((event: String, extras: android.os.Bundle) -> Unit)? = null
+
+    fun sendLegacySessionEvent(
+        event: String,
+        extras: android.os.Bundle,
+    ) {
+        legacySessionEventCallback?.invoke(event, extras)
+    }
 
     fun updateCurrentMediaMetadata(song: Song) {
         val player = exoPlayer ?: return

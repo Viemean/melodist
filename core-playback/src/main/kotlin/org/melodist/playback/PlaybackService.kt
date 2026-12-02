@@ -128,6 +128,14 @@ class PlaybackService : MediaSessionService() {
                     PlaybackManager.toggleCurrentSongFavorite()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
+                if (customCommand.customAction == "getPosition") {
+                    val posSec = (PlaybackManager.actualAudioPositionMs / 1000L).toInt().coerceAtLeast(0)
+                    PlaybackManager.sendLegacySessionEvent(
+                        "onPosition",
+                        Bundle().apply { putInt("onPosition", posSec) },
+                    )
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
         }
@@ -212,6 +220,11 @@ class PlaybackService : MediaSessionService() {
 
         PlaybackManager.legacyMetadataSyncCallback = { song, lyrics ->
             syncLegacyMediaMetadata(song, lyrics)
+        }
+        PlaybackManager.legacySessionEventCallback = { event, extras ->
+            mediaSession
+                ?.let { getSessionCompat(it)?.mediaSession as? android.media.session.MediaSession }
+                ?.sendSessionEvent(event, extras)
         }
 
         serviceScope.launch {
@@ -335,6 +348,7 @@ class PlaybackService : MediaSessionService() {
         } catch (_: Exception) {
         }
         PlaybackManager.legacyMetadataSyncCallback = null
+        PlaybackManager.legacySessionEventCallback = null
         PlaybackManager.flushActivePlaybackSession()
         updateWakeLock(false)
         serviceScope.cancel()
@@ -386,6 +400,8 @@ class PlaybackService : MediaSessionService() {
                         builder.putString(key, value.toString())
                     } else if (value is Number) {
                         builder.putLong(key, value.toLong())
+                    } else if (value is android.graphics.Bitmap) {
+                        builder.putBitmap(key, value)
                     }
                 }
             }
@@ -408,16 +424,23 @@ class PlaybackService : MediaSessionService() {
 
     private fun getSessionCompat(session: MediaSession): androidx.media3.session.legacy.MediaSessionCompat? =
         runCatching {
-            val method = session.javaClass.getDeclaredMethod("getSessionCompat")
-            method.isAccessible = true
-            method.invoke(session) as? androidx.media3.session.legacy.MediaSessionCompat
-        }.recoverCatching {
-            val implField = session.javaClass.getDeclaredField("impl")
-            implField.isAccessible = true
-            val impl = implField.get(session)
-            val method = impl.javaClass.getDeclaredMethod("getSessionCompat")
-            method.isAccessible = true
-            method.invoke(impl) as? androidx.media3.session.legacy.MediaSessionCompat
+            val impl =
+                runCatching {
+                    session.javaClass.getDeclaredMethod("getImpl").apply { isAccessible = true }.invoke(session)
+                }.recoverCatching {
+                    session.javaClass.getDeclaredField("impl").apply { isAccessible = true }.get(session)
+                }.getOrNull() ?: return@runCatching null
+            val legacyStub =
+                runCatching {
+                    impl.javaClass.getDeclaredField("sessionLegacyStub").apply { isAccessible = true }.get(impl)
+                }.getOrNull()
+            if (legacyStub != null) {
+                legacyStub.javaClass.getDeclaredMethod("getSessionCompat").apply { isAccessible = true }.invoke(legacyStub)
+                    as? androidx.media3.session.legacy.MediaSessionCompat
+            } else {
+                impl.javaClass.getDeclaredMethod("getSessionCompat").apply { isAccessible = true }.invoke(impl)
+                    as? androidx.media3.session.legacy.MediaSessionCompat
+            }
         }.getOrNull()
 
     private fun updateWakeLock(acquire: Boolean) {
