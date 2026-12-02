@@ -288,11 +288,10 @@ fun RemotePlaybackControlCard(
                     }
                 }
 
-                // M3 风格控制按钮栏
+                // 复用大屏横屏播放页控制按钮样式：轻量化辅助键 + 16dp 圆角矩形主播放键
                 val isDark = isAppInDarkTheme()
-                val playPauseContainerColor = if (isDark) Color.White else Color(0xFF1C1B1F)
-                val playPauseContentColor = if (isDark) Color(0xFF1C1B1F) else Color.White
-                val auxButtonBgColor = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f)
+                val playPauseContainerColor = MaterialTheme.colorScheme.primary
+                val playPauseContentColor = MaterialTheme.colorScheme.onPrimary
 
                 Row(
                     modifier =
@@ -317,32 +316,31 @@ fun RemotePlaybackControlCard(
                         }
                     IconButton(
                         onClick = { MobileConnectManager.tvCycleLoopMode() },
-                        modifier =
-                            Modifier
-                                .size(46.dp)
-                                .background(auxButtonBgColor, CircleShape),
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Icon(
                             imageVector = loopIcon,
                             contentDescription = loopDesc,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(22.dp),
+                            tint =
+                                if (tvLoopMode == "SingleRepeat") {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+                                },
+                            modifier = Modifier.size(20.dp),
                         )
                     }
 
                     // 上一首
                     IconButton(
                         onClick = { MobileConnectManager.tvPrev() },
-                        modifier =
-                            Modifier
-                                .size(46.dp)
-                                .background(auxButtonBgColor, CircleShape),
+                        modifier = Modifier.size(42.dp),
                     ) {
                         Icon(
                             Icons.Rounded.SkipPrevious,
                             contentDescription = "上一首",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
 
@@ -354,14 +352,15 @@ fun RemotePlaybackControlCard(
                                 MobileConnectManager.tvResume()
                             }
                         },
+                        shape = RoundedCornerShape(16.dp),
                         modifier =
                             Modifier
-                                .size(64.dp)
+                                .size(54.dp)
                                 .shadow(
                                     elevation = 4.dp,
-                                    shape = CircleShape,
-                                    spotColor = Color.Black.copy(alpha = if (isDark) 0.35f else 0.14f),
-                                    ambientColor = Color.Black.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(16.dp),
+                                    spotColor = playPauseContainerColor.copy(alpha = if (isDark) 0.38f else 0.22f),
+                                    ambientColor = playPauseContainerColor.copy(alpha = 0.08f),
                                     clip = false,
                                 ),
                         colors =
@@ -373,23 +372,20 @@ fun RemotePlaybackControlCard(
                         Icon(
                             imageVector = if (tvPlayerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                             contentDescription = if (tvPlayerState.isPlaying) "暂停" else "播放",
-                            modifier = Modifier.size(34.dp),
+                            modifier = Modifier.size(30.dp),
                         )
                     }
 
                     // 下一首
                     IconButton(
                         onClick = { MobileConnectManager.tvNext() },
-                        modifier =
-                            Modifier
-                                .size(46.dp)
-                                .background(auxButtonBgColor, CircleShape),
+                        modifier = Modifier.size(42.dp),
                     ) {
                         Icon(
                             Icons.Rounded.SkipNext,
                             contentDescription = "下一首",
                             tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(24.dp),
+                            modifier = Modifier.size(26.dp),
                         )
                     }
 
@@ -397,9 +393,9 @@ fun RemotePlaybackControlCard(
                     val isTvLocalOrWebDav = curSong.isLocal || curSong.isWebDav || !curSong.localFilePath.isNullOrBlank()
                     Surface(
                         onClick = { if (!isTvLocalOrWebDav) onRequestTvQualitySheet() },
-                        shape = CircleShape,
-                        color = auxButtonBgColor,
-                        modifier = Modifier.size(46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.Transparent,
+                        modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(

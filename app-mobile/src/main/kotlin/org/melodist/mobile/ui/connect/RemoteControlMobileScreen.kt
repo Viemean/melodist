@@ -54,6 +54,7 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
     var selectedDeviceForPin by remember { mutableStateOf<ConnectDevice?>(null) }
 
     var tvProbedQualityOptions by remember { mutableStateOf<List<QualityOption>>(emptyList()) }
+    var tvProbedQualityCache by remember { mutableStateOf<Map<String, List<QualityOption>>>(emptyMap()) }
     var isTvProbingQuality by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
@@ -81,26 +82,42 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
     LaunchedEffect(showTvQualitySheet, curTvSong?.songMid) {
         if (showTvQualitySheet && curTvSong != null) {
             val isLocalOrWebDav = curTvSong.isLocal || curTvSong.isWebDav
-            if (!isLocalOrWebDav) {
-                isTvProbingQuality = true
-                try {
-                    val probed =
-                        withContext<List<QualityOption>>(Dispatchers.IO) {
-                            org.melodist.api
-                                .MusicApiService()
-                                .probeSongQualities(curTvSong.songMid, curTvSong.mediaMid)
-                        }
-                    tvProbedQualityOptions = probed
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("RemoteControl", "Failed to probe TV song qualities for ${curTvSong.songMid}", e)
-                } finally {
-                    isTvProbingQuality = false
-                }
-            } else {
+            if (isLocalOrWebDav) {
                 tvProbedQualityOptions = emptyList()
                 isTvProbingQuality = false
+            } else {
+                val cachedFromPlayback =
+                    org.melodist.playback.PlaybackManager.currentSong.value
+                        ?.takeIf { it.songMid == curTvSong.songMid }
+                        ?.let {
+                            org.melodist.playback.PlaybackManager.probedQualityOptions.value
+                                .takeIf { opts -> opts.isNotEmpty() }
+                        }
+                val cached = tvProbedQualityCache[curTvSong.songMid] ?: cachedFromPlayback
+                if (cached != null) {
+                    tvProbedQualityOptions = cached
+                    isTvProbingQuality = false
+                } else {
+                    isTvProbingQuality = true
+                    try {
+                        val probed =
+                            withContext<List<QualityOption>>(Dispatchers.IO) {
+                                org.melodist.api
+                                    .MusicApiService()
+                                    .probeSongQualities(curTvSong.songMid, curTvSong.mediaMid)
+                            }
+                        tvProbedQualityOptions = probed
+                        if (probed.isNotEmpty()) {
+                            tvProbedQualityCache = tvProbedQualityCache + (curTvSong.songMid to probed)
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("RemoteControl", "Failed to probe TV song qualities for ${curTvSong.songMid}", e)
+                    } finally {
+                        isTvProbingQuality = false
+                    }
+                }
             }
         }
     }
