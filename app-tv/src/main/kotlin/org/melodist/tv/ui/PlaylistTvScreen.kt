@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -846,8 +847,8 @@ fun PlaylistTvScreen(
             else -> ""
         }
 
-    var screenMode by remember { mutableStateOf(PlaylistScreenMode.List) }
-    var hasEverBeenInPlayerMode by remember { mutableStateOf(false) }
+    var screenMode by rememberSaveable { mutableStateOf(PlaylistScreenMode.List) }
+    var hasEverBeenInPlayerMode by rememberSaveable { mutableStateOf(false) }
     var dynamicReturnTargetIndex by remember { mutableIntStateOf(-1) }
     var isControlsHidden by remember { mutableStateOf(false) }
     var showQueueSidebar by remember { mutableStateOf(false) }
@@ -977,7 +978,7 @@ fun PlaylistTvScreen(
 
     // 首次进入歌单时，确保焦点准确落在左侧“播放全部”按钮上
     LaunchedEffect(isReturning) {
-        if (!isReturning) {
+        if (!isReturning && screenMode == PlaylistScreenMode.List) {
             for (attempt in 0..9) {
                 kotlinx.coroutines.delay(if (attempt == 0) 50L else 50L)
                 try {

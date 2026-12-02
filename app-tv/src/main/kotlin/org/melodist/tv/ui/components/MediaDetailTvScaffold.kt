@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -97,8 +98,8 @@ fun MediaDetailTvScaffold(
     val listState = rememberLazyListState()
 
     // 屏幕模式与播放态
-    var screenMode by remember { mutableStateOf(MediaDetailScreenMode.Detail) }
-    var hasEverBeenInPlayerMode by remember { mutableStateOf(false) }
+    var screenMode by rememberSaveable { mutableStateOf(MediaDetailScreenMode.Detail) }
+    var hasEverBeenInPlayerMode by rememberSaveable { mutableStateOf(false) }
     var dynamicReturnTargetIndex by remember { mutableIntStateOf(-1) }
     var isControlsHidden by remember { mutableStateOf(false) }
     var showQueueSidebar by remember { mutableStateOf(false) }
@@ -221,7 +222,7 @@ fun MediaDetailTvScaffold(
 
     // 首次进入默认聚焦播放全部按钮
     LaunchedEffect(Unit) {
-        if (!isReturningFromPlayer) {
+        if (!isReturningFromPlayer && screenMode == MediaDetailScreenMode.Detail) {
             kotlinx.coroutines.delay(80)
             try {
                 playAllFocusRequester.requestFocus()
