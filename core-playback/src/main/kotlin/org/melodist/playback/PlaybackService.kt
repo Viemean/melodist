@@ -490,19 +490,34 @@ class PlaybackService : MediaSessionService() {
         runCatching {
             val impl =
                 runCatching {
-                    session.javaClass.getDeclaredMethod("getImpl").apply { isAccessible = true }.invoke(session)
+                    session.javaClass
+                        .getDeclaredMethod("getImpl")
+                        .apply { isAccessible = true }
+                        .invoke(session)
                 }.recoverCatching {
-                    session.javaClass.getDeclaredField("impl").apply { isAccessible = true }.get(session)
+                    session.javaClass
+                        .getDeclaredField("impl")
+                        .apply { isAccessible = true }
+                        .get(session)
                 }.getOrNull() ?: return@runCatching null
             val legacyStub =
                 runCatching {
-                    impl.javaClass.getDeclaredField("sessionLegacyStub").apply { isAccessible = true }.get(impl)
+                    impl.javaClass
+                        .getDeclaredField("sessionLegacyStub")
+                        .apply { isAccessible = true }
+                        .get(impl)
                 }.getOrNull()
             if (legacyStub != null) {
-                legacyStub.javaClass.getDeclaredMethod("getSessionCompat").apply { isAccessible = true }.invoke(legacyStub)
+                legacyStub.javaClass
+                    .getDeclaredMethod("getSessionCompat")
+                    .apply { isAccessible = true }
+                    .invoke(legacyStub)
                     as? androidx.media3.session.legacy.MediaSessionCompat
             } else {
-                impl.javaClass.getDeclaredMethod("getSessionCompat").apply { isAccessible = true }.invoke(impl)
+                impl.javaClass
+                    .getDeclaredMethod("getSessionCompat")
+                    .apply { isAccessible = true }
+                    .invoke(impl)
                     as? androidx.media3.session.legacy.MediaSessionCompat
             }
         }.getOrNull()

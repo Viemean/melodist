@@ -176,7 +176,9 @@ fun PlaylistTvLeftPanel(
                         color = MelodistColors.TextPrimary,
                         style =
                             androidx.compose.ui.text.TextStyle(
-                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                platformStyle =
+                                    androidx.compose.ui.text
+                                        .PlatformTextStyle(includeFontPadding = false),
                             ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -188,7 +190,9 @@ fun PlaylistTvLeftPanel(
                         color = MelodistColors.TextPrimary.copy(alpha = 0.82f),
                         style =
                             androidx.compose.ui.text.TextStyle(
-                                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                platformStyle =
+                                    androidx.compose.ui.text
+                                        .PlatformTextStyle(includeFontPadding = false),
                             ),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -202,7 +206,9 @@ fun PlaylistTvLeftPanel(
                             color = MelodistColors.TextPrimary.copy(alpha = 0.70f),
                             style =
                                 androidx.compose.ui.text.TextStyle(
-                                    platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+                                    platformStyle =
+                                        androidx.compose.ui.text
+                                            .PlatformTextStyle(includeFontPadding = false),
                                 ),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
