@@ -1117,7 +1117,9 @@ object PlaybackManager {
         _isCurrentTrackFromCache.value = isDirectCachedInit
         _fileCacheFraction.value = if (isDirectCachedInit) 1f else 0f
         val policyTier = policyCoordinator.resolveInitialTier(effectiveSong, targetTierInit)
-        (policyTier ?: initialCachedTier)?.let { _currentTier.value = it }
+        if (!remoteStateHolder.isRemoteActive.value) {
+            (policyTier ?: initialCachedTier)?.let { _currentTier.value = it }
+        }
 
         updateCurrentMediaMetadata(effectiveSong)
         org.melodist.data.RecentPlaybackManager
@@ -1150,7 +1152,7 @@ object PlaybackManager {
 
         qualityCoordinator.resetForSong(song)
         if (!PlaybackSourceResolver.isPureLocalOrWebDav(song)) {
-            if (policyCoordinator.isQualityProbeAllowed(song)) {
+            if (policyCoordinator.isQualityProbeAllowed(song) && !remoteStateHolder.isRemoteActive.value) {
                 probeHealer.launchProbeJob(song, delayMs = 3000L)
             }
             probeHealer.launchCoverHealJob(song)
@@ -1202,7 +1204,9 @@ object PlaybackManager {
                     isMuted = _isMuted.value,
                     targetVolume = targetVolume,
                     onPlaybackStarted = { actualTier, isCache, fraction ->
-                        _currentTier.value = actualTier
+                        if (!remoteStateHolder.isRemoteActive.value) {
+                            _currentTier.value = actualTier
+                        }
                         _isCurrentTrackFromCache.value = isCache
                         _fileCacheFraction.value = fraction
                         _isTransitioning.value = false
@@ -1601,6 +1605,11 @@ object PlaybackManager {
             }
             return
         }
+        if (playbackInterceptor?.onInterceptSwitchTier(tier) == true) {
+            _currentTier.value = tier
+            _isSwitchingQuality.value = false
+            return
+        }
         val codecClampedTier = PlaybackSourceResolver.clampCodecSupportedTier(tier, current)
         if (codecClampedTier != tier) {
             _errorMessage.value = "当前设备缺少该音频格式解码器，已回退为：${AudioQualityTier.getBadge(codecClampedTier)}"
@@ -1615,12 +1624,6 @@ object PlaybackManager {
             org.melodist.data.AppSettingsManager
                 .updatePreferredQualityTier(effectiveTier)
             savePlaybackState()
-        }
-
-        if (playbackInterceptor?.onInterceptSwitchTier(effectiveTier) == true) {
-            _currentTier.value = effectiveTier
-            _isSwitchingQuality.value = false
-            return
         }
 
         if (previousTier == effectiveTier && exoPlayer?.currentMediaItem != null) {
@@ -1725,7 +1728,11 @@ object PlaybackManager {
             currentTierProvider = { _currentTier.value },
             preferredTierProvider = { _preferredTier.value },
             context = appContext,
-            onAutoUpgrade = { switchTier(it) },
+            onAutoUpgrade = {
+                if (!remoteStateHolder.isRemoteActive.value) {
+                    switchTier(it)
+                }
+            },
         )
     }
 

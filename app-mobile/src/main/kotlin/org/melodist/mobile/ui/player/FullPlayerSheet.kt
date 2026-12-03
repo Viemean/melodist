@@ -478,6 +478,7 @@ fun FullPlayerSheet(
                 probedQualityOptions = probedQualityOptions,
                 songDurationSec = song?.durationSeconds ?: 0,
                 isProbing = isProbingQuality,
+                enforceCellularRestriction = !isRemoteActive,
                 bypassHardwareCapabilityCheck = isRemoteActive,
                 onSelectTier = { tier -> PlaybackManager.switchTier(tier) },
                 onDismissRequest = { showQualitySheet = false },

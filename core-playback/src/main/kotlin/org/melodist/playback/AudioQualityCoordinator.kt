@@ -119,12 +119,21 @@ class AudioQualityCoordinator(
                 _isProbingQuality.value = true
                 try {
                     val probed = apiService.probeSongQualities(song.songMid, song.mediaMid)
-                    val available = probed.filter { it.isAvailable && DeviceAudioCapability.isTierSupported(it.tier) }.map { it.tier }.toSet()
+                    val bypassDeviceCheck = DeviceAudioCapability.isRemotePlaybackActive()
+                    val available =
+                        probed
+                            .filter { it.isAvailable && (bypassDeviceCheck || DeviceAudioCapability.isTierSupported(it.tier)) }
+                            .map { it.tier }
+                            .toSet()
                     if (available.isNotEmpty()) {
                         _availableTiers.value = available
                         _probedQualityOptions.value =
                             probed.map {
-                                if (!DeviceAudioCapability.isTierSupported(it.tier)) it.copy(isAvailable = false) else it
+                                if (!bypassDeviceCheck && !DeviceAudioCapability.isTierSupported(it.tier)) {
+                                    it.copy(isAvailable = false)
+                                } else {
+                                    it
+                                }
                             }
                         probedSongMid = song.songMid
 

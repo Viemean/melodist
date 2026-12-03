@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -389,17 +390,27 @@ fun RemotePlaybackControlCard(
                         )
                     }
 
-                    val currentTvTier = curSong.currentTier
+                    val currentTvTier = tvPlayerState.currentTier ?: curSong.currentTier
                     val isTvLocalOrWebDav = curSong.isLocal || curSong.isWebDav || !curSong.localFilePath.isNullOrBlank()
                     Surface(
                         onClick = { if (!isTvLocalOrWebDav) onRequestTvQualitySheet() },
                         shape = RoundedCornerShape(12.dp),
                         color = Color.Transparent,
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.widthIn(min = 36.dp).height(36.dp),
                     ) {
-                        Box(contentAlignment = Alignment.Center) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                        ) {
                             Text(
-                                text = getQualityBadgeLabel(currentTvTier),
+                                text =
+                                    if (currentTvTier == org.melodist.model.AudioQualityTier.DtsX) {
+                                        "DTS"
+                                    } else {
+                                        getQualityBadgeLabel(currentTvTier)
+                                    },
+                                maxLines = 1,
+                                softWrap = false,
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary,

@@ -246,7 +246,11 @@ object MobileConnectManager {
                                         isSyncingFromTv = true
                                         try {
                                             PlaybackManager.resetPlaybackSpeed()
-                                            PlaybackManager.playSong(tvSong, seekToMs = tvPos)
+                                            PlaybackManager.playSong(
+                                                tvSong,
+                                                seekToMs = tvPos,
+                                                forceTier = resolvedState.currentTier,
+                                            )
                                             if (!isPlaying) {
                                                 PlaybackManager.pause()
                                             }
@@ -645,7 +649,11 @@ object MobileConnectManager {
                 if (PlaybackManager.isRemoteActive.value && state?.isPlaying == true && tvSong != null) {
                     isSyncingFromTv = true
                     try {
-                        PlaybackManager.playSong(tvSong, seekToMs = state.positionMs)
+                        PlaybackManager.playSong(
+                            tvSong,
+                            seekToMs = state.positionMs,
+                            forceTier = state.currentTier,
+                        )
                     } finally {
                         isSyncingFromTv = false
                     }
