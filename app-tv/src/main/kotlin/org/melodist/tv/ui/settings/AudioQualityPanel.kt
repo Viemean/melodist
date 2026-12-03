@@ -243,26 +243,6 @@ fun AudioQualityPanel(menuRequester: FocusRequester) {
             },
         )
 
-        // 32Bit 浮点通道输出
-        val isFloatOutputSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
-        val floatSubtitle =
-            if (!isFloatOutputSupported) {
-                "当前系统版本低于 Android 10，不受支持"
-            } else {
-                "以 32-bit 浮点处理输出，实际听感可能不会提升"
-            }
-
-        SettingSwitchCard(
-            title = "32Bit浮点通道输出",
-            subtitle = floatSubtitle,
-            checked = isFloatOutputSupported && settings.enableUsbExclusive,
-            enabled = isFloatOutputSupported,
-            menuRequester = menuRequester,
-            onToggle = {
-                AppSettingsManager.setEnableUsbExclusive(!settings.enableUsbExclusive)
-            },
-        )
-
         SettingSwitchCard(
             title = "响度均衡",
             subtitle = "自动平衡不同曲目间的音量差异，音频直通时不生效",

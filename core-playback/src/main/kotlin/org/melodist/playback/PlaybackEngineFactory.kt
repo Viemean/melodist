@@ -28,7 +28,6 @@ object PlaybackEngineFactory {
                 enableAudioTrackPlaybackParams: Boolean,
             ): AudioSink? {
                 val settings = AppSettingsManager.settings.value
-                val isFloatOutput = settings.enableUsbExclusive
                 val isBitPerfect = settings.enableUsbBitPerfect
                 val isPassthrough = settings.enableAudioPassthrough || isBitPerfect
 
@@ -40,16 +39,13 @@ object PlaybackEngineFactory {
                         AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
                     }
 
-                val supportsFloatOutput = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
-                val shouldEnableFloat = (isFloatOutput || enableFloatOutput) && supportsFloatOutput
-
                 @Suppress("DEPRECATION")
                 val builder =
                     DefaultAudioSink
                         .Builder(context)
                         .setAudioCapabilities(audioCapabilities)
                         .setAudioProcessors(arrayOf(loudnessProcessor))
-                        .setEnableFloatOutput(shouldEnableFloat)
+                        .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(if (isBitPerfect) false else enableAudioTrackPlaybackParams)
                 val defaultSink = builder.build()
                 return if (isBitPerfect) {

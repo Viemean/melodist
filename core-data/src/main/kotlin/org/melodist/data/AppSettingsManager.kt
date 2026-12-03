@@ -136,7 +136,6 @@ data class AppSettings(
     val preferredQualityTier: AudioQualityTier = AudioQualityTier.SQ,
     val cellularQualityTier: AudioQualityTier = AudioQualityTier.HQ,
     val enableAudioPassthrough: Boolean = false,
-    val enableUsbExclusive: Boolean = false,
     val enableUsbBitPerfect: Boolean = false,
     val enableUsbVolumeControl: Boolean = true,
     val enableLoudnessNormalization: Boolean = false,
@@ -200,7 +199,6 @@ object AppSettingsManager {
     private const val KEY_PREFERRED_TIER = "preferred_tier"
     private const val KEY_CELLULAR_TIER = "cellular_quality_tier"
     private const val KEY_AUDIO_PASSTHROUGH = "audio_passthrough"
-    private const val KEY_USB_EXCLUSIVE = "usb_exclusive"
     private const val KEY_USB_BIT_PERFECT = "usb_bit_perfect"
     private const val KEY_USB_VOLUME_CONTROL = "usb_volume_control"
     private const val KEY_ENABLE_LOUDNESS_NORMALIZATION = "enable_loudness_normalization"
@@ -244,7 +242,6 @@ object AppSettingsManager {
     val cacheUsage: StateFlow<CacheUsageDetail> = _cacheUsage.asStateFlow()
 
     var onAudioPassthroughChangedListener: ((Boolean) -> Unit)? = null
-    var onUsbExclusiveChangedListener: ((Boolean) -> Unit)? = null
     var onUsbBitPerfectChangedListener: ((Boolean) -> Unit)? = null
     var onUsbVolumeControlChangedListener: ((Boolean) -> Unit)? = null
 
@@ -272,12 +269,6 @@ object AppSettingsManager {
                 p.getBoolean(KEY_AUDIO_PASSTHROUGH, false)
             } else {
                 p.getBoolean(KEY_ATMOS_PASSTHROUGH, false)
-            }
-        val usbExclusive =
-            if (p.contains(KEY_USB_EXCLUSIVE)) {
-                p.getBoolean(KEY_USB_EXCLUSIVE, false)
-            } else {
-                false
             }
         val usbBitPerfect =
             if (p.contains(KEY_USB_BIT_PERFECT)) {
@@ -352,7 +343,6 @@ object AppSettingsManager {
                 preferredQualityTier = tier,
                 cellularQualityTier = cellTier,
                 enableAudioPassthrough = passthrough,
-                enableUsbExclusive = usbExclusive,
                 enableUsbBitPerfect = usbBitPerfect,
                 enableUsbVolumeControl = usbVolumeControl,
                 enableLoudnessNormalization = loudnessNormalization,
@@ -443,12 +433,6 @@ object AppSettingsManager {
     }
 
     fun updateAudioPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)
-
-    fun setEnableUsbExclusive(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableUsbExclusive = enable)
-        prefs?.edit()?.putBoolean(KEY_USB_EXCLUSIVE, enable)?.apply()
-        onUsbExclusiveChangedListener?.invoke(enable)
-    }
 
     fun setEnableUsbBitPerfect(enable: Boolean) {
         _settings.value = _settings.value.copy(enableUsbBitPerfect = enable)

@@ -78,13 +78,6 @@ fun SettingsPlaybackSection(
     var showFontSizeDialog by remember { mutableStateOf(false) }
 
     val usbBitPerfectStatus by PlaybackManager.usbBitPerfectStatus.collectAsState()
-    val isFloatOutputSupported = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q
-    val floatSubtitle =
-        if (!isFloatOutputSupported) {
-            "当前系统版本低于 Android 10，不受支持"
-        } else {
-            "以 32-bit 浮点处理输出，实际听感可能不会提升"
-        }
 
     val usbSubtitle =
         when {
@@ -124,15 +117,6 @@ fun SettingsPlaybackSection(
                 title = "移动网络音质",
                 subtitle = getQualityTierDetailedLabel(settings.cellularQualityTier),
                 onClick = { showCellularQualityDialog = true },
-            )
-
-            SettingsSwitchRow(
-                icon = Icons.Rounded.GraphicEq,
-                title = "32Bit浮点通道输出",
-                subtitle = floatSubtitle,
-                checked = isFloatOutputSupported && settings.enableUsbExclusive,
-                enabled = isFloatOutputSupported,
-                onCheckedChange = { AppSettingsManager.setEnableUsbExclusive(it) },
             )
 
             SettingsSwitchRow(

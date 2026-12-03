@@ -677,21 +677,6 @@ object PlaybackManager {
         }
         val appCtx = appContext ?: context.applicationContext
         usbRouter.register(appCtx)
-        org.melodist.data.AppSettingsManager.onUsbExclusiveChangedListener = { enabled ->
-            val usbAudio =
-                org.melodist.playback.usb.UsbAudioDevice
-                    .getInstance(appCtx)
-            if (!enabled) {
-                if (usbAudio.isOpened) {
-                    resetPlayerPipelineWithDeviceCleanup(usbAudio)
-                    updateUsbBitPerfectStatus(isConnected = false, isStreaming = false)
-                } else {
-                    resetPlayerPipeline()
-                }
-            } else if (usbAudio.findUsbAudioDevice() != null) {
-                resetPlayerPipeline()
-            }
-        }
         org.melodist.data.AppSettingsManager.onUsbBitPerfectChangedListener = { enabled ->
             val usbAudio =
                 org.melodist.playback.usb.UsbAudioDevice
