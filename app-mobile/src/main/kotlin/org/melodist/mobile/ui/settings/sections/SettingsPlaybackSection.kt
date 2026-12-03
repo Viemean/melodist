@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -47,9 +48,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.LyricFontSize
+import org.melodist.mobile.hyper.HyperOsCapability
+import org.melodist.mobile.hyper.ShizukuAuthStatus
+import org.melodist.mobile.hyper.ShizukuXmsfBypass
+import org.melodist.mobile.lyricisland.LyricIslandCoordinator
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.components.SettingsClickableRow
 import org.melodist.mobile.ui.components.SettingsGroupCard
@@ -195,8 +203,82 @@ fun SettingsPlaybackSection(
         // 歌词分组
         SettingsGroupTitle(title = "歌词")
         SettingsGroupCard {
+            val isHyperOs3 = remember(context) { HyperOsCapability.isHyperOs3(context) }
+            if (isHyperOs3) {
+                var shizukuStatus by remember { mutableStateOf(ShizukuXmsfBypass.getAuthStatus()) }
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner) {
+                    val observer =
+                        LifecycleEventObserver { _, event ->
+                            if (event == Lifecycle.Event.ON_RESUME) {
+                                val updated = ShizukuXmsfBypass.getAuthStatus()
+                                if (updated != shizukuStatus) {
+                                    shizukuStatus = updated
+                                    if (updated == ShizukuAuthStatus.GRANTED) {
+                                        LyricIslandCoordinator.onShizukuPermissionChanged()
+                                    }
+                                }
+                            }
+                        }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+                }
+
+                val hasFocusPermission =
+                    remember(context) { HyperOsCapability.hasFocusPermission(context) }
+                val shizukuText =
+                    when (shizukuStatus) {
+                        ShizukuAuthStatus.GRANTED -> "Shizuku 已授权"
+                        ShizukuAuthStatus.NOT_GRANTED -> "Shizuku 未授权"
+                        ShizukuAuthStatus.UNAVAILABLE -> "Shizuku 未启动"
+                    }
+                val hyperIslandSubtitle =
+                    when {
+                        !HyperOsCapability.hasNotificationPermission(context) -> {
+                            "缺少通知权限，无法显示超级岛歌词"
+                        }
+
+                        hasFocusPermission -> {
+                            "已获焦点权限 · $shizukuText"
+                        }
+
+                        shizukuStatus == ShizukuAuthStatus.GRANTED -> {
+                            "$shizukuText，播放时显示歌词"
+                        }
+
+                        shizukuStatus == ShizukuAuthStatus.NOT_GRANTED -> {
+                            "$shizukuText，开启将申请授权"
+                        }
+
+                        else -> {
+                            "未检测到 Shizuku，请先启动"
+                        }
+                    }
+
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.MusicNote,
+                    title = "Hyper 超级岛",
+                    subtitle = hyperIslandSubtitle,
+                    checked = settings.enableHyperSuperIsland,
+                    onCheckedChange = { enabled ->
+                        AppSettingsManager.setEnableHyperSuperIsland(enabled)
+                        if (enabled) {
+                            shizukuStatus = ShizukuXmsfBypass.getAuthStatus()
+                            if (shizukuStatus == ShizukuAuthStatus.NOT_GRANTED) {
+                                ShizukuXmsfBypass.requestPermission { granted ->
+                                    shizukuStatus = ShizukuXmsfBypass.getAuthStatus()
+                                    if (granted) {
+                                        LyricIslandCoordinator.onShizukuPermissionChanged()
+                                    }
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+
             val supportsLiveUpdate =
-                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.BAKLAVA
+                remember { HyperOsCapability.isLiveUpdateSupported() }
             SettingsSwitchRow(
                 icon = Icons.Rounded.MusicNote,
                 title = "实况歌词",

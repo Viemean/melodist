@@ -8,10 +8,16 @@ import android.util.Log
 import androidx.core.content.edit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 import rikka.shizuku.Shizuku
 import rikka.shizuku.ShizukuBinderWrapper
 import rikka.shizuku.SystemServiceHelper
-import java.lang.reflect.Method
+
+internal enum class ShizukuAuthStatus {
+    UNAVAILABLE,
+    NOT_GRANTED,
+    GRANTED,
+}
 
 /**
  * 被动式 Shizuku XMSF 网络阻断辅助器，仅在 Shizuku 已运行且已授权时生效。
@@ -24,15 +30,59 @@ internal object ShizukuXmsfBypass {
     private const val OEM_DENY_CHAIN = 9
     private const val RULE_DEFAULT = 0
     private const val RULE_DENY = 2
+    private const val REQ_CODE_SHIZUKU = 3603
 
     @Volatile
     private var hiddenApiExempted = false
 
-    fun isShizukuReady(): Boolean =
+    fun getAuthStatus(): ShizukuAuthStatus =
         runCatching {
-            Shizuku.pingBinder() &&
-                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
+            when {
+                !Shizuku.pingBinder() -> ShizukuAuthStatus.UNAVAILABLE
+                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED -> ShizukuAuthStatus.GRANTED
+                else -> ShizukuAuthStatus.NOT_GRANTED
+            }
+        }.getOrDefault(ShizukuAuthStatus.UNAVAILABLE)
+
+    fun isShizukuReady(): Boolean = getAuthStatus() == ShizukuAuthStatus.GRANTED
+
+    fun requestPermission(onResult: (Boolean) -> Unit) {
+        when (getAuthStatus()) {
+            ShizukuAuthStatus.GRANTED -> {
+                onResult(true)
+            }
+
+            ShizukuAuthStatus.UNAVAILABLE -> {
+                onResult(false)
+            }
+
+            ShizukuAuthStatus.NOT_GRANTED -> {
+                if (runCatching { Shizuku.isPreV11() }.getOrDefault(false)) {
+                    onResult(false)
+                    return
+                }
+                val listener =
+                    object : Shizuku.OnRequestPermissionResultListener {
+                        override fun onRequestPermissionResult(
+                            requestCode: Int,
+                            grantResult: Int,
+                        ) {
+                            if (requestCode != REQ_CODE_SHIZUKU) return
+                            Shizuku.removeRequestPermissionResultListener(this)
+                            onResult(grantResult == PackageManager.PERMISSION_GRANTED)
+                        }
+                    }
+                Shizuku.addRequestPermissionResultListener(listener)
+                runCatching {
+                    Shizuku.requestPermission(REQ_CODE_SHIZUKU)
+                }.onFailure { error ->
+                    Shizuku.removeRequestPermissionResultListener(listener)
+                    Log.w(TAG, "Failed to request Shizuku permission", error)
+                    onResult(false)
+                }
+            }
+        }
+    }
 
     fun isMarkedBlocked(context: Context): Boolean = prefs(context).getBoolean(KEY_BLOCKED, false)
 
@@ -145,9 +195,10 @@ internal object ShizukuXmsfBypass {
         uid: Int,
         rule: Int,
     ) {
+        val singleRuleNames = setOf("setUidFirewallRule", "setFirewallUidRule")
         val chainedMethod =
             service.javaClass.methods.firstOrNull { candidate ->
-                candidate.name == "setUidFirewallRule" &&
+                candidate.name in singleRuleNames &&
                     candidate.parameterTypes.size == 3 &&
                     candidate.parameterTypes.all { it == Int::class.javaPrimitiveType }
             }
@@ -156,9 +207,23 @@ internal object ShizukuXmsfBypass {
             return
         }
 
+        val batchRuleNames = setOf("setUidFirewallRules", "setFirewallUidRules")
+        val batchChainedMethod =
+            service.javaClass.methods.firstOrNull { candidate ->
+                candidate.name in batchRuleNames &&
+                    candidate.parameterTypes.size == 3 &&
+                    candidate.parameterTypes[0] == Int::class.javaPrimitiveType &&
+                    candidate.parameterTypes[1] == IntArray::class.java &&
+                    candidate.parameterTypes[2] == IntArray::class.java
+            }
+        if (batchChainedMethod != null) {
+            batchChainedMethod.invoke(service, chain, intArrayOf(uid), intArrayOf(rule))
+            return
+        }
+
         val legacyMethod =
             service.javaClass.methods.firstOrNull { candidate ->
-                candidate.name == "setUidFirewallRule" &&
+                candidate.name in singleRuleNames &&
                     candidate.parameterTypes.size == 2 &&
                     candidate.parameterTypes.all { it == Int::class.javaPrimitiveType }
             } ?: error("No compatible setUidFirewallRule method found on ${service.javaClass.name}")
@@ -168,31 +233,10 @@ internal object ShizukuXmsfBypass {
     private fun installHiddenApiExemptions() {
         if (hiddenApiExempted || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
         try {
-            val forName =
-                Class::class.java.getDeclaredMethod(
-                    "forName",
-                    String::class.java,
-                )
-            val getDeclaredMethod =
-                Class::class.java.getDeclaredMethod(
-                    "getDeclaredMethod",
-                    String::class.java,
-                    emptyArray<Class<*>>().javaClass,
-                )
-            val vmRuntimeClass = forName.invoke(null, "dalvik.system.VMRuntime") as Class<*>
-            val getRuntime =
-                getDeclaredMethod.invoke(vmRuntimeClass, "getRuntime", emptyArray<Class<*>>()) as Method
-            val setExemptions =
-                getDeclaredMethod.invoke(
-                    vmRuntimeClass,
-                    "setHiddenApiExemptions",
-                    arrayOf(emptyArray<String>().javaClass),
-                ) as Method
-            val runtime = getRuntime.invoke(null)
-            setExemptions.invoke(runtime, arrayOf("L"))
+            HiddenApiBypass.addHiddenApiExemptions("")
             hiddenApiExempted = true
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to install hidden API exemptions", e)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to install hidden API exemptions", t)
         }
     }
 

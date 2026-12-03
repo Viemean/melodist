@@ -32,6 +32,7 @@ uiautomator = "2.4.1"
 androidx-test-ext = "1.4.0-alpha04"
 androidx-test-runner = "1.8.0-alpha04"
 shizuku = "13.1.5"
+hiddenapibypass = "6.2"
 
 [libraries]
 androidx-media = { module = "androidx.media:media", version.ref = "androidx-media" }
@@ -81,6 +82,7 @@ androidx-test-runner = { module = "androidx.test:runner", version.ref = "android
 androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
 shizuku-api = { module = "dev.rikka.shizuku:api", version.ref = "shizuku" }
 shizuku-provider = { module = "dev.rikka.shizuku:provider", version.ref = "shizuku" }
+hiddenapibypass = { module = "org.lsposed.hiddenapibypass:hiddenapibypass", version.ref = "hiddenapibypass" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

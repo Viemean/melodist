@@ -144,7 +144,8 @@ data class AppSettings(
     // 播放与歌词
     val showBilingualLyrics: Boolean = true,
     val islandLyricTransOnly: Boolean = false,
-    val enableLiveUpdateLyrics: Boolean = true,
+    val enableLiveUpdateLyrics: Boolean = false,
+    val enableHyperSuperIsland: Boolean = true,
     val enableWordByWordAnim: Boolean = true,
     val keepScreenOnOnLyrics: Boolean = false,
     val lyricFontSize: LyricFontSize = LyricFontSize.Normal,
@@ -207,6 +208,7 @@ object AppSettingsManager {
     private const val KEY_BILINGUAL_TRANS = "bilingual_translation"
     private const val KEY_ISLAND_LYRIC_TRANS_ONLY = "island_lyric_trans_only"
     private const val KEY_LIVE_UPDATE_LYRICS = "live_update_lyrics"
+    private const val KEY_HYPER_SUPER_ISLAND = "hyper_super_island"
     private const val KEY_WORD_ANIM = "word_animation"
     private const val KEY_KEEP_SCREEN_ON_ON_LYRICS = "keep_screen_on_on_lyrics"
     private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"
@@ -286,7 +288,8 @@ object AppSettingsManager {
         val ignoreEmbedded = p.getBoolean(KEY_IGNORE_EMBEDDED_LYRICS, false)
         val bilingual = p.getBoolean(KEY_BILINGUAL_TRANS, true)
         val islandLyricTransOnly = p.getBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, false)
-        val liveUpdateLyrics = p.getBoolean(KEY_LIVE_UPDATE_LYRICS, true)
+        val liveUpdateLyrics = p.getBoolean(KEY_LIVE_UPDATE_LYRICS, false)
+        val hyperSuperIsland = p.getBoolean(KEY_HYPER_SUPER_ISLAND, true)
         val wordAnim = p.getBoolean(KEY_WORD_ANIM, true)
         val keepScreenOn = p.getBoolean(KEY_KEEP_SCREEN_ON_ON_LYRICS, false)
         val fontName = p.getString(KEY_LYRIC_FONT_SIZE, LyricFontSize.Normal.name) ?: LyricFontSize.Normal.name
@@ -354,6 +357,7 @@ object AppSettingsManager {
                 showBilingualLyrics = bilingual,
                 islandLyricTransOnly = islandLyricTransOnly,
                 enableLiveUpdateLyrics = liveUpdateLyrics,
+                enableHyperSuperIsland = hyperSuperIsland,
                 enableWordByWordAnim = wordAnim,
                 keepScreenOnOnLyrics = keepScreenOn,
                 lyricFontSize = font,
@@ -483,6 +487,11 @@ object AppSettingsManager {
     fun setEnableLiveUpdateLyrics(enable: Boolean) {
         _settings.value = _settings.value.copy(enableLiveUpdateLyrics = enable)
         prefs?.edit()?.putBoolean(KEY_LIVE_UPDATE_LYRICS, enable)?.apply()
+    }
+
+    fun setEnableHyperSuperIsland(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableHyperSuperIsland = enable)
+        prefs?.edit()?.putBoolean(KEY_HYPER_SUPER_ISLAND, enable)?.apply()
     }
 
     fun setEnableWordByWordAnimation(enable: Boolean) {

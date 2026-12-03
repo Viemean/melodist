@@ -14,6 +14,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.melodist.mobile.MainActivity
+import org.melodist.mobile.hyper.HyperOsCapability
 
 /**
  * Android 16+ (API 36+) 标准实况通知（Live Update）歌词发布器。
@@ -25,12 +26,14 @@ internal object LiveUpdateLyricPublisher {
     private const val NOTIFICATION_ID = 0x4D4C5501
     private const val DEFAULT_ACCENT_COLOR = 0xFF3482FF.toInt()
     private const val PROGRESS_SEGMENT_MAX = 100
+    private const val COMPACT_SLIDER_SEGMENTS = 4
     private const val REQ_CODE_OPEN_APP = 3601
 
     @Volatile
     private var isActive = false
 
     fun isAvailable(context: Context): Boolean {
+        if (!HyperOsCapability.isLiveUpdateSupported()) return false
         val hasPostPermission =
             Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
                 ContextCompat.checkSelfPermission(
@@ -81,7 +84,7 @@ internal object LiveUpdateLyricPublisher {
                 .setCategory(NotificationCompat.CATEGORY_TRANSPORT)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
-                .setColor(accentColor)
+                .setColor(HyperOsCapability.resolveLiveUpdateNotificationColor(accentColor))
 
         if (snapshot.transLyric.isNotBlank()) {
             builder
@@ -99,7 +102,15 @@ internal object LiveUpdateLyricPublisher {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
             builder.setRequestPromotedOngoing(true)
-            val shortText = LyricIslandHelper.truncateCapsuleText(snapshot.displayLyric)
+            val shortText =
+                if (HyperOsCapability.usesCompactProgressBarCapsule()) {
+                    formatCompactProgressBar(snapshot.progressPercent)
+                } else {
+                    LyricIslandHelper.truncateCapsuleText(
+                        text = snapshot.displayLyric,
+                        maxUnits = HyperOsCapability.resolveLiveUpdateCapsuleMaxUnits(),
+                    )
+                }
             if (shortText.isNotBlank()) {
                 builder.setShortCriticalText(shortText)
             }
@@ -125,6 +136,16 @@ internal object LiveUpdateLyricPublisher {
             Log.w(TAG, "Failed to cancel Live Update notification", e)
         }
         isActive = false
+    }
+
+    private fun formatCompactProgressBar(progressPercent: Int): String {
+        val clamped = progressPercent.coerceIn(0, PROGRESS_SEGMENT_MAX)
+        val filledCount =
+            ((clamped * COMPACT_SLIDER_SEGMENTS + PROGRESS_SEGMENT_MAX / 2) / PROGRESS_SEGMENT_MAX)
+                .coerceIn(0, COMPACT_SLIDER_SEGMENTS)
+        return CharArray(COMPACT_SLIDER_SEGMENTS) { index ->
+            if (index < filledCount) '━' else '─'
+        }.concatToString()
     }
 
     private fun applyProgressStyle(

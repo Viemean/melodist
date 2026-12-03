@@ -184,6 +184,7 @@ dependencies {
     // Shizuku API
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
+    implementation(libs.hiddenapibypass)
 
     // Baseline Profile Installer
     implementation(libs.androidx.profileinstaller)

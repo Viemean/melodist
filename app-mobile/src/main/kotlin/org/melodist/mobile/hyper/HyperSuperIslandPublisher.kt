@@ -7,9 +7,11 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.util.Log
+import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,6 +36,9 @@ internal object HyperSuperIslandPublisher {
     private const val NOTIFICATION_ID = 0x4D485901
     private const val XMSF_TIMED_CUT_MS = 2_500L
     private const val REQ_CODE_OPEN_APP = 3602
+    private const val DEFAULT_ACCENT_COLOR = 0xFF3482FF.toInt()
+    private const val MIN_ISLAND_ICON_LUMINANCE = 0.35
+    private const val ISLAND_ICON_WHITE_BLEND = 0.55f
     private const val EXTRA_FOCUS_PARAM = "miui.focus.param"
     private const val EXTRA_FOCUS_PICS = "miui.focus.pics"
     private const val KEY_PIC_APP = "miui.focus.pic_app"
@@ -72,12 +77,13 @@ internal object HyperSuperIslandPublisher {
     fun publish(
         context: Context,
         snapshot: LyricIslandSnapshot,
+        accentColor: Int = DEFAULT_ACCENT_COLOR,
     ) {
         if (unavailableForSession) return
         val appContext = context.applicationContext
         val notification =
             runCatching {
-                buildFocusNotification(appContext, snapshot)
+                buildFocusNotification(appContext, snapshot, accentColor)
             }.onFailure { error ->
                 if (error is LinkageError) {
                     unavailableForSession = true
@@ -171,6 +177,7 @@ internal object HyperSuperIslandPublisher {
     private fun buildFocusNotification(
         context: Context,
         snapshot: LyricIslandSnapshot,
+        accentColor: Int,
     ): Notification {
         val contentIntent =
             PendingIntent.getActivity(
@@ -182,20 +189,24 @@ internal object HyperSuperIslandPublisher {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
 
+        val islandIconColor = resolveIslandIconColor(accentColor)
+        val accentHex = String.format("#FF%06X", 0xFFFFFF and islandIconColor)
         val focusParam =
             HyperFocusV3PayloadBuilder.buildParamJson(
                 snapshot = snapshot,
                 packageName = context.packageName,
                 hasIslandArtwork = false,
+                accentHex = accentHex,
             )
         val picsBundle =
             Bundle().apply {
                 putParcelable(
                     KEY_PIC_APP,
-                    Icon.createWithResource(
-                        context,
-                        org.melodist.core.playback.R.drawable.ic_notification,
-                    ),
+                    Icon
+                        .createWithResource(
+                            context,
+                            org.melodist.core.playback.R.drawable.ic_notification,
+                        ).setTint(islandIconColor),
                 )
             }
         val focusExtras =
@@ -207,6 +218,7 @@ internal object HyperSuperIslandPublisher {
         return Notification
             .Builder(context, CHANNEL_ID)
             .setSmallIcon(org.melodist.core.playback.R.drawable.ic_notification)
+            .setColor(islandIconColor)
             .setContentTitle(snapshot.fullLyric)
             .setContentText(snapshot.subtitle)
             .setSubText(context.packageName)
@@ -215,6 +227,13 @@ internal object HyperSuperIslandPublisher {
             .setOnlyAlertOnce(true)
             .addExtras(focusExtras)
             .build()
+    }
+
+    private fun resolveIslandIconColor(accentColor: Int): Int {
+        if (ColorUtils.calculateLuminance(accentColor) >= MIN_ISLAND_ICON_LUMINANCE) {
+            return accentColor
+        }
+        return ColorUtils.blendARGB(accentColor, Color.WHITE, ISLAND_ICON_WHITE_BLEND)
     }
 
     private fun ensureChannel(notificationManager: NotificationManager) {

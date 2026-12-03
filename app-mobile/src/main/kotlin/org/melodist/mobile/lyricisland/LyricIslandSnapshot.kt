@@ -130,4 +130,43 @@ internal object LyricIslandHelper {
             builder.toString()
         }
     }
+
+    fun splitCapsuleText(
+        text: String,
+        leftMaxUnits: Int,
+        rightMaxUnits: Int,
+    ): Pair<String, String> {
+        val normalized = text.replace('\n', ' ').trim()
+        if (normalized.isEmpty() || leftMaxUnits <= 0) return "" to ""
+        val totalUnits = normalized.sumOf { if (it.code <= 0x7F) 1 else 2 }
+        if (totalUnits <= leftMaxUnits) {
+            return normalized to ""
+        }
+        val targetLeftUnits =
+            if (totalUnits <= leftMaxUnits + rightMaxUnits) {
+                ((totalUnits + 1) / 2).coerceAtMost(leftMaxUnits)
+            } else {
+                leftMaxUnits
+            }
+        var usedUnits = 0
+        var splitIndex = 0
+        while (splitIndex < normalized.length) {
+            val weight = if (normalized[splitIndex].code <= 0x7F) 1 else 2
+            if (usedUnits + weight > targetLeftUnits) break
+            usedUnits += weight
+            splitIndex++
+        }
+        if (splitIndex > 0 && normalized[splitIndex - 1].isLetterOrDigit() && normalized[splitIndex].isLetterOrDigit() &&
+            normalized[splitIndex - 1].code <= 0x7F && normalized[splitIndex].code <= 0x7F
+        ) {
+            val lastSpace = normalized.lastIndexOf(' ', splitIndex - 1)
+            if (lastSpace > 0) {
+                splitIndex = lastSpace
+            }
+        }
+        val left = normalized.substring(0, splitIndex).trimEnd()
+        val remaining = normalized.substring(splitIndex).trimStart()
+        val right = truncateCapsuleText(remaining, maxUnits = rightMaxUnits)
+        return left to right
+    }
 }

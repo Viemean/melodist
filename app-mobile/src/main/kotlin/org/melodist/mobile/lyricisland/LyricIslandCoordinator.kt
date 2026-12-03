@@ -92,10 +92,11 @@ object LyricIslandCoordinator {
                 val settingsFlow =
                     AppSettingsManager.settings
                         .map {
-                            Triple(
-                                it.enableLiveUpdateLyrics,
-                                it.showBilingualLyrics,
-                                it.islandLyricTransOnly,
+                            LyricIslandSettings(
+                                liveUpdateEnabled = it.enableLiveUpdateLyrics,
+                                hyperSuperIslandEnabled = it.enableHyperSuperIsland,
+                                showBilingualLyrics = it.showBilingualLyrics,
+                                translationOnly = it.islandLyricTransOnly,
                             )
                         }.distinctUntilChanged()
                 combine(trackFlow, timingFlow, settingsFlow) { track, timing, lyricSettings ->
@@ -106,9 +107,10 @@ object LyricIslandCoordinator {
                         positionMs = timing.first,
                         durationMs = timing.second,
                         offsetMs = timing.third,
-                        liveUpdateEnabled = lyricSettings.first,
-                        showBilingualLyrics = lyricSettings.second,
-                        translationOnly = lyricSettings.third,
+                        liveUpdateEnabled = lyricSettings.liveUpdateEnabled,
+                        hyperSuperIslandEnabled = lyricSettings.hyperSuperIslandEnabled,
+                        showBilingualLyrics = lyricSettings.showBilingualLyrics,
+                        translationOnly = lyricSettings.translationOnly,
                     )
                 }.collect { input ->
                     handlePlaybackUpdate(input)
@@ -144,11 +146,37 @@ object LyricIslandCoordinator {
             if (!input.liveUpdateEnabled) {
                 LiveUpdateLyricPublisher.dismiss(context)
             }
-            val effectiveDispatchKey = "${snapshot.dispatchKey}|${input.liveUpdateEnabled}"
+            if (!input.hyperSuperIslandEnabled) {
+                HyperSuperIslandPublisher.dismiss(context)
+            }
+            val effectiveDispatchKey =
+                "${snapshot.dispatchKey}|${input.liveUpdateEnabled}|${input.hyperSuperIslandEnabled}"
             if (effectiveDispatchKey != lastDispatchedKey) {
                 renderThrottled(context, snapshot)
             }
             ensureCoverLoaded(context, song, snapshot)
+        }
+    }
+
+    fun onShizukuPermissionChanged() {
+        if (appContext == null) return
+        scope.launch {
+            lastDispatchedKey = null
+            val settings = AppSettingsManager.settings.value
+            handlePlaybackUpdate(
+                PlaybackSnapshotInput(
+                    song = PlaybackManager.currentSong.value,
+                    isPlaying = PlaybackManager.isPlaying.value,
+                    lyrics = PlaybackManager.lyrics.value,
+                    positionMs = PlaybackManager.currentPositionMs.value,
+                    durationMs = PlaybackManager.durationMs.value,
+                    offsetMs = PlaybackManager.currentLyricOffsetMs.value,
+                    liveUpdateEnabled = settings.enableLiveUpdateLyrics,
+                    hyperSuperIslandEnabled = settings.enableHyperSuperIsland,
+                    showBilingualLyrics = settings.showBilingualLyrics,
+                    translationOnly = settings.islandLyricTransOnly,
+                ),
+            )
         }
     }
 
@@ -184,14 +212,23 @@ object LyricIslandCoordinator {
         context: Context,
         snapshot: LyricIslandSnapshot,
     ) {
-        val liveUpdateEnabled = AppSettingsManager.settings.value.enableLiveUpdateLyrics
-        lastDispatchedKey = "${snapshot.dispatchKey}|$liveUpdateEnabled"
+        val settings = AppSettingsManager.settings.value
+        val liveUpdateEnabled = settings.enableLiveUpdateLyrics
+        val hyperSuperIslandEnabled = settings.enableHyperSuperIsland
+        lastDispatchedKey = "${snapshot.dispatchKey}|$liveUpdateEnabled|$hyperSuperIslandEnabled"
         val coverKey = "${snapshot.songMid}|${snapshot.coverUrl}"
         val coverBitmap = if (coverKey == cachedCoverKey) cachedCoverBitmap else null
         val accentColor = if (coverKey == cachedCoverKey) cachedAccentColor else DEFAULT_ACCENT_COLOR
 
+        if (hyperSuperIslandEnabled && HyperSuperIslandPublisher.isAvailable(context)) {
+            LiveUpdateLyricPublisher.dismiss(context)
+            HyperSuperIslandPublisher.publish(context, snapshot, accentColor)
+            return
+        }
+
+        HyperSuperIslandPublisher.dismiss(context)
+
         if (liveUpdateEnabled && LiveUpdateLyricPublisher.isAvailable(context)) {
-            HyperSuperIslandPublisher.dismiss(context)
             LiveUpdateLyricPublisher.publish(
                 context = context,
                 snapshot = snapshot,
@@ -202,13 +239,6 @@ object LyricIslandCoordinator {
         }
 
         LiveUpdateLyricPublisher.dismiss(context)
-
-        if (HyperSuperIslandPublisher.isAvailable(context)) {
-            HyperSuperIslandPublisher.publish(context, snapshot)
-            return
-        }
-
-        HyperSuperIslandPublisher.dismiss(context)
     }
 
     private fun ensureCoverLoaded(
@@ -294,6 +324,13 @@ object LyricIslandCoordinator {
         HyperSuperIslandPublisher.dismiss(context)
     }
 
+    private data class LyricIslandSettings(
+        val liveUpdateEnabled: Boolean,
+        val hyperSuperIslandEnabled: Boolean,
+        val showBilingualLyrics: Boolean,
+        val translationOnly: Boolean,
+    )
+
     private data class PlaybackSnapshotInput(
         val song: Song?,
         val isPlaying: Boolean,
@@ -302,6 +339,7 @@ object LyricIslandCoordinator {
         val durationMs: Long,
         val offsetMs: Long,
         val liveUpdateEnabled: Boolean,
+        val hyperSuperIslandEnabled: Boolean,
         val showBilingualLyrics: Boolean,
         val translationOnly: Boolean,
     )
