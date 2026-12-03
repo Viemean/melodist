@@ -205,6 +205,18 @@ DEPENDENCY_MAP = {
             "google",
         )
     ],
+    "shizuku": [
+        (
+            "https://repo1.maven.org/maven2/dev/rikka/shizuku/api/maven-metadata.xml",
+            "central",
+        )
+    ],
+    "hiddenapibypass": [
+        (
+            "https://repo1.maven.org/maven2/org/lsposed/hiddenapibypass/hiddenapibypass/maven-metadata.xml",
+            "central",
+        )
+    ],
 }
 
 
