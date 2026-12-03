@@ -118,4 +118,17 @@ class AudioQualityTierTest {
         assertNull(AudioQualityTier.fromTierName(""))
         assertNull(AudioQualityTier.fromTierName("unknown_tier"))
     }
+
+    @Test
+    fun `isSpatialEncoded matches only multichannel and spatial coding tiers`() {
+        assertTrue(AudioQualityTier.Dolby.isSpatialEncoded)
+        assertTrue(AudioQualityTier.DtsX.isSpatialEncoded)
+        assertTrue(AudioQualityTier.Atmos.isSpatialEncoded)
+        assertFalse(AudioQualityTier.Premium.isSpatialEncoded)
+        assertFalse(AudioQualityTier.Master.isSpatialEncoded)
+        assertFalse(AudioQualityTier.HiRes.isSpatialEncoded)
+        assertFalse(AudioQualityTier.SQ.isSpatialEncoded)
+        assertFalse(AudioQualityTier.HQ.isSpatialEncoded)
+        assertFalse(AudioQualityTier.Standard.isSpatialEncoded)
+    }
 }

@@ -15,6 +15,12 @@ enum class AudioQualityTier {
     Standard,
     ;
 
+    /**
+     * 是否为多声道/空间编码轨道（杜比、DTS:X、全景声）。
+     */
+    val isSpatialEncoded: Boolean
+        get() = this == Dolby || this == DtsX || this == Atmos
+
     companion object {
         fun getStereoRank(tier: AudioQualityTier): Int =
             when (tier) {

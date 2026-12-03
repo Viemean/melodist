@@ -711,23 +711,34 @@ object PlaybackManager {
             scope.launch {
                 combine(
                     _currentSong,
+                    _currentTier,
                     org.melodist.data.AppSettingsManager.settings,
                     _usbBitPerfectStatus,
-                ) { song, settings, usbStatus ->
-                    Triple(song, settings, usbStatus)
+                ) { song, tier, settings, usbStatus ->
+                    val enabled =
+                        isLoudnessNormalizationActive(
+                            enabledInSettings = settings.enableLoudnessNormalization,
+                            isUsbStreaming = usbStatus.isStreaming,
+                            tier = tier,
+                        )
+                    song?.loudness to enabled
                 }.distinctUntilChanged()
-                    .collect { (song, settings, usbStatus) ->
-                        val enabled = settings.enableLoudnessNormalization && !usbStatus.isStreaming
-                        PlaybackEngineFactory.loudnessProcessor.updateGain(song?.loudness, enabled)
+                    .collect { (loudness, enabled) ->
+                        PlaybackEngineFactory.loudnessProcessor.updateGain(loudness, enabled)
                     }
             }
     }
 
     private fun updateLoudnessGain(song: Song?) {
-        val settings = org.melodist.data.AppSettingsManager.settings.value
-        val enabled = settings.enableLoudnessNormalization && !_usbBitPerfectStatus.value.isStreaming
+        val enabled = isLoudnessNormalizationActive()
         PlaybackEngineFactory.loudnessProcessor.updateGain(song?.loudness, enabled)
     }
+
+    private fun isLoudnessNormalizationActive(
+        enabledInSettings: Boolean = org.melodist.data.AppSettingsManager.settings.value.enableLoudnessNormalization,
+        isUsbStreaming: Boolean = _usbBitPerfectStatus.value.isStreaming,
+        tier: AudioQualityTier = _currentTier.value,
+    ): Boolean = enabledInSettings && !isUsbStreaming && !tier.isSpatialEncoded
 
     fun resetPlayerPipeline(restoreMediaItem: Boolean = true) = playerPipeline.resetPlayerPipeline(restoreMediaItem)
 

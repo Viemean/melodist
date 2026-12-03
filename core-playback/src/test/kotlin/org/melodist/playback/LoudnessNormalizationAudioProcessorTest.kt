@@ -54,4 +54,27 @@ class LoudnessNormalizationAudioProcessorTest {
         assertEquals(5000.0, output.short.toDouble(), 20.0)
         assertEquals(-5000.0, output.short.toDouble(), 20.0)
     }
+
+    @Test
+    fun `queueInput bypasses scaling for multichannel PCM input`() {
+        val processor = LoudnessNormalizationAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(48000, 6, C.ENCODING_PCM_16BIT))
+        processor.flush()
+        processor.updateGain(LoudnessInfo(gainDb = -10.0206f, peak = 1f), enabled = true)
+
+        val input =
+            ByteBuffer
+                .allocateDirect(12)
+                .order(ByteOrder.LITTLE_ENDIAN)
+        repeat(6) { idx ->
+            input.putShort(((idx + 1) * 1000).toShort())
+        }
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        repeat(6) { idx ->
+            assertEquals(((idx + 1) * 1000).toShort(), output.short)
+        }
+    }
 }

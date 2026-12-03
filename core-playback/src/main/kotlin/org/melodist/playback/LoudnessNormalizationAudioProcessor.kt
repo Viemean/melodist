@@ -43,7 +43,7 @@ class LoudnessNormalizationAudioProcessor : BaseAudioProcessor() {
 
         val gain = currentLinearGain
         val outputBuffer = replaceOutputBuffer(remaining)
-        if (gain == 1f) {
+        if (gain == 1f || inputAudioFormat.channelCount > STEREO_CHANNEL_COUNT) {
             outputBuffer.put(inputBuffer)
             outputBuffer.flip()
             return
@@ -135,6 +135,7 @@ class LoudnessNormalizationAudioProcessor : BaseAudioProcessor() {
     }
 
     companion object {
+        private const val STEREO_CHANNEL_COUNT = 2
         private const val TARGET_LUFS_OFFSET_DB = 4.0f
         private const val PEAK_CEILING_DB = -1.0f
         private const val MIN_GAIN_DB = -30f
