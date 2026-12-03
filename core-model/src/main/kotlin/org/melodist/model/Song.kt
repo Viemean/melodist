@@ -3,6 +3,13 @@ package org.melodist.model
 import kotlinx.serialization.Serializable
 
 @Serializable
+data class LoudnessInfo(
+    val gainDb: Float = 0f,
+    val peak: Float = 1f,
+    val lra: Float = 0f,
+)
+
+@Serializable
 data class Song(
     val songId: Long = 0,
     val songMid: String = "",
@@ -23,6 +30,7 @@ data class Song(
     val visualMid: String = "",
     val rawCoverUrl: String = "",
     val dateAdded: Long = 0L,
+    val loudness: LoudnessInfo? = null,
 ) {
     val effectiveMediaMid: String
         get() = mediaMid.ifBlank { songMid }

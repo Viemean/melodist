@@ -18,6 +18,8 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import org.melodist.data.AppSettingsManager
 
 object PlaybackEngineFactory {
+    val loudnessProcessor = LoudnessNormalizationAudioProcessor()
+
     fun createRenderersFactory(context: Context): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(context.applicationContext) {
             override fun buildAudioSink(
@@ -46,7 +48,7 @@ object PlaybackEngineFactory {
                     DefaultAudioSink
                         .Builder(context)
                         .setAudioCapabilities(audioCapabilities)
-                        .setAudioProcessors(emptyArray())
+                        .setAudioProcessors(arrayOf(loudnessProcessor))
                         .setEnableFloatOutput(shouldEnableFloat)
                         .setEnableAudioTrackPlaybackParams(if (isBitPerfect) false else enableAudioTrackPlaybackParams)
                 val defaultSink = builder.build()

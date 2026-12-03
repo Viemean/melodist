@@ -1,0 +1,55 @@
+package org.melodist.playback
+
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioProcessor
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Test
+import org.melodist.model.LoudnessInfo
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+
+class LoudnessNormalizationAudioProcessorTest {
+    @Test
+    fun `computeLinearGain returns 1 when disabled or loudness is null`() {
+        val sample = LoudnessInfo(gainDb = -10f, peak = 0.99f, lra = 4f)
+        assertEquals(1f, LoudnessNormalizationAudioProcessor.computeLinearGain(sample, enabled = false), 0.0001f)
+        assertEquals(1f, LoudnessNormalizationAudioProcessor.computeLinearGain(null, enabled = true), 0.0001f)
+    }
+
+    @Test
+    fun `computeLinearGain applies negative gain and peak clipping protection`() {
+        val attenuated = LoudnessNormalizationAudioProcessor.computeLinearGain(
+            LoudnessInfo(gainDb = -6.0206f, peak = 0.99f),
+            enabled = true,
+        )
+        assertEquals(0.5f, attenuated, 0.01f)
+
+        val peakClamped = LoudnessNormalizationAudioProcessor.computeLinearGain(
+            LoudnessInfo(gainDb = 6f, peak = 0.9f),
+            enabled = true,
+        )
+        assertTrue(peakClamped * 0.9f <= 1.001f)
+    }
+
+    @Test
+    fun `queueInput scales PCM 16-bit samples and clamps to Short range`() {
+        val processor = LoudnessNormalizationAudioProcessor()
+        processor.configure(AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
+        processor.flush()
+        processor.updateGain(LoudnessInfo(gainDb = -6.0206f, peak = 1f), enabled = true)
+
+        val input =
+            ByteBuffer
+                .allocateDirect(4)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .putShort(10000)
+                .putShort(-10000)
+        input.flip()
+
+        processor.queueInput(input)
+        val output = processor.output.order(ByteOrder.LITTLE_ENDIAN)
+        assertEquals(5000.0, output.short.toDouble(), 20.0)
+        assertEquals(-5000.0, output.short.toDouble(), 20.0)
+    }
+}

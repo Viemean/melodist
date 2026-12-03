@@ -177,6 +177,24 @@ class MusicApiService(
                     ?: track["switch"]?.jsonPrimitive?.longOrNull
                     ?: 0L
             val isUnavailable = (actionSwitch and ACTION_SWITCH_TAKEN_DOWN_BIT) != 0L
+            val volumeObj = track["volume"] as? JsonObject
+            val loudness =
+                if (volumeObj != null) {
+                    val gain = volumeObj["gain"]?.jsonPrimitive?.floatOrNull ?: 0f
+                    val peak = volumeObj["peak"]?.jsonPrimitive?.floatOrNull ?: 0f
+                    val lra = volumeObj["lra"]?.jsonPrimitive?.floatOrNull ?: 0f
+                    if (gain != 0f || peak > 0f || lra > 0f) {
+                        org.melodist.model.LoudnessInfo(
+                            gainDb = gain,
+                            peak = if (peak > 0f) peak else 1f,
+                            lra = lra,
+                        )
+                    } else {
+                        null
+                    }
+                } else {
+                    null
+                }
 
             return Song(
                 songId = songId,
@@ -194,6 +212,7 @@ class MusicApiService(
                 visualMid = visualMid,
                 isVip = isVip,
                 isUnavailable = isUnavailable,
+                loudness = loudness,
             )
         }
 

@@ -262,5 +262,15 @@ fun AudioQualityPanel(menuRequester: FocusRequester) {
                 AppSettingsManager.setEnableUsbExclusive(!settings.enableUsbExclusive)
             },
         )
+
+        SettingSwitchCard(
+            title = "响度均衡",
+            subtitle = "自动平衡不同曲目间的音量差异，音频直通时不生效",
+            checked = settings.enableLoudnessNormalization,
+            menuRequester = menuRequester,
+            onToggle = {
+                AppSettingsManager.setEnableLoudnessNormalization(!settings.enableLoudnessNormalization)
+            },
+        )
     }
 }

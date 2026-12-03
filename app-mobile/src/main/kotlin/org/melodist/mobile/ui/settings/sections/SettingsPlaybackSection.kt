@@ -161,6 +161,16 @@ fun SettingsPlaybackSection(
                 },
             )
 
+            SettingsSwitchRow(
+                icon = Icons.Rounded.GraphicEq,
+                title = "响度均衡",
+                subtitle = "自动平衡不同曲目间的音量差异，USB独占无法生效",
+                checked = settings.enableLoudnessNormalization,
+                onCheckedChange = {
+                    AppSettingsManager.setEnableLoudnessNormalization(it)
+                },
+            )
+
             var isBatteryWhitelisted by remember {
                 val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)

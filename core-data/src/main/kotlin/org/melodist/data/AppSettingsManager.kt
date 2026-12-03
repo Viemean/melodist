@@ -139,6 +139,7 @@ data class AppSettings(
     val enableUsbExclusive: Boolean = false,
     val enableUsbBitPerfect: Boolean = false,
     val enableUsbVolumeControl: Boolean = true,
+    val enableLoudnessNormalization: Boolean = false,
     val enableAutoMatchLyrics: Boolean = true,
     val ignoreEmbeddedLyrics: Boolean = false,
     // 播放与歌词
@@ -202,6 +203,7 @@ object AppSettingsManager {
     private const val KEY_USB_EXCLUSIVE = "usb_exclusive"
     private const val KEY_USB_BIT_PERFECT = "usb_bit_perfect"
     private const val KEY_USB_VOLUME_CONTROL = "usb_volume_control"
+    private const val KEY_ENABLE_LOUDNESS_NORMALIZATION = "enable_loudness_normalization"
     private const val KEY_ATMOS_PASSTHROUGH = "atmos_passthrough"
     private const val KEY_AUTO_MATCH_LYRICS = "auto_match_lyrics"
     private const val KEY_IGNORE_EMBEDDED_LYRICS = "ignore_embedded_lyrics"
@@ -284,6 +286,7 @@ object AppSettingsManager {
                 false
             }
         val usbVolumeControl = p.getBoolean(KEY_USB_VOLUME_CONTROL, true)
+        val loudnessNormalization = p.getBoolean(KEY_ENABLE_LOUDNESS_NORMALIZATION, false)
         val autoLyrics = p.getBoolean(KEY_AUTO_MATCH_LYRICS, true)
         val ignoreEmbedded = p.getBoolean(KEY_IGNORE_EMBEDDED_LYRICS, false)
         val bilingual = p.getBoolean(KEY_BILINGUAL_TRANS, true)
@@ -352,6 +355,7 @@ object AppSettingsManager {
                 enableUsbExclusive = usbExclusive,
                 enableUsbBitPerfect = usbBitPerfect,
                 enableUsbVolumeControl = usbVolumeControl,
+                enableLoudnessNormalization = loudnessNormalization,
                 enableAutoMatchLyrics = autoLyrics,
                 ignoreEmbeddedLyrics = ignoreEmbedded,
                 showBilingualLyrics = bilingual,
@@ -606,6 +610,11 @@ object AppSettingsManager {
     fun setEnableMcpServer(enable: Boolean) {
         _settings.value = _settings.value.copy(enableMcpServer = enable)
         prefs?.edit()?.putBoolean(KEY_ENABLE_MCP_SERVER, enable)?.apply()
+    }
+
+    fun setEnableLoudnessNormalization(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableLoudnessNormalization = enable)
+        prefs?.edit()?.putBoolean(KEY_ENABLE_LOUDNESS_NORMALIZATION, enable)?.apply()
     }
 
     fun setMcpAllowDelete(allow: Boolean) {

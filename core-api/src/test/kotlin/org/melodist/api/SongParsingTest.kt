@@ -183,4 +183,39 @@ class SongParsingTest {
         assertEquals("", song.album)
         assertEquals("", song.coverUrl)
     }
+
+    @Test
+    fun `parseSongFromElement extracts loudness info when volume is present`() {
+        val json =
+            """
+            {
+              "mid": "001ZbCPN0lJYkm",
+              "name": "Test Song",
+              "volume": { "gain": -10.169, "peak": 0.99, "lra": 4.048 }
+            }
+            """.trimIndent()
+
+        val song = MusicApiService.parseSongFromElement(Json.parseToJsonElement(json))
+        assertNotNull(song)
+        assertNotNull(song!!.loudness)
+        assertEquals(-10.169f, song.loudness!!.gainDb, 0.001f)
+        assertEquals(0.99f, song.loudness!!.peak, 0.001f)
+        assertEquals(4.048f, song.loudness!!.lra, 0.001f)
+    }
+
+    @Test
+    fun `parseSongFromElement treats all-zero volume as null loudness`() {
+        val json =
+            """
+            {
+              "mid": "001ZbCPN0lJYkm",
+              "name": "Zero Volume",
+              "volume": { "gain": 0, "peak": 0, "lra": 0 }
+            }
+            """.trimIndent()
+
+        val song = MusicApiService.parseSongFromElement(Json.parseToJsonElement(json))
+        assertNotNull(song)
+        assertEquals(null, song!!.loudness)
+    }
 }

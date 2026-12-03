@@ -714,7 +714,34 @@ object PlaybackManager {
         } else {
             updateUsbExclusiveRouting()
         }
+        startLoudnessObserver()
         startPlaybackService(context)
+    }
+
+    private var loudnessObserverJob: Job? = null
+
+    private fun startLoudnessObserver() {
+        if (loudnessObserverJob?.isActive == true) return
+        loudnessObserverJob =
+            scope.launch {
+                combine(
+                    _currentSong,
+                    org.melodist.data.AppSettingsManager.settings,
+                    _usbBitPerfectStatus,
+                ) { song, settings, usbStatus ->
+                    Triple(song, settings, usbStatus)
+                }.distinctUntilChanged()
+                    .collect { (song, settings, usbStatus) ->
+                        val enabled = settings.enableLoudnessNormalization && !usbStatus.isStreaming
+                        PlaybackEngineFactory.loudnessProcessor.updateGain(song?.loudness, enabled)
+                    }
+            }
+    }
+
+    private fun updateLoudnessGain(song: Song?) {
+        val settings = org.melodist.data.AppSettingsManager.settings.value
+        val enabled = settings.enableLoudnessNormalization && !_usbBitPerfectStatus.value.isStreaming
+        PlaybackEngineFactory.loudnessProcessor.updateGain(song?.loudness, enabled)
     }
 
     fun resetPlayerPipeline(restoreMediaItem: Boolean = true) = playerPipeline.resetPlayerPipeline(restoreMediaItem)
@@ -1166,6 +1193,7 @@ object PlaybackManager {
                 player.clearMediaItems()
 
                 val target = resolveTargetDeferred.await()
+                updateLoudnessGain(song)
 
                 PlaybackPlayerBinder.bindAndPlay(
                     player = player,
