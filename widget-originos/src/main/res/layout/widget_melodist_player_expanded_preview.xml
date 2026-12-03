@@ -124,7 +124,7 @@
                 android:includeFontPadding="false"
                 android:text="00:37"
                 android:textColor="@color/widget_preview_secondary"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
 
             <TextView
                 android:layout_width="wrap_content"
@@ -132,7 +132,7 @@
                 android:includeFontPadding="false"
                 android:text="02:54"
                 android:textColor="@color/widget_preview_secondary"
-                android:textSize="11sp" />
+                android:textSize="11.5sp" />
         </LinearLayout>
 
         <ProgressBar
@@ -158,6 +158,7 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.0"
                 android:maxLines="2"
                 android:text="ましてや all I need"
                 android:textColor="@color/widget_preview_primary"
@@ -167,13 +168,14 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="3dp"
+                android:layout_marginTop="4dp"
                 android:ellipsize="end"
                 android:includeFontPadding="false"
+                android:lineSpacingMultiplier="1.0"
                 android:maxLines="2"
                 android:text="更何况这就是我的所需"
-                android:textColor="@color/widget_preview_secondary"
-                android:textSize="14sp" />
+                android:textColor="@color/widget_preview_lyric_secondary"
+                android:textSize="14.5sp" />
         </LinearLayout>
     </LinearLayout>
 </FrameLayout>

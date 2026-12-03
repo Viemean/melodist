@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="widget_preview_primary">#FF1A1922</color>
-    <color name="widget_preview_secondary">#FF524F5E</color>
-    <color name="widget_preview_track">#381A1922</color>
+    <color name="widget_preview_primary">#FF1C1B24</color>
+    <color name="widget_preview_secondary">#FF3E3B49</color>
+    <color name="widget_preview_lyric_secondary">#D71C1B24</color>
+    <color name="widget_preview_track">#381C1B24</color>
 </resources>
