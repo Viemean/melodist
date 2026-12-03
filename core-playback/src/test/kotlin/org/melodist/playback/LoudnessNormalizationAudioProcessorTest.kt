@@ -18,18 +18,20 @@ class LoudnessNormalizationAudioProcessorTest {
     }
 
     @Test
-    fun `computeLinearGain applies negative gain and peak clipping protection`() {
+    fun `computeLinearGain applies -14 LUFS offset and peak ceiling protection`() {
+        // -10.0206 dB + 4.0 dB offset = -6.0206 dB => ~0.5 linear gain
         val attenuated = LoudnessNormalizationAudioProcessor.computeLinearGain(
-            LoudnessInfo(gainDb = -6.0206f, peak = 0.99f),
+            LoudnessInfo(gainDb = -10.0206f, peak = 0.99f),
             enabled = true,
         )
         assertEquals(0.5f, attenuated, 0.01f)
 
+        // Peak ceiling (-1.0 dBTP) keeps scaled peak <= 10^(-1/20) (~0.891)
         val peakClamped = LoudnessNormalizationAudioProcessor.computeLinearGain(
             LoudnessInfo(gainDb = 6f, peak = 0.9f),
             enabled = true,
         )
-        assertTrue(peakClamped * 0.9f <= 1.001f)
+        assertTrue(peakClamped * 0.9f <= 0.892f)
     }
 
     @Test
@@ -37,7 +39,7 @@ class LoudnessNormalizationAudioProcessorTest {
         val processor = LoudnessNormalizationAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
         processor.flush()
-        processor.updateGain(LoudnessInfo(gainDb = -6.0206f, peak = 1f), enabled = true)
+        processor.updateGain(LoudnessInfo(gainDb = -10.0206f, peak = 1f), enabled = true)
 
         val input =
             ByteBuffer

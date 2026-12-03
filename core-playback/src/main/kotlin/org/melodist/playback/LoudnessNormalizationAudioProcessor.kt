@@ -135,6 +135,8 @@ class LoudnessNormalizationAudioProcessor : BaseAudioProcessor() {
     }
 
     companion object {
+        private const val TARGET_LUFS_OFFSET_DB = 4.0f
+        private const val PEAK_CEILING_DB = -1.0f
         private const val MIN_GAIN_DB = -30f
         private const val MAX_GAIN_DB = 12f
         private const val GAIN_EPSILON = 0.001f
@@ -146,13 +148,14 @@ class LoudnessNormalizationAudioProcessor : BaseAudioProcessor() {
             enabled: Boolean,
         ): Float {
             if (!enabled || loudness == null) return 1f
+            val targetGainDb = loudness.gainDb + TARGET_LUFS_OFFSET_DB
             val maxSafeGainDb =
                 if (loudness.peak > 0f) {
-                    (-20.0 * log10(loudness.peak.toDouble())).toFloat()
+                    PEAK_CEILING_DB + (-20.0 * log10(loudness.peak.toDouble())).toFloat()
                 } else {
-                    0f
+                    PEAK_CEILING_DB
                 }
-            val effectiveGainDb = minOf(loudness.gainDb, maxSafeGainDb).coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
+            val effectiveGainDb = minOf(targetGainDb, maxSafeGainDb).coerceIn(MIN_GAIN_DB, MAX_GAIN_DB)
             val linear = 10.0.pow(effectiveGainDb / 20.0).toFloat()
             return if (abs(linear - 1f) < GAIN_EPSILON) 1f else linear
         }
