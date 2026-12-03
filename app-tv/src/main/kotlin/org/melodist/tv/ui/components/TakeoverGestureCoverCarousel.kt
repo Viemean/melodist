@@ -101,7 +101,7 @@ fun TakeoverGestureCoverCarousel(
     }
     var pendingTargetSongMid by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(actualCurrentSong?.songMid, prevSong?.songMid, nextSong?.songMid, centerSlotIndex) {
+    LaunchedEffect(actualCurrentSong, prevSong?.songMid, nextSong?.songMid, centerSlotIndex) {
         val target = pendingTargetSongMid
         if (target != null) {
             if (actualCurrentSong?.songMid == target) {
