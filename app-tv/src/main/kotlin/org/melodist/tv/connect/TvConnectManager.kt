@@ -2,6 +2,7 @@ package org.melodist.tv.connect
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.media.AudioManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -65,12 +66,20 @@ object TvConnectManager {
         get() = storageManager?.pairedDevicesFlow ?: MutableStateFlow(emptyList())
 
     private const val SERVER_PORT = 8765
+    private var appContext: Context? = null
     private var currentQueueSyncId: String? = null
     private val queueSyncChunks = java.util.concurrent.ConcurrentHashMap<Int, List<Song>>()
+
+    @Volatile
+    private var cachedRemoteVolume: Float? = null
+
+    @Volatile
+    private var lastObservedSystemStep: Int = -1
 
     fun init(context: Context) {
         if (storageManager != null) return
         val appContext = context.applicationContext
+        this.appContext = appContext
         val storage = ConnectStorageManager(appContext, DeviceType.TV)
         storageManager = storage
 
@@ -166,6 +175,8 @@ object TvConnectManager {
             var lastTier: AudioQualityTier? = null
             var lastIsFav = false
             var lastIsRadio = false
+            var lastVolume = -1f
+            var lastMaxRemoteVolume = -1f
             while (isActive) {
                 val s = connectServer ?: break
                 val dev = s.connectedDeviceFlow.value
@@ -179,6 +190,8 @@ object TvConnectManager {
                     val currentTier = PlaybackManager.currentTier.value
                     val isFav = PlaybackManager.isSongFavorite(currentSong?.songMid)
                     val isRadio = PlaybackManager.isRadioMode.value
+                    val volume = getSystemVolumeFraction()
+                    val maxRemoteVolume = maxRemoteVolumeFraction()
 
                     val songMid = currentSong?.songMid.orEmpty()
                     if (pos != lastPosition ||
@@ -188,7 +201,9 @@ object TvConnectManager {
                         isAod != lastAod ||
                         currentTier != lastTier ||
                         isFav != lastIsFav ||
-                        isRadio != lastIsRadio
+                        isRadio != lastIsRadio ||
+                        volume != lastVolume ||
+                        maxRemoteVolume != lastMaxRemoteVolume
                     ) {
                         lastPosition = pos
                         lastIsPlaying = isPlaying
@@ -198,6 +213,8 @@ object TvConnectManager {
                         lastTier = currentTier
                         lastIsFav = isFav
                         lastIsRadio = isRadio
+                        lastVolume = volume
+                        lastMaxRemoteVolume = maxRemoteVolume
 
                         s.broadcastPlayerState(
                             PlayerStateEvent(
@@ -205,6 +222,8 @@ object TvConnectManager {
                                 isPlaying = isPlaying,
                                 positionMs = pos,
                                 durationMs = dur,
+                                volume = volume,
+                                maxRemoteVolume = maxRemoteVolume,
                                 queueSize = PlaybackManager.playlist.value.size,
                                 currentIndex = PlaybackManager.currentIndex.value,
                                 loopMode = loopMode,
@@ -390,7 +409,8 @@ object TvConnectManager {
                 }
 
                 is TvIncomingCommand.SetVolume -> {
-                    PlaybackManager.setVolume(command.volume)
+                    setSystemVolumeFraction(command.volume)
+                    broadcastPlayerStateNow()
                 }
 
                 is TvIncomingCommand.TriggerAod -> {
@@ -458,6 +478,8 @@ object TvConnectManager {
                 isPlaying = PlaybackManager.isPlaying.value,
                 positionMs = PlaybackManager.currentPositionMs.value,
                 durationMs = PlaybackManager.durationMs.value,
+                volume = getSystemVolumeFraction(),
+                maxRemoteVolume = maxRemoteVolumeFraction(),
                 queueSize = PlaybackManager.playlist.value.size,
                 currentIndex = PlaybackManager.currentIndex.value,
                 loopMode = PlaybackManager.loopMode.value.name,
@@ -480,6 +502,39 @@ object TvConnectManager {
                 currentIndex = PlaybackManager.currentIndex.value,
             ),
         )
+    }
+
+    private fun getSystemVolumeFraction(): Float {
+        val ctx = appContext ?: return 0.2f
+        val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return 0.2f
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        if (current != lastObservedSystemStep) {
+            lastObservedSystemStep = current
+            cachedRemoteVolume = (current.toFloat() / max).coerceIn(0f, 1f)
+        }
+        return cachedRemoteVolume ?: (current.toFloat() / max).coerceIn(0f, 1f)
+    }
+
+    private fun maxRemoteVolumeFraction(): Float =
+        (
+            org.melodist.data.AppSettingsManager.settings.value.tvRemoteMaxVolumePercent
+                .coerceIn(10, 100) / 100f
+        )
+
+    private fun setSystemVolumeFraction(volume: Float) {
+        val ctx = appContext ?: return
+        val clamped = volume.coerceIn(0f, maxRemoteVolumeFraction())
+        cachedRemoteVolume = clamped
+        val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val targetStep =
+            kotlin.math
+                .round(clamped * max)
+                .toInt()
+                .coerceIn(0, max)
+        lastObservedSystemStep = targetStep
+        audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, targetStep, 0)
     }
 
     private fun generateRandomPin(): String = "%06d".format(Random.nextInt(100000, 999999))

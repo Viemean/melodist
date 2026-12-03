@@ -49,7 +49,6 @@ object TvDlnaRendererManager : DlnaDmrHandler {
     private const val PREFS_NAME = "melodist_tv_dlna"
     private const val KEY_UDN = "dlna_udn"
     private const val PREFERRED_PORT = 49152
-    private const val MAX_DLNA_VOLUME_PERCENT = 25
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
 
@@ -433,7 +432,10 @@ object TvDlnaRendererManager : DlnaDmrHandler {
 
     override suspend fun setVolume(volume: Int) {
         val ctx = appContext ?: return
-        val clamped = volume.coerceIn(0, MAX_DLNA_VOLUME_PERCENT)
+        val maxPercent =
+            AppSettingsManager.settings.value.tvRemoteMaxVolumePercent
+                .coerceIn(10, 100)
+        val clamped = volume.coerceIn(0, maxPercent)
         cachedVolumePercent = clamped
         val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)

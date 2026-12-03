@@ -195,6 +195,7 @@ data class PlayerStateEvent(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val volume: Float = 1.0f,
+    val maxRemoteVolume: Float = 1.0f,
     val queueSize: Int = 0,
     val currentIndex: Int = -1,
     val loopMode: String = "ListRepeat",

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -342,7 +343,7 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column {
+            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                 Text(
                     text = "远程互联与播控",
                     fontSize = 24.sp,
@@ -353,10 +354,12 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                     text = "通过手机扫描二维码或局域网发现连接，实现双端接力与遥控同步",
                     fontSize = 14.sp,
                     color = MelodistColors.TextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
@@ -374,41 +377,71 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                 ) {
                     val statusText =
                         when {
-                            !settings.enableTvDlnaRenderer -> "DLNA 接收: 已关闭"
-                            dlnaActive -> "DLNA 投屏中 · $dlnaName"
-                            dlnaRunning -> "DLNA 接收: 已开启 (:$dlnaPort)"
-                            else -> "DLNA 接收: 启动中"
+                            !settings.enableTvDlnaRenderer -> "DLNA: 关"
+                            dlnaActive -> "DLNA: 投屏中"
+                            dlnaRunning -> "DLNA: 开 (:$dlnaPort)"
+                            else -> "DLNA: 启动中"
                         }
                     Text(
                         text = statusText,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+                Button(
+                    onClick = {
+                        val nextMax =
+                            when (settings.tvRemoteMaxVolumePercent) {
+                                25 -> 50
+                                50 -> 75
+                                75 -> 100
+                                else -> 25
+                            }
+                        AppSettingsManager.setTvRemoteMaxVolumePercent(nextMax)
+                    },
+                    colors =
+                        ButtonDefaults.colors(
+                            containerColor = Color.White.copy(alpha = 0.08f),
+                            focusedContainerColor = Color.White,
+                        ),
+                ) {
+                    Text(
+                        text = "音量上限: ${settings.tvRemoteMaxVolumePercent}%",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
                 if (connectedDevice != null) {
                     Box(
                         modifier =
                             Modifier
+                                .widthIn(max = 200.dp)
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(Color(0xFF2E7D32).copy(alpha = 0.2f))
                                 .border(BorderStroke(1.dp, Color(0xFF4CAF50)), RoundedCornerShape(8.dp))
-                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
                                 Icons.Filled.PhoneAndroid,
                                 contentDescription = null,
                                 tint = Color(0xFF81C784),
-                                modifier = Modifier.size(18.dp),
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "已连接: ${connectedDevice?.name}",
+                                text = connectedDevice?.name.orEmpty(),
                                 color = Color(0xFF81C784),
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                     }

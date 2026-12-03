@@ -230,6 +230,7 @@ WebSocket 数据帧 JSON 结构：
     "positionMs": <position_ms>,
     "durationMs": <duration_ms>,
     "volume": <float_volume>,
+    "maxRemoteVolume": <float_max_remote_volume>,
     "queueSize": <queue_size>,
     "currentIndex": <current_index>,
     "loopMode": "ListRepeat",

@@ -173,6 +173,7 @@ data class AppSettings(
     val mcpServerPort: Int = 8090,
     // TV 端 DLNA DMR 接收
     val enableTvDlnaRenderer: Boolean = true,
+    val tvRemoteMaxVolumePercent: Int = 50,
 ) {
     // 向后兼容旧字段引用
     val enableAtmosPassthrough: Boolean get() = enableAudioPassthrough
@@ -233,6 +234,7 @@ object AppSettingsManager {
     private const val KEY_MCP_AUTH_TOKEN = "mcp_auth_token"
     private const val KEY_MCP_SERVER_PORT = "mcp_server_port"
     private const val KEY_ENABLE_TV_DLNA_RENDERER = "enable_tv_dlna_renderer"
+    private const val KEY_TV_REMOTE_MAX_VOLUME_PERCENT = "tv_remote_max_volume_percent"
 
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -341,6 +343,7 @@ object AppSettingsManager {
         }
         val mcpPort = p.getInt(KEY_MCP_SERVER_PORT, 8090)
         val enableTvDlna = p.getBoolean(KEY_ENABLE_TV_DLNA_RENDERER, true)
+        val tvRemoteMaxVol = p.getInt(KEY_TV_REMOTE_MAX_VOLUME_PERCENT, 50).coerceIn(10, 100)
 
         _settings.value =
             AppSettings(
@@ -378,6 +381,7 @@ object AppSettingsManager {
                 mcpAuthToken = mcpToken,
                 mcpServerPort = mcpPort,
                 enableTvDlnaRenderer = enableTvDlna,
+                tvRemoteMaxVolumePercent = tvRemoteMaxVol,
             )
     }
 
@@ -609,6 +613,12 @@ object AppSettingsManager {
     fun setEnableTvDlnaRenderer(enable: Boolean) {
         _settings.value = _settings.value.copy(enableTvDlnaRenderer = enable)
         prefs?.edit()?.putBoolean(KEY_ENABLE_TV_DLNA_RENDERER, enable)?.apply()
+    }
+
+    fun setTvRemoteMaxVolumePercent(percent: Int) {
+        val clamped = percent.coerceIn(10, 100)
+        _settings.value = _settings.value.copy(tvRemoteMaxVolumePercent = clamped)
+        prefs?.edit()?.putInt(KEY_TV_REMOTE_MAX_VOLUME_PERCENT, clamped)?.apply()
     }
 
     fun setMcpAllowDelete(allow: Boolean) {

@@ -937,6 +937,11 @@ object MobileConnectManager {
 
     fun tvSeekTo(positionMs: Long) = connectClient?.seekTo(positionMs)
 
+    fun tvSetVolume(volume: Float) {
+        val maxVol = (_tvPlayerState.value?.maxRemoteVolume ?: 1.0f).coerceIn(0.05f, 1.0f)
+        connectClient?.setVolume(volume.coerceIn(0f, maxVol))
+    }
+
     fun tvCycleLoopMode() = connectClient?.cycleLoopMode()
 
     fun tvSwitchTier(tier: AudioQualityTier) = connectClient?.switchTier(tier)

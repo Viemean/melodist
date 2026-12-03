@@ -1,6 +1,7 @@
 package org.melodist.mobile.ui.connect.components
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +19,9 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Edit
@@ -50,6 +54,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -70,6 +75,7 @@ import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.getQualityBadgeLabel
 import org.melodist.mobile.ui.player.components.formatPlayerTime
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
+import kotlin.math.roundToInt
 
 /**
  * 远程控制主卡片组件（包含连接状态条、远端播放曲目行、进度条拖拽与多媒体播放控制器）
@@ -94,6 +100,7 @@ fun RemotePlaybackControlCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            var showVolumeSlider by remember { mutableStateOf(false) }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -137,6 +144,29 @@ fun RemotePlaybackControlCard(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    if (connectionState is MobileConnectionState.Paired && tvPlayerState != null) {
+                        val headerVol = (tvPlayerState.volume.coerceIn(0f, 1f) * 100f).roundToInt()
+                        val headerIcon =
+                            when {
+                                tvPlayerState.volume <= 0.005f -> Icons.AutoMirrored.Rounded.VolumeOff
+                                tvPlayerState.volume < tvPlayerState.maxRemoteVolume * 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            }
+                        FilledTonalButton(
+                            onClick = { showVolumeSlider = !showVolumeSlider },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.height(30.dp),
+                        ) {
+                            Icon(
+                                imageVector = headerIcon,
+                                contentDescription = "音量调节",
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("$headerVol%", fontSize = 11.sp)
+                        }
+                    }
                     if (connectionState is MobileConnectionState.Paired) {
                         FilledTonalButton(
                             onClick = {
@@ -294,126 +324,218 @@ fun RemotePlaybackControlCard(
                 val playPauseContainerColor = MaterialTheme.colorScheme.primary
                 val playPauseContentColor = MaterialTheme.colorScheme.onPrimary
 
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val tvLoopMode = tvPlayerState.loopMode
-                    val loopIcon =
-                        when (tvLoopMode) {
-                            "SingleRepeat" -> Icons.Rounded.RepeatOne
-                            "Shuffle" -> Icons.Rounded.Shuffle
-                            else -> Icons.Rounded.Repeat
-                        }
-                    val loopDesc =
-                        when (tvLoopMode) {
-                            "SingleRepeat" -> "单曲循环"
-                            "Shuffle" -> "随机播放"
-                            else -> "列表循环"
-                        }
-                    IconButton(
-                        onClick = { MobileConnectManager.tvCycleLoopMode() },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = loopIcon,
-                            contentDescription = loopDesc,
-                            tint =
-                                if (tvLoopMode == "SingleRepeat") {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
-                                },
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-
-                    // 上一首
-                    IconButton(
-                        onClick = { MobileConnectManager.tvPrev() },
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipPrevious,
-                            contentDescription = "上一首",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-
-                    FilledIconButton(
-                        onClick = {
-                            if (tvPlayerState.isPlaying) {
-                                MobileConnectManager.tvPause()
-                            } else {
-                                MobileConnectManager.tvResume()
-                            }
-                        },
-                        shape = RoundedCornerShape(16.dp),
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Row(
                         modifier =
                             Modifier
-                                .size(54.dp)
-                                .shadow(
-                                    elevation = 4.dp,
-                                    shape = RoundedCornerShape(16.dp),
-                                    spotColor = playPauseContainerColor.copy(alpha = if (isDark) 0.38f else 0.22f),
-                                    ambientColor = playPauseContainerColor.copy(alpha = 0.08f),
-                                    clip = false,
-                                ),
-                        colors =
-                            IconButtonDefaults.filledIconButtonColors(
-                                containerColor = playPauseContainerColor,
-                                contentColor = playPauseContentColor,
-                            ),
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Icon(
-                            imageVector = if (tvPlayerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (tvPlayerState.isPlaying) "暂停" else "播放",
-                            modifier = Modifier.size(30.dp),
-                        )
-                    }
-
-                    // 下一首
-                    IconButton(
-                        onClick = { MobileConnectManager.tvNext() },
-                        modifier = Modifier.size(42.dp),
-                    ) {
-                        Icon(
-                            Icons.Rounded.SkipNext,
-                            contentDescription = "下一首",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-
-                    val currentTvTier = tvPlayerState.currentTier ?: curSong.currentTier
-                    val isTvLocalOrWebDav = curSong.isLocal || curSong.isWebDav || !curSong.localFilePath.isNullOrBlank()
-                    Surface(
-                        onClick = { if (!isTvLocalOrWebDav) onRequestTvQualitySheet() },
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color.Transparent,
-                        modifier = Modifier.widthIn(min = 36.dp).height(36.dp),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.padding(horizontal = 4.dp),
+                        val tvLoopMode = tvPlayerState.loopMode
+                        val loopIcon =
+                            when (tvLoopMode) {
+                                "SingleRepeat" -> Icons.Rounded.RepeatOne
+                                "Shuffle" -> Icons.Rounded.Shuffle
+                                else -> Icons.Rounded.Repeat
+                            }
+                        val loopDesc =
+                            when (tvLoopMode) {
+                                "SingleRepeat" -> "单曲循环"
+                                "Shuffle" -> "随机播放"
+                                else -> "列表循环"
+                            }
+                        IconButton(
+                            onClick = { MobileConnectManager.tvCycleLoopMode() },
+                            modifier = Modifier.size(36.dp),
                         ) {
-                            Text(
-                                text =
-                                    if (currentTvTier == org.melodist.model.AudioQualityTier.DtsX) {
-                                        "DTS"
+                            Icon(
+                                imageVector = loopIcon,
+                                contentDescription = loopDesc,
+                                tint =
+                                    if (tvLoopMode == "SingleRepeat") {
+                                        MaterialTheme.colorScheme.primary
                                     } else {
-                                        getQualityBadgeLabel(currentTvTier)
+                                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.72f)
                                     },
-                                maxLines = 1,
-                                softWrap = false,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        // 上一首
+                        IconButton(
+                            onClick = { MobileConnectManager.tvPrev() },
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipPrevious,
+                                contentDescription = "上一首",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+
+                        FilledIconButton(
+                            onClick = {
+                                if (tvPlayerState.isPlaying) {
+                                    MobileConnectManager.tvPause()
+                                } else {
+                                    MobileConnectManager.tvResume()
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier =
+                                Modifier
+                                    .size(54.dp)
+                                    .shadow(
+                                        elevation = 4.dp,
+                                        shape = RoundedCornerShape(16.dp),
+                                        spotColor = playPauseContainerColor.copy(alpha = if (isDark) 0.38f else 0.22f),
+                                        ambientColor = playPauseContainerColor.copy(alpha = 0.08f),
+                                        clip = false,
+                                    ),
+                            colors =
+                                IconButtonDefaults.filledIconButtonColors(
+                                    containerColor = playPauseContainerColor,
+                                    contentColor = playPauseContentColor,
+                                ),
+                        ) {
+                            Icon(
+                                imageVector = if (tvPlayerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (tvPlayerState.isPlaying) "暂停" else "播放",
+                                modifier = Modifier.size(30.dp),
+                            )
+                        }
+
+                        // 下一首
+                        IconButton(
+                            onClick = { MobileConnectManager.tvNext() },
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Icon(
+                                Icons.Rounded.SkipNext,
+                                contentDescription = "下一首",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(26.dp),
+                            )
+                        }
+
+                        val currentTvTier = tvPlayerState.currentTier ?: curSong.currentTier
+                        val isTvLocalOrWebDav = curSong.isLocal || curSong.isWebDav || !curSong.localFilePath.isNullOrBlank()
+                        Surface(
+                            onClick = { if (!isTvLocalOrWebDav) onRequestTvQualitySheet() },
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.Transparent,
+                            modifier = Modifier.widthIn(min = 36.dp).height(36.dp),
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            ) {
+                                Text(
+                                    text =
+                                        if (currentTvTier == org.melodist.model.AudioQualityTier.DtsX) {
+                                            "DTS"
+                                        } else {
+                                            getQualityBadgeLabel(currentTvTier)
+                                        },
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    AnimatedVisibility(visible = showVolumeSlider) {
+                        // 远程音量控制条（上限由 TV 端 maxRemoteVolume 约束）
+                        val maxRemoteVolume = tvPlayerState.maxRemoteVolume.coerceIn(0.05f, 1f)
+                        var isDraggingVolume by remember { mutableStateOf(false) }
+                        var draggingVolumeValue by remember { mutableFloatStateOf(tvPlayerState.volume.coerceIn(0f, maxRemoteVolume)) }
+                        var lastNonZeroVolume by remember { mutableFloatStateOf(0.15f.coerceAtMost(maxRemoteVolume)) }
+                        var lastVolumeSendMs by remember { mutableLongStateOf(0L) }
+
+                        val currentRemoteVolume = tvPlayerState.volume.coerceIn(0f, 1f)
+                        if (currentRemoteVolume > 0.005f) {
+                            lastNonZeroVolume = currentRemoteVolume.coerceAtMost(maxRemoteVolume)
+                        }
+                        val displayVolume = if (isDraggingVolume) draggingVolumeValue else currentRemoteVolume
+                        val sliderVolume = displayVolume.coerceIn(0f, maxRemoteVolume)
+
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            IconButton(
+                                onClick = {
+                                    val nextVol = if (currentRemoteVolume > 0.005f) 0f else lastNonZeroVolume
+                                    draggingVolumeValue = nextVol
+                                    MobileConnectManager.tvSetVolume(nextVol)
+                                },
+                                modifier = Modifier.size(30.dp),
+                            ) {
+                                val volumeIcon =
+                                    when {
+                                        displayVolume <= 0.005f -> Icons.AutoMirrored.Rounded.VolumeOff
+                                        displayVolume < maxRemoteVolume * 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                                    }
+                                Icon(
+                                    imageVector = volumeIcon,
+                                    contentDescription = if (displayVolume <= 0.005f) "取消静音" else "静音",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+
+                            val volumeFraction = (sliderVolume / maxRemoteVolume).coerceIn(0f, 1f)
+                            val volumeSliderState = rememberSliderState(volumeFraction)
+                            LaunchedEffect(volumeFraction, isDraggingVolume) {
+                                if (!isDraggingVolume) {
+                                    volumeSliderState.value = volumeFraction
+                                }
+                            }
+
+                            Slider(
+                                state = volumeSliderState,
+                                onValueChange = { nextFraction ->
+                                    val clamped = (nextFraction * maxRemoteVolume).coerceIn(0f, maxRemoteVolume)
+                                    isDraggingVolume = true
+                                    draggingVolumeValue = clamped
+                                    val now = System.currentTimeMillis()
+                                    if (now - lastVolumeSendMs >= 80L) {
+                                        lastVolumeSendMs = now
+                                        MobileConnectManager.tvSetVolume(clamped)
+                                    }
+                                },
+                                onValueChangeFinished = {
+                                    isDraggingVolume = false
+                                    MobileConnectManager.tvSetVolume(draggingVolumeValue)
+                                },
+                                colors =
+                                    SliderDefaults.colors(
+                                        thumbColor = MaterialTheme.colorScheme.primary,
+                                        activeTrackColor = MaterialTheme.colorScheme.primary,
+                                        inactiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                                    ),
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .height(22.dp),
+                            )
+
+                            Text(
+                                text = "${(displayVolume * 100f).roundToInt()}%",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.widthIn(min = 34.dp),
                             )
                         }
                     }
