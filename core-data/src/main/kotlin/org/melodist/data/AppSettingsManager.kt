@@ -171,6 +171,8 @@ data class AppSettings(
     val mcpAllowDelete: Boolean = false,
     val mcpAuthToken: String = "",
     val mcpServerPort: Int = 8090,
+    // TV 端 DLNA DMR 接收
+    val enableTvDlnaRenderer: Boolean = true,
 ) {
     // 向后兼容旧字段引用
     val enableAtmosPassthrough: Boolean get() = enableAudioPassthrough
@@ -230,6 +232,7 @@ object AppSettingsManager {
     private const val KEY_MCP_ALLOW_DELETE = "mcp_allow_delete"
     private const val KEY_MCP_AUTH_TOKEN = "mcp_auth_token"
     private const val KEY_MCP_SERVER_PORT = "mcp_server_port"
+    private const val KEY_ENABLE_TV_DLNA_RENDERER = "enable_tv_dlna_renderer"
 
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -337,6 +340,7 @@ object AppSettingsManager {
             p.edit().putString(KEY_MCP_AUTH_TOKEN, mcpToken).apply()
         }
         val mcpPort = p.getInt(KEY_MCP_SERVER_PORT, 8090)
+        val enableTvDlna = p.getBoolean(KEY_ENABLE_TV_DLNA_RENDERER, true)
 
         _settings.value =
             AppSettings(
@@ -373,6 +377,7 @@ object AppSettingsManager {
                 mcpAllowDelete = mcpAllowDelete,
                 mcpAuthToken = mcpToken,
                 mcpServerPort = mcpPort,
+                enableTvDlnaRenderer = enableTvDlna,
             )
     }
 
@@ -599,6 +604,11 @@ object AppSettingsManager {
     fun setEnableLoudnessNormalization(enable: Boolean) {
         _settings.value = _settings.value.copy(enableLoudnessNormalization = enable)
         prefs?.edit()?.putBoolean(KEY_ENABLE_LOUDNESS_NORMALIZATION, enable)?.apply()
+    }
+
+    fun setEnableTvDlnaRenderer(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableTvDlnaRenderer = enable)
+        prefs?.edit()?.putBoolean(KEY_ENABLE_TV_DLNA_RENDERER, enable)?.apply()
     }
 
     fun setMcpAllowDelete(allow: Boolean) {

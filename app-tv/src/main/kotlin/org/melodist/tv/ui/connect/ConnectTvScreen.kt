@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.*
 import org.melodist.core.connect.model.ConnectDevice
+import org.melodist.data.AppSettingsManager
 import org.melodist.tv.connect.TvConnectManager
+import org.melodist.tv.connect.TvDlnaRendererManager
 import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
@@ -50,6 +52,11 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
     val connectedDevice by TvConnectManager.connectedDevice.collectAsState()
     val pairedDevices by TvConnectManager.pairedDevices.collectAsState()
     val pendingPairRequest by TvConnectManager.pendingPairFlow.collectAsState()
+    val settings by AppSettingsManager.settings.collectAsState()
+    val dlnaRunning by TvDlnaRendererManager.isServiceRunning.collectAsState()
+    val dlnaActive by TvDlnaRendererManager.isDlnaActive.collectAsState()
+    val dlnaPort by TvDlnaRendererManager.dlnaPort.collectAsState()
+    val dlnaName by TvDlnaRendererManager.deviceName.collectAsState()
 
     val refreshButtonRequester = remember { FocusRequester() }
     var showIpConfigDialog by remember { mutableStateOf(false) }
@@ -348,31 +355,62 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                     color = MelodistColors.TextSecondary,
                 )
             }
-            if (connectedDevice != null) {
-                Box(
-                    modifier =
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF2E7D32).copy(alpha = 0.2f))
-                            .border(BorderStroke(1.dp, Color(0xFF4CAF50)), RoundedCornerShape(8.dp))
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Button(
+                    onClick = { AppSettingsManager.setEnableTvDlnaRenderer(!settings.enableTvDlnaRenderer) },
+                    colors =
+                        ButtonDefaults.colors(
+                            containerColor =
+                                if (dlnaRunning) {
+                                    Color(0xFF1565C0).copy(alpha = 0.25f)
+                                } else {
+                                    Color.White.copy(alpha = 0.08f)
+                                },
+                            focusedContainerColor = Color.White,
+                        ),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    val statusText =
+                        when {
+                            !settings.enableTvDlnaRenderer -> "DLNA 接收: 已关闭"
+                            dlnaActive -> "DLNA 投屏中 · $dlnaName"
+                            dlnaRunning -> "DLNA 接收: 已开启 (:$dlnaPort)"
+                            else -> "DLNA 接收: 启动中"
+                        }
+                    Text(
+                        text = statusText,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+                if (connectedDevice != null) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFF2E7D32).copy(alpha = 0.2f))
+                                .border(BorderStroke(1.dp, Color(0xFF4CAF50)), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
                     ) {
-                        Icon(
-                            Icons.Filled.PhoneAndroid,
-                            contentDescription = null,
-                            tint = Color(0xFF81C784),
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text(
-                            text = "已连接: ${connectedDevice?.name}",
-                            color = Color(0xFF81C784),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.PhoneAndroid,
+                                contentDescription = null,
+                                tint = Color(0xFF81C784),
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Text(
+                                text = "已连接: ${connectedDevice?.name}",
+                                color = Color(0xFF81C784),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
                     }
                 }
             }

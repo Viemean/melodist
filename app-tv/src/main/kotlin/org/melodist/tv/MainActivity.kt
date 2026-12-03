@@ -244,6 +244,8 @@ class MainActivity : ComponentActivity() {
             .init(this)
         ScreenSaverManager.init()
         TvConnectManager.init(this)
+        org.melodist.tv.connect.TvDlnaRendererManager
+            .init(this)
         checkAndRequestStoragePermissions()
 
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -363,6 +365,12 @@ class MainActivity : ComponentActivity() {
 
                         LaunchedEffect(Unit) {
                             TvConnectManager.navigateToPlayerEvent.collect {
+                                navigateTo(TvScreenDestination.Player)
+                            }
+                        }
+
+                        LaunchedEffect(Unit) {
+                            org.melodist.tv.connect.TvDlnaRendererManager.navigateToPlayerEvent.collect {
                                 navigateTo(TvScreenDestination.Player)
                             }
                         }

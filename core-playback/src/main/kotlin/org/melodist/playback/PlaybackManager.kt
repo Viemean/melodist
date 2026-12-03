@@ -82,6 +82,7 @@ interface PlaybackEventListener {
 
 object PlaybackManager {
     var playbackInterceptor: PlaybackInterceptor? = null
+    var onCustomStreamEndedInterceptor: (() -> Boolean)? = null
     private val playbackEventListeners = java.util.concurrent.CopyOnWriteArrayList<PlaybackEventListener>()
 
     fun addPlaybackEventListener(listener: PlaybackEventListener) {
@@ -475,6 +476,29 @@ object PlaybackManager {
             onUpdateMediaMetadataRequest = { updateCurrentMediaMetadata(it) },
             onPrefetchAdjacentCoversRequest = { preloadCoordinator.prefetchAdjacentCoversAndMetadata() },
         )
+    }
+
+    private val dlnaMetadataHealer by lazy {
+        DlnaStreamMetadataHealer(
+            scope = scope,
+            apiService = apiService,
+            getAppContext = { appContext },
+            getCurrentSong = { _currentSong.value },
+            setCurrentSong = { _currentSong.value = it },
+            getCurrentLyrics = { _lyrics.value },
+            onLyricsUpdated = { _lyrics.value = it },
+            onOffsetCalibrated = { _currentLyricOffsetMs.value = it },
+            onUpdateMediaMetadata = { updateCurrentMediaMetadata(it) },
+            onLoadLyricsForSong = { loadLyricsForSong(it) },
+        )
+    }
+
+    fun healDlnaStreamMetadata(
+        song: Song,
+        streamUrl: String,
+        hasExplicitMetadata: Boolean,
+    ) {
+        dlnaMetadataHealer.triggerHeal(song, streamUrl, hasExplicitMetadata)
     }
 
     private val preloadCoordinator by lazy {
@@ -1802,6 +1826,9 @@ object PlaybackManager {
     private fun handleSongEnded() {
         if (remoteStateHolder.isRemoteActive.value) {
             Log.d("MelodistPlayback", "Remote playback is active, skip local song ended auto-advance.")
+            return
+        }
+        if (onCustomStreamEndedInterceptor?.invoke() == true) {
             return
         }
         if (SleepTimerManager.onSongEnded()) {
