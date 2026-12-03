@@ -13,6 +13,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.os.Build
 import android.os.Bundle
+import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import java.io.File
@@ -20,8 +21,13 @@ import java.io.File
 private data class OriginWidgetState(
     val title: String = "",
     val artist: String = "",
+    val lyricPrimary: String = "",
+    val lyricSecondary: String = "",
+    val hasSong: Boolean = false,
     val isPlaying: Boolean = false,
     val progress: Int = 0,
+    val positionMs: Long = 0L,
+    val durationMs: Long = 0L,
     val playBgColor: Int? = null,
     val playIconColor: Int? = null,
     val coverBitmap: Bitmap? = null,
@@ -40,7 +46,7 @@ private data class OriginSystemColors(
  * 独立伪装成 OriginOS 官方原子组件（com.tme.vivowidget.WidgetProvider）的入口，
  * 支持接收 OriginOS 系统的实时毛玻璃参数并通过跨进程广播与 Melodist 主应用联动。
  */
-class WidgetProvider : AppWidgetProvider() {
+open class WidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
         requestHostSync(context)
@@ -86,16 +92,41 @@ class WidgetProvider : AppWidgetProvider() {
         bundle: Bundle,
     ) {
         synchronized(stateLock) {
-            if (bundle.getBoolean(EXTRA_PROGRESS_ONLY, false)) {
-                val nextProgress = bundle.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX)
-                val updated = getState(context).copy(progress = nextProgress)
-                cachedState = updated
-                saveProgress(context, nextProgress)
-            } else {
-                val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
-                val parsed = parseSyncState(bundle, coverBytes)
-                cachedState = parsed
-                saveState(context, parsed, coverBytes)
+            when {
+                bundle.getBoolean(EXTRA_PROGRESS_ONLY, false) -> {
+                    val nextProgress = bundle.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX)
+                    val current = getState(context)
+                    val nextPos = bundle.getLong(EXTRA_POSITION_MS, current.positionMs).coerceAtLeast(0L)
+                    val nextDur = bundle.getLong(EXTRA_DURATION_MS, current.durationMs).coerceAtLeast(0L)
+                    val updated =
+                        current.copy(
+                            progress = nextProgress,
+                            positionMs = nextPos,
+                            durationMs = nextDur,
+                        )
+                    cachedState = updated
+                    saveProgress(context, nextProgress, nextPos, nextDur)
+                }
+
+                bundle.getBoolean(EXTRA_LYRIC_ONLY, false) -> {
+                    val primary = bundle.getString(EXTRA_LYRIC_PRIMARY).orEmpty()
+                    val secondary = bundle.getString(EXTRA_LYRIC_SECONDARY).orEmpty()
+                    val updated =
+                        getState(context).copy(
+                            lyricPrimary = primary,
+                            lyricSecondary = secondary,
+                            hasSong = true,
+                        )
+                    cachedState = updated
+                    saveLyrics(context, primary, secondary)
+                }
+
+                else -> {
+                    val coverBytes = bundle.getByteArray(EXTRA_COVER_BYTES)
+                    val parsed = parseSyncState(bundle, coverBytes)
+                    cachedState = parsed
+                    saveState(context, parsed, coverBytes)
+                }
             }
         }
         renderAll(context)
@@ -126,8 +157,17 @@ class WidgetProvider : AppWidgetProvider() {
         return OriginWidgetState(
             title = bundle.getString(EXTRA_TITLE).orEmpty(),
             artist = bundle.getString(EXTRA_ARTIST).orEmpty(),
+            lyricPrimary = bundle.getString(EXTRA_LYRIC_PRIMARY).orEmpty(),
+            lyricSecondary = bundle.getString(EXTRA_LYRIC_SECONDARY).orEmpty(),
+            hasSong =
+                bundle.getBoolean(
+                    EXTRA_HAS_SONG,
+                    bundle.getString(EXTRA_TITLE).orEmpty().isNotBlank(),
+                ),
             isPlaying = bundle.getBoolean(EXTRA_IS_PLAYING, false),
             progress = bundle.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX),
+            positionMs = bundle.getLong(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L),
+            durationMs = bundle.getLong(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L),
             playBgColor = playBg,
             playIconColor = playIcon,
             coverBitmap = decodedCover,
@@ -140,15 +180,61 @@ class WidgetProvider : AppWidgetProvider() {
         appWidgetIds: IntArray? = null,
     ) {
         val manager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, WidgetProvider::class.java)
-        val targetIds = appWidgetIds ?: manager.getAppWidgetIds(provider)
-        if (targetIds.isEmpty()) return
-
+        val standardProvider = ComponentName(context, WidgetProvider::class.java)
+        val expandedProvider = ComponentName(context, ExpandedWidgetProvider::class.java)
         val state = getState(context)
         val hostPkg = resolveHostPackage(context, state.hostPackage)
-        for (widgetId in targetIds) {
+
+        if (appWidgetIds != null) {
+            if (appWidgetIds.isEmpty()) return
+            val defaultLayoutId =
+                if (this is ExpandedWidgetProvider) {
+                    R.layout.widget_melodist_player_expanded
+                } else {
+                    R.layout.widget_melodist_player
+                }
+            for (widgetId in appWidgetIds) {
+                val providerClass = manager.getAppWidgetInfo(widgetId)?.provider?.className
+                val layoutId =
+                    when (providerClass) {
+                        ExpandedWidgetProvider::class.java.name -> R.layout.widget_melodist_player_expanded
+                        WidgetProvider::class.java.name -> R.layout.widget_melodist_player
+                        else -> defaultLayoutId
+                    }
+                val materialBundle = VivoMaterialHelper.getMaterialBundle(context, widgetId)
+                val views = buildRemoteViews(context, widgetId, layoutId, state, hostPkg, materialBundle)
+                manager.updateAppWidget(widgetId, views)
+            }
+            return
+        }
+
+        val standardIds = manager.getAppWidgetIds(standardProvider)
+        for (widgetId in standardIds) {
             val materialBundle = VivoMaterialHelper.getMaterialBundle(context, widgetId)
-            val views = buildRemoteViews(context, widgetId, state, hostPkg, materialBundle)
+            val views =
+                buildRemoteViews(
+                    context = context,
+                    widgetId = widgetId,
+                    layoutId = R.layout.widget_melodist_player,
+                    state = state,
+                    hostPkg = hostPkg,
+                    materialBundle = materialBundle,
+                )
+            manager.updateAppWidget(widgetId, views)
+        }
+
+        val expandedIds = manager.getAppWidgetIds(expandedProvider)
+        for (widgetId in expandedIds) {
+            val materialBundle = VivoMaterialHelper.getMaterialBundle(context, widgetId)
+            val views =
+                buildRemoteViews(
+                    context = context,
+                    widgetId = widgetId,
+                    layoutId = R.layout.widget_melodist_player_expanded,
+                    state = state,
+                    hostPkg = hostPkg,
+                    materialBundle = materialBundle,
+                )
             manager.updateAppWidget(widgetId, views)
         }
     }
@@ -156,11 +242,12 @@ class WidgetProvider : AppWidgetProvider() {
     private fun buildRemoteViews(
         context: Context,
         widgetId: Int,
+        layoutId: Int,
         state: OriginWidgetState,
         hostPkg: String,
         materialBundle: Bundle?,
     ): RemoteViews {
-        val views = RemoteViews(context.packageName, R.layout.widget_melodist_player)
+        val views = RemoteViews(context.packageName, layoutId)
         val materialApplied =
             materialBundle != null &&
                 VivoMaterialHelper.applyMaterialToRoot(views, R.id.widget_root, widgetId, materialBundle)
@@ -174,8 +261,100 @@ class WidgetProvider : AppWidgetProvider() {
         }
 
         applyVisualState(context, views, state, colors)
+        if (layoutId == R.layout.widget_melodist_player_expanded) {
+            bindExpandedLyrics(context, views, state, colors)
+        }
         bindClickActions(context, views, hostPkg)
         return views
+    }
+
+    private fun bindExpandedLyrics(
+        context: Context,
+        views: RemoteViews,
+        state: OriginWidgetState,
+        colors: OriginSystemColors,
+    ) {
+        if (!state.hasSong) {
+            views.setViewVisibility(R.id.widget_time_row, View.GONE)
+            views.setViewVisibility(R.id.widget_lyric_container, View.GONE)
+            return
+        }
+        views.setViewVisibility(R.id.widget_time_row, View.VISIBLE)
+        views.setTextViewText(R.id.widget_time_current, formatWidgetTime(state.positionMs))
+        views.setTextViewText(R.id.widget_time_duration, formatWidgetTime(state.durationMs))
+        views.setTextColor(R.id.widget_time_current, colors.secondaryTextColor)
+        views.setTextColor(R.id.widget_time_duration, colors.secondaryTextColor)
+        views.setViewVisibility(R.id.widget_lyric_container, View.VISIBLE)
+        val hasSecondary = state.lyricSecondary.isNotBlank()
+        val primaryText = state.lyricPrimary.ifBlank { context.getString(R.string.widget_no_lyrics) }
+        views.setTextViewText(R.id.widget_lyric_primary, primaryText)
+        views.setTextViewTextSize(
+            R.id.widget_lyric_primary,
+            TypedValue.COMPLEX_UNIT_SP,
+            resolvePrimaryLyricTextSizeSp(primaryText, hasSecondary),
+        )
+        views.setTextColor(R.id.widget_lyric_primary, colors.primaryTextColor)
+        if (hasSecondary) {
+            views.setViewVisibility(R.id.widget_lyric_secondary, View.VISIBLE)
+            views.setTextViewText(R.id.widget_lyric_secondary, state.lyricSecondary)
+            views.setTextViewTextSize(
+                R.id.widget_lyric_secondary,
+                TypedValue.COMPLEX_UNIT_SP,
+                resolveSecondaryLyricTextSizeSp(state.lyricSecondary),
+            )
+            val secondaryColor =
+                (colors.primaryTextColor and COLOR_RGB_MASK) or (LYRIC_SECONDARY_ALPHA shl ALPHA_SHIFT)
+            views.setTextColor(R.id.widget_lyric_secondary, secondaryColor)
+        } else {
+            views.setViewVisibility(R.id.widget_lyric_secondary, View.GONE)
+        }
+    }
+
+    private fun resolvePrimaryLyricTextSizeSp(
+        text: String,
+        hasSecondary: Boolean,
+    ): Float {
+        val weight = computeLyricVisualWeight(text)
+        return if (hasSecondary) {
+            when {
+                weight <= LYRIC_MEDIUM_WEIGHT -> LYRIC_PRIMARY_BILINGUAL_SP
+                weight <= LYRIC_LONG_WEIGHT -> LYRIC_PRIMARY_BILINGUAL_MED_SP
+                else -> LYRIC_PRIMARY_BILINGUAL_LONG_SP
+            }
+        } else {
+            when {
+                weight <= LYRIC_MEDIUM_WEIGHT -> LYRIC_PRIMARY_SINGLE_SP
+                weight <= LYRIC_LONG_WEIGHT -> LYRIC_PRIMARY_SINGLE_MED_SP
+                else -> LYRIC_PRIMARY_SINGLE_LONG_SP
+            }
+        }
+    }
+
+    private fun resolveSecondaryLyricTextSizeSp(text: String): Float =
+        if (computeLyricVisualWeight(text) > LYRIC_SECONDARY_LONG_WEIGHT) {
+            LYRIC_SECONDARY_LONG_SP
+        } else {
+            LYRIC_SECONDARY_SP
+        }
+
+    private fun formatWidgetTime(timeMs: Long): String {
+        val totalSeconds = (timeMs / MILLIS_PER_SECOND).coerceAtLeast(0L)
+        val hours = totalSeconds / SECONDS_PER_HOUR
+        val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+        val seconds = totalSeconds % SECONDS_PER_MINUTE
+        return if (hours > 0L) {
+            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
+        }
+    }
+
+    private fun computeLyricVisualWeight(text: String): Int {
+        var total = 0
+        for (ch in text) {
+            total += if (ch.code <= LYRIC_ASCII_MAX) 1 else 2
+        }
+        return total
     }
 
     private fun applyVisualState(
@@ -380,8 +559,13 @@ class WidgetProvider : AppWidgetProvider() {
         prefs.edit().apply {
             putString(EXTRA_TITLE, state.title)
             putString(EXTRA_ARTIST, state.artist)
+            putString(EXTRA_LYRIC_PRIMARY, state.lyricPrimary)
+            putString(EXTRA_LYRIC_SECONDARY, state.lyricSecondary)
+            putBoolean(EXTRA_HAS_SONG, state.hasSong)
             putBoolean(EXTRA_IS_PLAYING, state.isPlaying)
             putInt(EXTRA_PROGRESS, state.progress)
+            putLong(EXTRA_POSITION_MS, state.positionMs)
+            putLong(EXTRA_DURATION_MS, state.durationMs)
             if (state.playBgColor != null) putInt(EXTRA_PLAY_BG_COLOR, state.playBgColor) else remove(EXTRA_PLAY_BG_COLOR)
             if (state.playIconColor != null) {
                 putInt(EXTRA_PLAY_ICON_COLOR, state.playIconColor)
@@ -406,11 +590,29 @@ class WidgetProvider : AppWidgetProvider() {
     private fun saveProgress(
         context: Context,
         progress: Int,
+        positionMs: Long,
+        durationMs: Long,
     ) {
         context
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             .edit()
             .putInt(EXTRA_PROGRESS, progress)
+            .putLong(EXTRA_POSITION_MS, positionMs)
+            .putLong(EXTRA_DURATION_MS, durationMs)
+            .apply()
+    }
+
+    private fun saveLyrics(
+        context: Context,
+        primary: String,
+        secondary: String,
+    ) {
+        context
+            .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(EXTRA_LYRIC_PRIMARY, primary)
+            .putString(EXTRA_LYRIC_SECONDARY, secondary)
+            .putBoolean(EXTRA_HAS_SONG, true)
             .apply()
     }
 
@@ -427,11 +629,17 @@ class WidgetProvider : AppWidgetProvider() {
             } else {
                 null
             }
+        val savedTitle = prefs.getString(EXTRA_TITLE, "").orEmpty()
         return OriginWidgetState(
-            title = prefs.getString(EXTRA_TITLE, "").orEmpty(),
+            title = savedTitle,
             artist = prefs.getString(EXTRA_ARTIST, "").orEmpty(),
+            lyricPrimary = prefs.getString(EXTRA_LYRIC_PRIMARY, "").orEmpty(),
+            lyricSecondary = prefs.getString(EXTRA_LYRIC_SECONDARY, "").orEmpty(),
+            hasSong = prefs.getBoolean(EXTRA_HAS_SONG, savedTitle.isNotBlank()),
             isPlaying = prefs.getBoolean(EXTRA_IS_PLAYING, false),
             progress = prefs.getInt(EXTRA_PROGRESS, 0).coerceIn(0, PROGRESS_MAX),
+            positionMs = prefs.getLong(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L),
+            durationMs = prefs.getLong(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L),
             playBgColor =
                 if (prefs.contains(EXTRA_PLAY_BG_COLOR)) prefs.getInt(EXTRA_PLAY_BG_COLOR, DEFAULT_PLAY_BG) else null,
             playIconColor =
@@ -478,9 +686,15 @@ class WidgetProvider : AppWidgetProvider() {
         const val ACTION_SYNC_STATE = "org.melodist.widget.ACTION_SYNC_STATE"
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
+        const val EXTRA_LYRIC_PRIMARY = "lyric_primary"
+        const val EXTRA_LYRIC_SECONDARY = "lyric_secondary"
+        const val EXTRA_HAS_SONG = "has_song"
         const val EXTRA_IS_PLAYING = "is_playing"
         const val EXTRA_PROGRESS = "progress"
+        const val EXTRA_POSITION_MS = "position_ms"
+        const val EXTRA_DURATION_MS = "duration_ms"
         const val EXTRA_PROGRESS_ONLY = "progress_only"
+        const val EXTRA_LYRIC_ONLY = "lyric_only"
         const val EXTRA_PLAY_BG_COLOR = "play_bg_color"
         const val EXTRA_PLAY_ICON_COLOR = "play_icon_color"
         const val EXTRA_COVER_BYTES = "cover_bytes"
@@ -500,9 +714,9 @@ class WidgetProvider : AppWidgetProvider() {
         private const val REQ_NEXT = 103
 
         private const val BLUR_DARK_PRIMARY_TEXT = 0xFFFFFFFF.toInt()
-        private const val BLUR_DARK_SUB_TEXT = 0xB3FFFFFF.toInt()
+        private const val BLUR_DARK_SUB_TEXT = 0xD4FFFFFF.toInt()
         private const val BLUR_LIGHT_PRIMARY_TEXT = 0xFF1C1B24.toInt()
-        private const val BLUR_LIGHT_SUB_TEXT = 0xFF555260.toInt()
+        private const val BLUR_LIGHT_SUB_TEXT = 0xFF3E3B49.toInt()
 
         private const val DEFAULT_PLAY_BG = 0xFFDE5D83.toInt()
         private const val DEFAULT_PLAY_ICON = 0xFFFFFFFF.toInt()
@@ -518,6 +732,22 @@ class WidgetProvider : AppWidgetProvider() {
         private const val SYNC_REQUEST_THROTTLE_MS = 2_000L
         private const val PROGRESS_MAX = 1000
         private const val PROGRESS_TRACK_ALPHA = 56
+        private const val MILLIS_PER_SECOND = 1000L
+        private const val SECONDS_PER_MINUTE = 60L
+        private const val SECONDS_PER_HOUR = 3600L
+        private const val LYRIC_PRIMARY_BILINGUAL_SP = 17f
+        private const val LYRIC_PRIMARY_BILINGUAL_MED_SP = 14.5f
+        private const val LYRIC_PRIMARY_BILINGUAL_LONG_SP = 13f
+        private const val LYRIC_PRIMARY_SINGLE_SP = 20f
+        private const val LYRIC_PRIMARY_SINGLE_MED_SP = 17f
+        private const val LYRIC_PRIMARY_SINGLE_LONG_SP = 14.5f
+        private const val LYRIC_SECONDARY_SP = 14.5f
+        private const val LYRIC_SECONDARY_LONG_SP = 13f
+        private const val LYRIC_MEDIUM_WEIGHT = 28
+        private const val LYRIC_LONG_WEIGHT = 46
+        private const val LYRIC_SECONDARY_LONG_WEIGHT = 34
+        private const val LYRIC_ASCII_MAX = 0x7F
+        private const val LYRIC_SECONDARY_ALPHA = 215
         private const val COLOR_RGB_MASK = 0x00FFFFFF
         private const val ALPHA_SHIFT = 24
 
