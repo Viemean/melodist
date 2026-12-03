@@ -256,6 +256,8 @@ object PlaybackMediaLoader {
                         }
                     if (cachedInfo != null) {
                         cachedInfo
+                    } else if (song.isUnavailable) {
+                        return@withContext PlaybackTargetResult.Failure("该歌曲已下架，暂无法播放", allowRetry = false)
                     } else {
                         try {
                             apiService.getPlayUrl(song.songMid, mediaMid = song.mediaMid, preferredTier = targetTier, forceTrial = forceTrial)
@@ -310,6 +312,8 @@ object PlaybackMediaLoader {
                     isDirectCached = isCached,
                     fileCacheFraction = fileCacheFraction,
                 )
+            } else if (song.isUnavailable) {
+                return@withContext PlaybackTargetResult.Failure("该歌曲已下架，暂无法播放", allowRetry = false)
             } else {
                 return@withContext PlaybackTargetResult.Failure("无法获取播放直链 (需 VIP 或版权限制)")
             }

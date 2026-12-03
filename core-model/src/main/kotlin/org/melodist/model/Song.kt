@@ -15,6 +15,7 @@ data class Song(
     val currentTier: AudioQualityTier = AudioQualityTier.Standard,
     val availableTiers: List<AudioQualityTier> = emptyList(),
     val isVip: Boolean = false,
+    val isUnavailable: Boolean = false,
     val coverUrl: String = "",
     val localFilePath: String? = null,
     val mediaMid: String = "",

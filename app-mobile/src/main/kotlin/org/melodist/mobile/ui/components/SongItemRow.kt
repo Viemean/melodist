@@ -163,7 +163,12 @@ fun SongItemRow(
             val primaryColor = MaterialTheme.colorScheme.primary
             val onSurfaceColor = MaterialTheme.colorScheme.onSurface
             val onSurfaceVariantColor = MaterialTheme.colorScheme.onSurfaceVariant
-            val titleColor = if (isPlayingThis) primaryColor else onSurfaceColor
+            val titleColor =
+                when {
+                    isPlayingThis -> primaryColor
+                    song.isUnavailable -> onSurfaceVariantColor.copy(alpha = 0.7f)
+                    else -> onSurfaceColor
+                }
 
             val titleText =
                 remember(song.name, highlightQuery, titleColor, primaryColor) {
@@ -218,7 +223,8 @@ fun SongItemRow(
             val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
             val isListenTogetherNonBothVip = currentRoom != null && !isBothVip
             val shouldShowVipBadge =
-                song.isVip &&
+                !song.isUnavailable &&
+                    song.isVip &&
                     (
                         isListenTogetherNonBothVip ||
                             effectiveVipTier == PlaybackVipTier.NONE
@@ -228,6 +234,21 @@ fun SongItemRow(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.padding(top = 2.dp),
             ) {
+                if (song.isUnavailable) {
+                    Text(
+                        text = "已下架",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier =
+                            Modifier
+                                .background(
+                                    MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
+                                    VipBadgeShape,
+                                ).padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                }
                 if (shouldShowVipBadge) {
                     Text(
                         text = "VIP",

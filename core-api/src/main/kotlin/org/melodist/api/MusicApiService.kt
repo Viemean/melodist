@@ -28,6 +28,9 @@ class MusicApiService(
         const val APP_USER_AGENT = "QQMusic 14090008(android 14)"
         const val WEB_USER_AGENT = "Mozilla/5.0 (Linux; Android 14; MelodistTV) AppleWebKit/537.36"
 
+        // action.switch 的 bit 27 置位表示曲目已下架或全端不可播放
+        private const val ACTION_SWITCH_TAKEN_DOWN_BIT = 0x08000000L
+
         /**
          * 构建客户端 App 渠道的通用 comm 协议体
          */
@@ -165,6 +168,15 @@ class MusicApiService(
                     ?: track["payplay"]?.jsonPrimitive?.intOrNull
                     ?: 0
             val isVip = payPlay == 1
+            val actionSwitch =
+                track["action"]
+                    ?.jsonObject
+                    ?.get("switch")
+                    ?.jsonPrimitive
+                    ?.longOrNull
+                    ?: track["switch"]?.jsonPrimitive?.longOrNull
+                    ?: 0L
+            val isUnavailable = (actionSwitch and ACTION_SWITCH_TAKEN_DOWN_BIT) != 0L
 
             return Song(
                 songId = songId,
@@ -181,6 +193,7 @@ class MusicApiService(
                 singerList = singerList,
                 visualMid = visualMid,
                 isVip = isVip,
+                isUnavailable = isUnavailable,
             )
         }
 

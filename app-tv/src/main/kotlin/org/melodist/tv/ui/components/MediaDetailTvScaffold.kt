@@ -1051,21 +1051,28 @@ fun TvPlaylistSongItem(
                     .padding(horizontal = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            val rowTextColor =
+                when {
+                    isPlaying -> MelodistColors.AccentGreen
+                    song.isUnavailable -> LocalContentColor.current.copy(alpha = 0.45f)
+                    else -> LocalContentColor.current
+                }
+
             // 序号 (44.dp)
             Text(
                 text = String.format("%02d", index),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isPlaying) MelodistColors.AccentGreen else LocalContentColor.current,
+                color = rowTextColor,
                 modifier = Modifier.width(44.dp),
             )
 
             // 歌曲 (45%)
             Text(
-                text = song.name,
+                text = if (song.isUnavailable) "${song.name} (已下架)" else song.name,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = if (isPlaying) MelodistColors.AccentGreen else LocalContentColor.current,
+                color = rowTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
@@ -1079,7 +1086,7 @@ fun TvPlaylistSongItem(
                 text = song.singer.ifBlank { "群星" },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
-                color = if (isPlaying) MelodistColors.AccentGreen else LocalContentColor.current,
+                color = rowTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier =
@@ -1093,7 +1100,7 @@ fun TvPlaylistSongItem(
                 text = song.album.ifBlank { "单曲" },
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
-                color = if (isPlaying) MelodistColors.AccentGreen else LocalContentColor.current,
+                color = rowTextColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(0.27f),
