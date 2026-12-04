@@ -216,8 +216,7 @@ object MelodistWidgetUpdater {
     private val originSyncDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val artworkCache =
         object : LinkedHashMap<String, CachedWidgetArtwork>(ARTWORK_CACHE_CAPACITY, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedWidgetArtwork>?): Boolean =
-                size > ARTWORK_CACHE_CAPACITY
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedWidgetArtwork>?): Boolean = size > ARTWORK_CACHE_CAPACITY
         }
 
     @Volatile
