@@ -197,13 +197,11 @@ object AudioSliceExtractor {
                     codec?.stop()
                     codec?.release()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w("AudioSliceResult", "Operation failed", e)
                 }
                 try {
                     extractor?.release()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w("AudioSliceResult", "Operation failed", e)
                 }
             }

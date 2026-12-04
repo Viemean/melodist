@@ -213,7 +213,7 @@ object MelodistCacheManager : MediaCacheExporter {
     /**
      * 歌曲开始新一轮播放时重置会话标记
      */
-    fun onNewSongStarted(songMid: String?) {
+    fun onNewSongStarted() {
         currentSessionMarkedSongMid = null
     }
 
@@ -505,7 +505,6 @@ object MelodistCacheManager : MediaCacheExporter {
                 try {
                     cacheDataSource.close()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w("MelodistCacheManager", "Operation failed", e)
                 }
             }

@@ -333,7 +333,6 @@ object WebDavManager {
                             try {
                                 retriever.release()
                             } catch (e: Exception) {
-                                if (e is CancellationException) throw e
                                 Log.w("WebDavManager", "Operation failed", e)
                             }
                         }
@@ -395,7 +394,6 @@ object WebDavManager {
                 try {
                     if (tmpHdrFile.exists()) tmpHdrFile.delete()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w("WebDavManager", "Operation failed", e)
                 }
             }
@@ -842,7 +840,6 @@ object WebDavManager {
                     try {
                         retriever.release()
                     } catch (e: Exception) {
-                        if (e is CancellationException) throw e
                         Log.w("WebDavManager", "Operation failed", e)
                     }
                 }
@@ -918,7 +915,6 @@ object WebDavManager {
                                 try {
                                     retriever.release()
                                 } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
                                     Log.w("WebDavManager", "Operation failed", e)
                                 }
                             }

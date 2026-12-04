@@ -290,7 +290,6 @@ object LocalMusicManager {
                 try {
                     retriever.release()
                 } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                     Log.w("LocalSongCache", "Failed to release MediaMetadataRetriever", e)
                 }
             }
@@ -705,7 +704,6 @@ object LocalMusicManager {
                                             try {
                                                 retriever.release()
                                             } catch (e: Exception) {
-                                                if (e is CancellationException) throw e
                                                 Log.w("LocalSongCache", "Failed to release MediaMetadataRetriever", e)
                                             }
                                         }
@@ -1007,7 +1005,6 @@ object LocalMusicManager {
                                             try {
                                                 retriever.release()
                                             } catch (e: Exception) {
-                                                if (e is CancellationException) throw e
                                                 Log.w("LocalSongCache", "Failed to release MediaMetadataRetriever", e)
                                             }
                                         }

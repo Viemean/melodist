@@ -96,7 +96,7 @@ object AudioQualityAuditor {
                 return@withContext result
             }
 
-            val target = resolveAudioSource(context, song, explicitFilePath)
+            val target = resolveAudioSource(song, explicitFilePath)
             if (target == null || target.pathOrUrl.isBlank()) {
                 return@withContext AudioAuditResult(
                     verdict = AudioQualityVerdict.INDETERMINATE,
@@ -154,7 +154,6 @@ object AudioQualityAuditor {
     )
 
     private suspend fun resolveAudioSource(
-        context: Context,
         song: Song,
         explicitFilePath: String?,
     ): AudioSourceTarget? {
@@ -288,7 +287,6 @@ object AudioQualityAuditor {
             try {
                 tempFile?.delete()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 Log.w("AudioQualityVerdict", "Operation failed", e)
             }
         }
@@ -460,13 +458,11 @@ object AudioQualityAuditor {
                 codec?.stop()
                 codec?.release()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 Log.w("AudioQualityVerdict", "Operation failed", e)
             }
             try {
                 extractor?.release()
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
                 Log.w("AudioQualityVerdict", "Operation failed", e)
             }
         }
