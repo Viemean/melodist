@@ -526,44 +526,30 @@ private fun probeAudioCapabilities(context: Context): AudioProbeReport {
     val codecList = mutableListOf<CodecItem>()
     try {
         val mcl = MediaCodecList(MediaCodecList.ALL_CODECS)
-        val mimeFilters =
-            listOf(
-                "FLAC" to "audio/flac",
-                "AAC" to "audio/mp4a-latm",
-                "Opus" to "audio/opus",
-                "Vorbis" to "audio/vorbis",
-                "MP3" to "audio/mpeg",
-                "Dolby Digital (AC-3)" to "audio/ac3",
-                "Dolby Digital Plus (E-AC-3)" to "audio/eac3",
-                "Dolby Atmos (E-AC-3 JOC)" to "audio/eac3-joc",
-                "Dolby TrueHD" to "audio/true-hd",
-                "DTS" to "audio/dts",
-            )
-        for ((name, mime) in mimeFilters) {
-            val candidates =
-                mcl.codecInfos.filter { info ->
-                    !info.isEncoder &&
-                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || !info.isAlias) &&
-                        info.supportedTypes.any { t -> t.equals(mime, ignoreCase = true) }
-                }
-            val decoder =
-                candidates.maxByOrNull { info ->
-                    val isHw = isDecoderHardwareAccelerated(info)
-                    val maxCh =
-                        runCatching {
-                            info.getCapabilitiesForType(mime).audioCapabilities?.maxInputChannelCount ?: 0
-                        }.getOrDefault(0)
-                    (if (isHw) 1_000 else 0) + maxCh
-                }
-            if (decoder != null) {
-                val caps = decoder.getCapabilitiesForType(mime)
-                val aCaps = caps.audioCapabilities
+        val seen = HashSet<Pair<String, String>>()
+        for (info in mcl.codecInfos) {
+            if (info.isEncoder) continue
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && info.isAlias) continue
+            val isHw = isDecoderHardwareAccelerated(info)
+            for (mime in info.supportedTypes) {
+                if (!mime.startsWith("audio/", ignoreCase = true)) continue
+                val normalizedMime = mime.lowercase(java.util.Locale.ROOT)
+                if (!seen.add(normalizedMime to info.name)) continue
+                val aCaps =
+                    runCatching {
+                        info.getCapabilitiesForType(mime).audioCapabilities
+                    }.getOrNull()
                 val maxCh = aCaps?.maxInputChannelCount ?: 2
-                val isHw = isDecoderHardwareAccelerated(decoder)
                 val sampleRateDesc = formatAudioSampleRateRange(aCaps)
-                codecList.add(CodecItem(name, mime, decoder.name, isHw, maxCh, sampleRateDesc))
+                val formatName = formatAudioMimeLabel(normalizedMime)
+                codecList.add(CodecItem(formatName, normalizedMime, info.name, isHw, maxCh, sampleRateDesc))
             }
         }
+        codecList.sortWith(
+            compareByDescending<CodecItem> { it.isHardware }
+                .thenBy { it.formatName }
+                .thenBy { it.codecName },
+        )
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         Log.w("CodecItem", "Operation failed", e)
@@ -616,3 +602,36 @@ private fun formatKhz(hz: Int): String =
     } else {
         String.format(java.util.Locale.ROOT, "%.1fk", hz / 1000.0)
     }
+
+private val knownAudioMimeLabels =
+    mapOf(
+        "audio/flac" to "FLAC",
+        "audio/alac" to "ALAC",
+        "audio/mp4a-latm" to "AAC",
+        "audio/opus" to "Opus",
+        "audio/vorbis" to "Vorbis",
+        "audio/mpeg" to "MP3",
+        "audio/mpeg-l1" to "MPEG Layer I",
+        "audio/mpeg-l2" to "MPEG Layer II",
+        "audio/ac3" to "Dolby Digital (AC-3)",
+        "audio/eac3" to "Dolby Digital Plus (E-AC-3)",
+        "audio/eac3-joc" to "Dolby Atmos (E-AC-3 JOC)",
+        "audio/ac4" to "Dolby AC-4",
+        "audio/true-hd" to "Dolby TrueHD",
+        "audio/dts" to "DTS",
+        "audio/dts-hd" to "DTS-HD",
+        "audio/x-ape" to "APE",
+        "audio/raw" to "Raw PCM",
+        "audio/g711-alaw" to "PCM A-law",
+        "audio/g711-mlaw" to "PCM µ-law",
+        "audio/3gpp" to "AMR-NB",
+        "audio/amr-wb" to "AMR-WB",
+        "audio/iamf" to "IAMF",
+        "audio/gsm" to "GSM",
+        "audio/midi" to "MIDI",
+        "audio/x-ms-wma" to "WMA",
+    )
+
+private fun formatAudioMimeLabel(normalizedMime: String): String =
+    knownAudioMimeLabels[normalizedMime]
+        ?: normalizedMime.removePrefix("audio/").uppercase(java.util.Locale.ROOT)
