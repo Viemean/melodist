@@ -1,6 +1,5 @@
 package org.melodist.data
 
-import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -40,7 +39,7 @@ object GuessRecommendManager {
 
     var isPlayingPredicate: (() -> Boolean)? = null
 
-    fun init(context: Context) {
+    fun init() {
         startObserverAndLoop()
     }
 

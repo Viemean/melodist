@@ -190,7 +190,6 @@ fun HomeTvScreen(
                 canFavorite = PlaybackManager.isSongFavoriteSupported(playingSong ?: currentSong),
                 currentTier = currentTier,
                 connectedPhoneName = connectedPhone?.name,
-                progressMsProvider = { PlaybackManager.currentPositionMs.value },
                 durationMs = durationMs,
                 cardFocusRequester = heroCardRequester,
                 upFocusRequester = navTabRequesters.getOrNull(selectedNavIndex) ?: navTabRequesters.firstOrNull(),

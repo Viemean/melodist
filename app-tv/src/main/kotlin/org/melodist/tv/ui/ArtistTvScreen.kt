@@ -80,7 +80,6 @@ fun ArtistTvScreen(
 
     var selectedSongForDialog by remember { mutableStateOf<Song?>(null) }
 
-    val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
     val followedMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
     val isFollowed = followedMids.contains(artistMid)
 
@@ -174,7 +173,6 @@ fun ArtistTvScreen(
         metaInfo = metaInfo,
         description = description,
         songs = artistSongs,
-        currentPlayingMid = currentPlayingSong?.songMid,
         isLoading = if (subMode == ArtistSubMode.Albums) isLoadingAlbums else isLoadingSongs,
         isLoadingMore = isLoadingMoreSongs,
         emptyMessage = if (subMode == ArtistSubMode.Albums) "暂无相关专辑" else "暂未收录相关单曲",

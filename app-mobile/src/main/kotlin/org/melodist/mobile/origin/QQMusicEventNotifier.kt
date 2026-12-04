@@ -244,10 +244,7 @@ class QQMusicEventNotifier(
     /**
      * 注销客户端跨进程事件监听器。
      */
-    fun unregisterEventListener(
-        events: MutableList<String>?,
-        listener: IQQMusicApiEventListener?,
-    ): Bundle {
+    fun unregisterEventListener(listener: IQQMusicApiEventListener?): Bundle {
         if (listener != null) {
             val unregistered = callbackList.unregister(listener)
             Log.i(TAG, "unregisterEventListener: unregistered=$unregistered")

@@ -63,7 +63,6 @@ fun PlaylistTvScreen(
     isReturningFromSubScreen: Boolean = false,
     songs: List<Song> = emptyList(),
     onPlayAll: () -> Unit = {},
-    onPlayShuffle: () -> Unit = {},
     onSongClick: (Song) -> Unit = {},
     onNavigateToPlayer: () -> Unit = {},
     onNavigateToArtist: (String, String) -> Unit = { _, _ -> },

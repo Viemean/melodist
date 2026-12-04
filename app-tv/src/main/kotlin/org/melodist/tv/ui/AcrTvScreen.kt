@@ -66,7 +66,6 @@ import java.util.Locale
 @Composable
 fun AcrTvScreen(
     surfaceColor: Color,
-    onNavigateToPlayer: () -> Unit,
     onBack: () -> Unit,
 ) {
     val viewModel = remember { AcrViewModel() }
@@ -409,7 +408,6 @@ fun AcrTvScreen(
                         AcrListeningVisualCard(
                             coverSize = metrics.playerCoverSize,
                             audioEnergy = audioEnergy,
-                            recordedSeconds = state.recordedSeconds,
                             containerBg = btnContainer,
                         )
 
@@ -527,7 +525,6 @@ fun AcrTvScreen(
                         AcrListeningVisualCard(
                             coverSize = metrics.playerCoverSize,
                             audioEnergy = 0f,
-                            recordedSeconds = 0f,
                             containerBg = btnContainer,
                         )
 
@@ -700,7 +697,6 @@ fun AcrTvScreen(
 private fun AcrListeningVisualCard(
     coverSize: androidx.compose.ui.unit.Dp,
     audioEnergy: Float,
-    recordedSeconds: Float,
     containerBg: Color,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "listening_wave")

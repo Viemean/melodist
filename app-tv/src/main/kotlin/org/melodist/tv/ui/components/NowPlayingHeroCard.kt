@@ -49,8 +49,6 @@ fun NowPlayingHeroCard(
     isPlaying: Boolean = false,
     isFavorite: Boolean = false,
     currentTier: AudioQualityTier = AudioQualityTier.Standard,
-    progressMs: Long = 155000L,
-    progressMsProvider: (() -> Long)? = null,
     durationMs: Long = 236000L,
     cardFocusRequester: FocusRequester? = null,
     buttonsFocusRequester: FocusRequester? = null,
@@ -79,7 +77,6 @@ fun NowPlayingHeroCard(
     val songAlbum = song?.album?.takeIf { it.isNotBlank() } ?: if (song != null) "未知专辑" else ""
     val qualityTag = AudioQualityTier.getBadge(currentTier)
     val coverUrl = song?.coverUrl ?: ""
-    val actualProgressProvider = progressMsProvider ?: { progressMs }
 
     val actualCardRequester = cardFocusRequester ?: remember { FocusRequester() }
     val cardInteractionSource = remember { MutableInteractionSource() }
@@ -230,7 +227,6 @@ fun NowPlayingHeroCard(
                 Column {
                     // 进度条
                     HeroProgressBar(
-                        progressMsProvider = actualProgressProvider,
                         durationMs = durationMs,
                         accentColor = themeHighlightColor,
                     )
@@ -415,7 +411,6 @@ fun NowPlayingHeroCard(
 
                         // 当前播放时间 / 总时长文本样式
                         HeroProgressText(
-                            progressMsProvider = actualProgressProvider,
                             durationMs = durationMs,
                         )
                     }
@@ -504,7 +499,6 @@ private fun HeroActionButton(
 
 @Composable
 private fun HeroProgressBar(
-    progressMsProvider: () -> Long,
     durationMs: Long,
     accentColor: Color = MelodistColors.AccentGreen,
     modifier: Modifier = Modifier,
@@ -537,7 +531,6 @@ private fun HeroProgressBar(
 
 @Composable
 private fun HeroProgressText(
-    progressMsProvider: () -> Long,
     durationMs: Long,
     modifier: Modifier = Modifier,
 ) {

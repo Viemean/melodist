@@ -1,6 +1,5 @@
 package org.melodist.mobile.connect.dlna
 
-import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -37,7 +36,6 @@ object DlnaCastManager {
     }
 
     suspend fun cast(
-        context: Context,
         song: Song,
         device: DlnaDevice,
     ): Boolean =

@@ -71,7 +71,6 @@ fun PlayerContainer(
     modifier: Modifier = Modifier,
     isFullPlayerExpanded: Boolean? = null,
     onFullPlayerExpandChange: ((Boolean) -> Unit)? = null,
-    bottomBar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var internalExpanded by remember { mutableStateOf(false) }

@@ -211,7 +211,6 @@ fun SleepTimerTvDialog(
 
     if (showCustomInputDialog) {
         CustomSleepTimerInputDialog(
-            accentColor = accentColor,
             onConfirm = { minutes ->
                 SleepTimerManager.startTimer(minutes)
                 showCustomInputDialog = false
@@ -302,7 +301,6 @@ private fun TimerPresetOptionItem(
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 private fun CustomSleepTimerInputDialog(
-    accentColor: Color,
     onConfirm: (Int) -> Unit,
     onDismissRequest: () -> Unit,
 ) {

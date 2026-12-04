@@ -37,8 +37,6 @@ internal object VivoMaterialHelper {
     private const val SET_GLASS_EFFECT_LIGHT = "setGlassEffectLight"
     private const val SET_BLUR_DYNAMIC_COLOR_PARAMS = "setBlurDynamicColorParams"
     private const val MATERIAL_EFFECT_LEVEL = "materialEffectLevel"
-    private const val PARAM_MASK_OPACITY3 = "maskOpacity3"
-    private const val VIVO_WIDGET_MATERIAL_LAUNCHER_ALPHA = "vivo.widget.material.launcher.alpha"
 
     private const val DEFAULT_CORNER_PX = 48.0f
     private const val BLUR_STYLE_DAY_1 = 1

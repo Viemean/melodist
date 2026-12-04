@@ -397,7 +397,7 @@ class QQMusicCommandDispatcher(
     override fun unregisterEventListener(
         events: MutableList<String>?,
         listener: IQQMusicApiEventListener?,
-    ): Bundle = eventNotifier.unregisterEventListener(events, listener)
+    ): Bundle = eventNotifier.unregisterEventListener(listener)
 
     private fun extractSongIdFromParams(params: Bundle?): String =
         when {

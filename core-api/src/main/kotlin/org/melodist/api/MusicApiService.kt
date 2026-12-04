@@ -75,7 +75,7 @@ class MusicApiService(
                     ?: track["songname"]?.jsonPrimitive?.contentOrNull
                     ?: "未知曲目"
 
-            val albumObj = track["album"]?.let { if (it is JsonObject) it else null }
+            val albumObj = track["album"] as? JsonObject
             val albumName =
                 albumObj
                     ?.get("name")

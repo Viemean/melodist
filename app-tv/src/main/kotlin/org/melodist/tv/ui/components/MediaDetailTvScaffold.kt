@@ -77,7 +77,6 @@ fun MediaDetailTvScaffold(
     metaInfo: String = "",
     description: String = "",
     songs: List<Song>,
-    currentPlayingMid: String? = null,
     isLoading: Boolean = false,
     emptyMessage: String = "暂无相关曲目",
     isReturningFromPlayer: Boolean = false,

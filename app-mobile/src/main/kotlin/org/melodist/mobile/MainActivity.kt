@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
         LocalMusicManager.init(this)
         DownloadManager.init(this)
         org.melodist.data.GuessRecommendManager
-            .init(this)
+            .init()
         org.melodist.data.GuessRecommendManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
         org.melodist.data.RecommendFeedManager
             .init(this)

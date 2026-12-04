@@ -86,15 +86,14 @@ object McpServerManager {
     }
 
     private fun syncServerState(enabled: Boolean) {
-        val ctx = appContext ?: return
         if (!enabled) {
             stopServerInternal()
             return
         }
-        startServerInternal(ctx)
+        startServerInternal()
     }
 
-    private fun startServerInternal(context: Context) {
+    private fun startServerInternal() {
         if (server?.isRunning() == true) return
 
         val playbackHandler = McpPlaybackHandlerImpl()
@@ -133,10 +132,9 @@ object McpServerManager {
     }
 
     fun restart() {
-        val ctx = appContext ?: return
         stopServerInternal()
         if (AppSettingsManager.settings.value.enableMcpServer) {
-            startServerInternal(ctx)
+            startServerInternal()
         }
     }
 }

@@ -605,7 +605,7 @@ fun SongActionSheet(
                                                     Toast.makeText(context, "正在投至 ${dev.name}...", Toast.LENGTH_SHORT).show()
                                                     val ok =
                                                         org.melodist.mobile.connect.dlna.DlnaCastManager
-                                                            .cast(context, song, dev)
+                                                            .cast(song, dev)
                                                     if (ok) {
                                                         Toast.makeText(context, "已投至 ${dev.name} 播放", Toast.LENGTH_SHORT).show()
                                                         onDismissRequest()

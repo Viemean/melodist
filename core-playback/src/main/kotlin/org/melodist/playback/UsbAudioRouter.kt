@@ -96,7 +96,6 @@ class UsbAudioRouter(
      * @param audioManager 系统音频管理器
      * @param usbDevice 目标 USB 输出设备
      * @param targetRate 目标采样率（Hz）
-     * @param channelCount 声道数
      * @param pcmEncoding PCM 编码格式（如 C.ENCODING_PCM_24BIT, C.ENCODING_PCM_FLOAT 等）
      * @return 混音器采样率是否发生变更
      */
@@ -104,7 +103,6 @@ class UsbAudioRouter(
         audioManager: AudioManager,
         usbDevice: AudioDeviceInfo,
         targetRate: Int,
-        channelCount: Int,
         pcmEncoding: Int,
     ): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return false
@@ -196,17 +194,11 @@ class UsbAudioRouter(
      * @param context 应用程序上下文
      * @param player ExoPlayer 播放器实例
      * @param isUsbExclusive 是否启用 USB 独占输出
-     * @param targetRate 音频目标采样率（Hz），默认 0
-     * @param channelCount 音频声道数，默认 0
-     * @param pcmEncoding PCM 编码格式，默认 0
      */
     fun updateUsbExclusiveRouting(
         context: Context?,
         player: ExoPlayer?,
         isUsbExclusive: Boolean,
-        targetRate: Int = 0,
-        channelCount: Int = 0,
-        pcmEncoding: Int = 0,
     ) {
         val ctx = context ?: return
         val audioManager = ctx.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return

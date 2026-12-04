@@ -123,18 +123,11 @@ class PlaybackExoPlayerPipeline(
         Log.i("MelodistPlayback", "Audio pipeline reloaded at position: $pos ms (playing: $wasPlaying)")
     }
 
-    fun updateUsbExclusiveRouting(
-        targetRate: Int = 0,
-        channelCount: Int = 0,
-        pcmEncoding: Int = 0,
-    ) {
+    fun updateUsbExclusiveRouting() {
         usbRouter.updateUsbExclusiveRouting(
             context = getContext(),
             player = exoPlayer,
             isUsbExclusive = AppSettingsManager.settings.value.enableUsbBitPerfect,
-            targetRate = targetRate,
-            channelCount = channelCount,
-            pcmEncoding = pcmEncoding,
         )
     }
 

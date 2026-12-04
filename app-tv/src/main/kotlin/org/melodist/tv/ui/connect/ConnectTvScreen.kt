@@ -57,7 +57,6 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
     val dlnaRunning by TvDlnaRendererManager.isServiceRunning.collectAsState()
     val dlnaActive by TvDlnaRendererManager.isDlnaActive.collectAsState()
     val dlnaPort by TvDlnaRendererManager.dlnaPort.collectAsState()
-    val dlnaName by TvDlnaRendererManager.deviceName.collectAsState()
 
     val refreshButtonRequester = remember { FocusRequester() }
     var showIpConfigDialog by remember { mutableStateOf(false) }

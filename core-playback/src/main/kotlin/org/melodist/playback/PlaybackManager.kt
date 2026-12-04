@@ -771,11 +771,7 @@ object PlaybackManager {
 
     fun reloadAudioPipeline(forcePause: Boolean = false) = playerPipeline.reloadAudioPipeline(forcePause)
 
-    fun updateUsbExclusiveRouting(
-        targetRate: Int = 0,
-        channelCount: Int = 0,
-        pcmEncoding: Int = 0,
-    ) = playerPipeline.updateUsbExclusiveRouting(targetRate, channelCount, pcmEncoding)
+    fun updateUsbExclusiveRouting() = playerPipeline.updateUsbExclusiveRouting()
 
     /**
      * 将当前播放队列、曲目索引与循环模式持久化保存至本地存储。
@@ -1037,7 +1033,7 @@ object PlaybackManager {
             _currentPositionMs.value = seekToMs
             _bufferedPositionMs.value = seekToMs
         }
-        MelodistCacheManager.onNewSongStarted(song.songMid)
+        MelodistCacheManager.onNewSongStarted()
         if (isSongSwitching) {
             playerEventBridge.resetCurrentSongRetries()
             preloadCoordinator.onSongChanged(song.songMid)
@@ -1375,7 +1371,7 @@ object PlaybackManager {
         exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
-        MelodistCacheManager.onNewSongStarted(song.songMid)
+        MelodistCacheManager.onNewSongStarted()
         if (_currentSong.value?.songMid != song.songMid) {
             playerEventBridge.resetCurrentSongRetries()
         }

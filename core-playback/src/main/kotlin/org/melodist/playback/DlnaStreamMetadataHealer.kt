@@ -88,7 +88,7 @@ internal class DlnaStreamMetadataHealer(
                         parsedHeader.lyrics?.takeIf { it.isNotBlank() }
                             ?: WebDavService.extractEmbeddedLyricsFromBytes(headerBytes)
 
-                    val retrieverMeta = extractWithRetriever(sampleFile, workingSong)
+                    val retrieverMeta = extractWithRetriever(sampleFile)
                     val tagTitle = parsedHeader.title?.trim()?.ifBlank { null } ?: retrieverMeta?.title?.trim()?.ifBlank { null }
                     val tagArtist = parsedHeader.artist?.trim()?.ifBlank { null } ?: retrieverMeta?.artist?.trim()?.ifBlank { null }
                     val tagAlbum = parsedHeader.album?.trim()?.ifBlank { null } ?: retrieverMeta?.album?.trim()?.ifBlank { null }
@@ -286,10 +286,7 @@ internal class DlnaStreamMetadataHealer(
         )
     }
 
-    private fun extractWithRetriever(
-        file: File,
-        fallbackSong: Song,
-    ): org.melodist.data.pipeline.ParsedAudioMetadata? {
+    private fun extractWithRetriever(file: File): org.melodist.data.pipeline.ParsedAudioMetadata? {
         val retriever = MediaMetadataRetriever()
         return try {
             retriever.setDataSource(file.absolutePath)

@@ -74,7 +74,6 @@ fun AlbumTvScreen(
         metaInfo = if (albumDetail?.publishDate?.isNotBlank() == true) "发行时间: ${albumDetail?.publishDate}" else "",
         description = description,
         songs = songs,
-        currentPlayingMid = currentPlayingSong?.songMid,
         isLoading = isLoading,
         emptyMessage = "专辑暂无曲目数据",
         isReturningFromPlayer = isReturningFromPlayer,

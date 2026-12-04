@@ -574,7 +574,6 @@ class MainActivity : ComponentActivity() {
                                         isReturningFromPlayer = isReturningFromPlayer,
                                         isReturningFromSubScreen = isReturningFromSubScreen,
                                         onPlayAll = {},
-                                        onPlayShuffle = {},
                                         onSongClick = {},
                                         onNavigateToPlayer = {
                                             navigateTo(TvScreenDestination.Player)
@@ -638,9 +637,6 @@ class MainActivity : ComponentActivity() {
                                 is TvScreenDestination.Acr -> {
                                     AcrTvScreen(
                                         surfaceColor = globalMonetBg,
-                                        onNavigateToPlayer = {
-                                            navigateTo(TvScreenDestination.Player)
-                                        },
                                         onBack = {
                                             navigateBack()
                                         },

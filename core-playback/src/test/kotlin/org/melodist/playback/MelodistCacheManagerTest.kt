@@ -64,7 +64,7 @@ class MelodistCacheManagerTest {
     @Test
     fun `smart admission rules distinguish favorite vs ordinary songs`() {
         val songMid = "test_song_mid_001"
-        MelodistCacheManager.onNewSongStarted(songMid)
+        MelodistCacheManager.onNewSongStarted()
 
         // 初始状态：0次有效播放
         assertFalse(MelodistCacheManager.shouldCacheSong(songMid, isFavorite = false))
@@ -87,7 +87,7 @@ class MelodistCacheManagerTest {
         assertFalse(MelodistCacheManager.shouldCacheSong(songMid, isFavorite = false))
 
         // 开启新一轮播放会话，并再次播完 80%
-        MelodistCacheManager.onNewSongStarted(songMid)
+        MelodistCacheManager.onNewSongStarted()
         MelodistCacheManager.recordPlayProgress(songMid, positionMs = 165_000L, durationMs = 200_000L)
         assertEquals(2, MelodistCacheManager.getPlayCount(songMid))
 
@@ -127,9 +127,9 @@ class MelodistCacheManagerTest {
     @Test
     fun `master tier is strictly stream-only when allowMasterDiskCache is false`() {
         val songMid = "test_master_song"
-        MelodistCacheManager.onNewSongStarted(songMid)
+        MelodistCacheManager.onNewSongStarted()
         MelodistCacheManager.recordPlayProgress(songMid, positionMs = 180_000L, durationMs = 200_000L)
-        MelodistCacheManager.onNewSongStarted(songMid)
+        MelodistCacheManager.onNewSongStarted()
         MelodistCacheManager.recordPlayProgress(songMid, positionMs = 180_000L, durationMs = 200_000L)
         assertEquals(2, MelodistCacheManager.getPlayCount(songMid))
 
