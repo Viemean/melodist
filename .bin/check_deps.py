@@ -9,14 +9,17 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from packaging.version import parse as parse_version
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 TOML_PATH = PROJECT_ROOT / "gradle" / "libs.versions.toml"
 WRAPPER_PROPS_PATH = PROJECT_ROOT / "gradle" / "wrapper" / "gradle-wrapper.properties"
+MAX_WORKERS = 8
 
 DEPENDENCY_MAP = {
     "agp": [
@@ -256,6 +259,14 @@ def fetch_versions(url):
         return []
 
 
+def fetch_versions_for(key):
+    for url, _ in DEPENDENCY_MAP[key]:
+        vers = fetch_versions(url)
+        if vers:
+            return vers
+    return []
+
+
 def check_gradle_wrapper():
     current_version = None
     if WRAPPER_PROPS_PATH.exists():
@@ -274,7 +285,7 @@ def check_gradle_wrapper():
             "https://services.gradle.org/versions/all",
             headers={"User-Agent": "Mozilla/5.0"},
         )
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=20) as resp:
             data = json.loads(resp.read().decode("utf-8"))
             releases = [
                 v
@@ -286,7 +297,6 @@ def check_gradle_wrapper():
                 for v in releases
                 if not v.get("rcFor") and "milestone" not in v["version"]
             ]
-            all_vers = [v["version"] for v in releases]
 
             parsed_stables = []
             for v in stables:
@@ -298,9 +308,9 @@ def check_gradle_wrapper():
             latest_stable = parsed_stables[-1][1] if parsed_stables else current_version
 
             parsed_all = []
-            for v in all_vers:
+            for v in releases:
                 try:
-                    parsed_all.append((parse_version(v), v))
+                    parsed_all.append((parse_version(v), v["version"]))
                 except Exception:
                     pass
             parsed_all.sort(key=lambda x: x[0])
@@ -338,26 +348,48 @@ def main():
     results = []
     updates = {}
 
-    wrapper_info = check_gradle_wrapper()
+    mapped = {k: v for k, v in current_versions.items() if k in DEPENDENCY_MAP}
+    unmapped = {k: v for k, v in current_versions.items() if k not in DEPENDENCY_MAP}
+
+    print(
+        f"Querying {len(mapped)} dependencies and wrapper with {MAX_WORKERS} workers...",
+        file=sys.stderr,
+    )
+
+    fetched = {}
+    with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
+        futures = {pool.submit(fetch_versions_for, key): key for key in mapped}
+        wrapper_future = pool.submit(check_gradle_wrapper)
+
+        done = 0
+        for fut in as_completed(futures):
+            key = futures[fut]
+            done += 1
+            try:
+                fetched[key] = fut.result()
+            except Exception:
+                fetched[key] = []
+            print(f"  [{done}/{len(mapped)}] {key}", file=sys.stderr)
+
+        try:
+            wrapper_info = wrapper_future.result()
+        except Exception:
+            wrapper_info = None
+
     wrapper_update = None
     if wrapper_info:
         w_curr, w_stable, w_latest, w_status = wrapper_info
         if "Update Available" in w_status:
             wrapper_update = w_latest
         results.append(("gradle-wrapper", w_curr, w_stable, w_latest, w_status))
+    print("  wrapper done", file=sys.stderr)
 
     for key, curr in current_versions.items():
-        if key not in DEPENDENCY_MAP:
+        if key in unmapped:
             results.append((key, curr, "-", "-", "Not Mapped"))
             continue
 
-        urls = DEPENDENCY_MAP[key]
-        vers = []
-        for url, _ in urls:
-            vers = fetch_versions(url)
-            if vers:
-                break
-
+        vers = fetched.get(key, [])
         if not vers:
             results.append((key, curr, "Not Found", "Not Found", "Query Failed"))
             continue
