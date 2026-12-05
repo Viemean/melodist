@@ -8,14 +8,16 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.melodist.data.cache.CacheDirs
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.LyricLine
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 object LyricCacheManager {
     private const val TAG = "LyricCacheManager"
-    private const val LYRIC_SUBDIR = "cached_lyrics"
-    private const val OFFSET_FILE_NAME = "lyric_offsets.json"
+    private const val LYRIC_SUBDIR = CacheDirs.CACHED_LYRICS
+    private const val OFFSET_FILE_NAME = CacheDirs.LYRIC_OFFSETS_FILE
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val json = org.melodist.model.MelodistJson.default
@@ -25,6 +27,13 @@ object LyricCacheManager {
     private val memoryCache = ConcurrentHashMap<String, List<LyricLine>>()
     private val remotelySyncedMids = ConcurrentHashMap.newKeySet<String>()
     private val offsetMap = ConcurrentHashMap<String, Long>()
+
+    init {
+        MemoryCacheRegistry.register("LyricCacheManager", onClear = {
+            memoryCache.clear()
+            remotelySyncedMids.clear()
+        })
+    }
 
     /**
      * 初始化歌词缓存管理器，构建磁盘缓存目录并加载时间轴偏移记录。

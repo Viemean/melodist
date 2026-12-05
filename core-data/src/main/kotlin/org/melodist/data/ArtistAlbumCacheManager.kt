@@ -7,6 +7,7 @@ import org.melodist.api.getAlbumDetail
 import org.melodist.api.getArtistDetail
 import org.melodist.api.getArtistAlbumList
 import org.melodist.api.getArtistSongList
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.Album
 import org.melodist.model.AlbumDetail
 import org.melodist.model.ArtistDetail
@@ -77,6 +78,10 @@ object ArtistAlbumCacheManager {
     internal val artistAlbumsCache = TimedLruCache<String, Pair<List<Album>, Int>>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
 
     private val apiService = MusicApiService()
+
+    init {
+        MemoryCacheRegistry.register("ArtistAlbumCacheManager", onClear = { clearCache() })
+    }
 
     private fun log(msg: String) {
         try {

@@ -19,6 +19,7 @@ import org.melodist.api.getListeningAiSummary
 import org.melodist.api.getListeningCalendarDetail
 import org.melodist.api.getListeningContinuousDays
 import org.melodist.api.getListeningRecordReport
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.ListeningAiSummary
 import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
@@ -392,6 +393,18 @@ object ListeningStatsManager {
         } finally {
             _isLoading.value = false
         }
+    }
+
+    fun clearMemoryCache() {
+        cache.clear()
+        fetchTimeMap.clear()
+        calendarCache.clear()
+        calendarFetchTimeMap.clear()
+        inFlightCalendarMonths.clear()
+    }
+
+    init {
+        MemoryCacheRegistry.register("ListeningStatsManager", onClear = { clearMemoryCache() })
     }
 
     /**

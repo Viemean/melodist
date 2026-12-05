@@ -33,7 +33,7 @@ import java.util.concurrent.ConcurrentHashMap
 @OptIn(UnstableApi::class)
 object MediaCacheManager : MediaCacheExporter {
     private const val TAG = "MelodistCache"
-    private const val CACHE_SUBDIR = "media_cache"
+    private const val CACHE_SUBDIR = org.melodist.data.cache.CacheDirs.MEDIA_CACHE
     private const val STATS_FILE_NAME = "media_play_stats.json"
 
     // 默认最高配额 2GB，最低保护配额 128MB，最多占用剩余可用空间的 20%

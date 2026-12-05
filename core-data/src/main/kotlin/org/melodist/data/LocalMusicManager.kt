@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import org.melodist.data.cache.CacheDirs
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.melodist.model.AudioFileFilter
@@ -115,7 +116,7 @@ object LocalMusicManager {
         appContext = appCtx
         if (prefs == null) {
             prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            coversDir = File(appCtx.cacheDir, "local_covers").apply { mkdirs() }
+            coversDir = File(appCtx.cacheDir, CacheDirs.LOCAL_COVERS).apply { mkdirs() }
             loadConfig()
             healMissingCovers()
         }
@@ -127,7 +128,7 @@ object LocalMusicManager {
      * @return 封面缓存目录 File 对象，若不存在则已自动创建
      */
     fun getSafeCoversDir(): File {
-        val folder = coversDir ?: File(appContext?.cacheDir ?: File("/tmp"), "local_covers")
+        val folder = coversDir ?: File(appContext?.cacheDir ?: File("/tmp"), CacheDirs.LOCAL_COVERS)
         if (!folder.exists()) folder.mkdirs()
         return folder
     }

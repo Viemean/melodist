@@ -155,106 +155,20 @@ fun StoragePanel(menuRequester: FocusRequester) {
             }
         }
 
-        // 操作按钮行
+        // 操作按钮行（统一只保留清理全部缓存）
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             Button(
                 onClick = {
-                    AppSettingsManager.clearImageAndTempCache()
-                    statusFeedback = "媒体与图片缓存已释放"
-                },
-                modifier =
-                    Modifier
-                        .weight(1f)
-                        .focusProperties { left = menuRequester },
-                shape =
-                    ButtonDefaults.shape(
-                        shape = MelodistShapes.ButtonCorner,
-                        focusedShape = MelodistShapes.ButtonCorner,
-                    ),
-                colors =
-                    ButtonDefaults.colors(
-                        containerColor = surfaceColor.toMonetContainer(0.08f),
-                        focusedContainerColor = Color.White,
-                        contentColor = Color.White,
-                        focusedContentColor = Color.Black,
-                    ),
-                border =
-                    ButtonDefaults.border(
-                        border =
-                            Border(
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                                shape = MelodistShapes.ButtonCorner,
-                            ),
-                        focusedBorder =
-                            Border(
-                                border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                shape = MelodistShapes.ButtonCorner,
-                            ),
-                    ),
-                scale = ButtonDefaults.scale(focusedScale = 1.04f),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            ) {
-                Text(
-                    text = "释放媒体与图片",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Button(
-                onClick = {
-                    AppSettingsManager.clearMatchedLyricCache()
-                    statusFeedback = "官方匹配歌词已清空"
-                },
-                modifier = Modifier.weight(1f),
-                shape =
-                    ButtonDefaults.shape(
-                        shape = MelodistShapes.ButtonCorner,
-                        focusedShape = MelodistShapes.ButtonCorner,
-                    ),
-                colors =
-                    ButtonDefaults.colors(
-                        containerColor = surfaceColor.toMonetContainer(0.08f),
-                        focusedContainerColor = Color.White,
-                        contentColor = Color.White,
-                        focusedContentColor = Color.Black,
-                    ),
-                border =
-                    ButtonDefaults.border(
-                        border =
-                            Border(
-                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
-                                shape = MelodistShapes.ButtonCorner,
-                            ),
-                        focusedBorder =
-                            Border(
-                                border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                shape = MelodistShapes.ButtonCorner,
-                            ),
-                    ),
-                scale = ButtonDefaults.scale(focusedScale = 1.04f),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            ) {
-                Text(
-                    text = "清空匹配歌词",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Button(
-                onClick = {
                     AppSettingsManager.clearAllCaches()
                     statusFeedback = "全部应用缓存已清空"
                 },
-                modifier = Modifier.weight(1f),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .focusProperties { left = menuRequester },
                 shape =
                     ButtonDefaults.shape(
                         shape = MelodistShapes.ButtonCorner,

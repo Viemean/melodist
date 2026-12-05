@@ -6,6 +6,7 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.getSongDiary
 import org.melodist.api.getSongListenRecords
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.SongDiaryData
 import org.melodist.model.SongListenRecordsPage
 
@@ -22,6 +23,10 @@ object SongDiaryCacheManager {
     internal val recordsCache = TimedLruCache<String, SongListenRecordsPage>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
 
     private val apiService = MusicApiService()
+
+    init {
+        MemoryCacheRegistry.register("SongDiaryCacheManager", onClear = { clear() })
+    }
 
     /**
      * 获取单曲倒带日记概览数据。

@@ -12,6 +12,7 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.acr.AcousticRecognizeClient
 import org.melodist.api.getLyrics
 import org.melodist.api.search
+import org.melodist.data.cache.CacheDirs
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import java.io.File
@@ -63,12 +64,12 @@ object LocalLyricAutoMatcher {
         val appCtx = context.applicationContext
         appContext = appCtx
         if (cacheDir == null) {
-            cacheDir = File(appCtx.cacheDir, "matched_lyrics").apply { mkdirs() }
+            cacheDir = File(appCtx.cacheDir, CacheDirs.MATCHED_LYRICS).apply { mkdirs() }
         }
     }
 
     private fun getSafeCacheDir(): File? {
-        val dir = cacheDir ?: appContext?.cacheDir?.let { File(it, "matched_lyrics") } ?: return null
+        val dir = cacheDir ?: appContext?.cacheDir?.let { File(it, CacheDirs.MATCHED_LYRICS) } ?: return null
         if (!dir.exists()) dir.mkdirs()
         return dir
     }

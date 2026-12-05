@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.melodist.data.cache.CacheDirs
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.AudioQualityTier
 import java.io.File
 
@@ -646,16 +648,8 @@ object AppSettingsManager {
 
     fun calculateCacheUsage() = refreshCacheUsage()
 
-    fun clearImageAndTempCache() {
-        scope.launch { clearMediaAndImageCache() }
-    }
-
     fun clearAllCaches() {
         scope.launch { clearAllCacheData() }
-    }
-
-    fun clearMatchedLyricCache() {
-        scope.launch { clearMatchedLyricsCache() }
     }
 
     /**
@@ -678,21 +672,21 @@ object AppSettingsManager {
                 val cacheDirs = listOfNotNull(ctx.cacheDir, ctx.externalCacheDir)
                 for (cacheDir in cacheDirs) {
                     if (!cacheDir.exists()) continue
-                    val mediaDir = File(cacheDir, "media_cache")
+                    val mediaDir = File(cacheDir, CacheDirs.MEDIA_CACHE)
                     if (mediaDir.exists()) {
                         mediaBytes = maxOf(mediaBytes, calculateDirSize(mediaDir))
                     }
                     cacheDir.listFiles()?.forEach { file ->
                         when (file.name) {
-                            "image_cache", "coil_cache", "local_covers", "covers" -> {
+                            in CacheDirs.imageBucketDirs -> {
                                 imgBytes += calculateDirSize(file)
                             }
 
-                            "matched_lyrics", "lyrics", "cached_lyrics", "lyric_offsets.json" -> {
+                            in CacheDirs.lyricBucketItems -> {
                                 lyricsBytes += calculateDirSize(file)
                             }
 
-                            "media_cache" -> {
+                            CacheDirs.MEDIA_CACHE -> {
                                 // 已经通过 maxOf 统计
                             }
 
@@ -726,56 +720,7 @@ object AppSettingsManager {
     }
 
     /**
-     * 清理媒体音频切片与非必要图片缓存（保留本地/WebDAV 歌曲封面、匹配歌词和登录持久化数据）。
-     *
-     * @return 清理完成返回 true，发生异常或未初始化返回 false
-     */
-    suspend fun clearMediaAndImageCache(): Boolean =
-        withContext(Dispatchers.IO) {
-            val ctx = appContext ?: return@withContext false
-            try {
-                val mediaCleared = mediaCacheClearAction?.invoke() ?: true
-                val imageCleared = imageCacheClearAction?.invoke() ?: true
-
-                val cacheDir = ctx.cacheDir
-                val preservedFolders =
-                    setOf(
-                        "covers",
-                        "local_covers",
-                        "lyrics",
-                        "matched_lyrics",
-                        "cached_lyrics",
-                        "media_cache",
-                        "image_cache",
-                    )
-                val preservedFiles = setOf("lyric_offsets.json")
-                cacheDir.listFiles()?.forEach { file ->
-                    if (!preservedFolders.contains(file.name) && !preservedFiles.contains(file.name)) {
-                        deleteRecursively(file)
-                    }
-                }
-                File(cacheDir, "covers").mkdirs()
-                File(cacheDir, "local_covers").mkdirs()
-                File(cacheDir, "webdav").mkdirs()
-                File(cacheDir, "lyrics").mkdirs()
-                File(cacheDir, "matched_lyrics").mkdirs()
-                File(cacheDir, "cached_lyrics").mkdirs()
-                File(cacheDir, "image_cache").mkdirs()
-                File(cacheDir, "media_cache").mkdirs()
-                LocalMusicManager.onCacheCleared()
-                WebDavManager.onCacheCleared()
-                LocalMusicManager.healMissingCovers()
-                refreshCacheUsage()
-                mediaCleared && imageCleared
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Failed to clear media and image cache", e)
-                false
-            }
-        }
-
-    /**
-     * 一键清空全量临时媒体与易失网络缓存（保留轻量 WebP 专辑封面与匹配歌词）。
+     * 一键清空全量媒体、图片、歌词与内存缓存，以及过期临时安装包（保留轻量本地封面与歌词偏移设置）。
      *
      * @return 清理完成返回 true，发生异常或未初始化返回 false
      */
@@ -785,32 +730,24 @@ object AppSettingsManager {
             try {
                 val mediaCleared = mediaCacheClearAction?.invoke() ?: true
                 val imageCleared = imageCacheClearAction?.invoke() ?: true
+                MemoryCacheRegistry.clearAll()
 
                 val cacheDir = ctx.cacheDir
-                val preservedFolders =
-                    setOf(
-                        "covers",
-                        "local_covers",
-                        "lyrics",
-                        "matched_lyrics",
-                        "cached_lyrics",
-                        "media_cache",
-                        "image_cache",
-                    )
-                val preservedFiles = setOf("lyric_offsets.json")
                 cacheDir.listFiles()?.forEach { file ->
-                    if (!preservedFolders.contains(file.name) && !preservedFiles.contains(file.name)) {
+                    if (!CacheDirs.preservedCoverDirs.contains(file.name) &&
+                        !CacheDirs.preservedFiles.contains(file.name)
+                    ) {
                         deleteRecursively(file)
                     }
                 }
-                File(cacheDir, "covers").mkdirs()
-                File(cacheDir, "local_covers").mkdirs()
-                File(cacheDir, "webdav").mkdirs()
-                File(cacheDir, "lyrics").mkdirs()
-                File(cacheDir, "matched_lyrics").mkdirs()
-                File(cacheDir, "cached_lyrics").mkdirs()
-                File(cacheDir, "image_cache").mkdirs()
-                File(cacheDir, "media_cache").mkdirs()
+                File(cacheDir, CacheDirs.COVERS).mkdirs()
+                File(cacheDir, CacheDirs.LOCAL_COVERS).mkdirs()
+                File(cacheDir, CacheDirs.WEBDAV).mkdirs()
+                File(cacheDir, CacheDirs.LYRICS).mkdirs()
+                File(cacheDir, CacheDirs.MATCHED_LYRICS).mkdirs()
+                File(cacheDir, CacheDirs.CACHED_LYRICS).mkdirs()
+                File(cacheDir, CacheDirs.IMAGE_CACHE).mkdirs()
+                File(cacheDir, CacheDirs.MEDIA_CACHE).mkdirs()
                 cleanStaleInstallers()
                 LocalMusicManager.onCacheCleared()
                 WebDavManager.onCacheCleared()
@@ -820,29 +757,6 @@ object AppSettingsManager {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "Failed to clear all cache", e)
-                false
-            }
-        }
-
-    /**
-     * 清空全部已匹配的离线歌词缓存目录并重建空目录。
-     *
-     * @return 清理完成返回 true，发生异常或未初始化返回 false
-     */
-    suspend fun clearMatchedLyricsCache(): Boolean =
-        withContext(Dispatchers.IO) {
-            val ctx = appContext ?: return@withContext false
-            try {
-                val lyricsDir = File(ctx.cacheDir, "matched_lyrics")
-                if (lyricsDir.exists()) {
-                    deleteRecursively(lyricsDir)
-                    lyricsDir.mkdirs()
-                }
-                refreshCacheUsage()
-                true
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Failed to clear lyrics cache", e)
                 false
             }
         }

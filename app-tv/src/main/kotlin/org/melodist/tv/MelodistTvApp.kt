@@ -31,7 +31,9 @@ class MelodistTvApp :
         }
         org.melodist.data.AppLifecycleManager
             .init(this)
-        org.melodist.data.AppLifecycleManager.onTrimMemoryAction = {
+        org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->
+            org.melodist.data.cache.MemoryCacheRegistry
+                .trimMemory(level)
             try {
                 SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
             } catch (e: Exception) {
@@ -94,7 +96,7 @@ class MelodistTvApp :
             }.diskCache {
                 DiskCache
                     .Builder()
-                    .directory(context.cacheDir.resolve("image_cache"))
+                    .directory(context.cacheDir.resolve(org.melodist.data.cache.CacheDirs.IMAGE_CACHE))
                     .maxSizeBytes(256L * 1024 * 1024) // 256MB 磁盘缓存
                     .build()
             }.build()

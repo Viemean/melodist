@@ -14,6 +14,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.melodist.api.AudioMetadataParser
 import org.melodist.api.WebDavService
+import org.melodist.data.cache.CacheDirs
 import org.melodist.model.Song
 import org.melodist.model.WebDavConfig
 import org.melodist.model.WebDavServer
@@ -41,21 +42,21 @@ object WebDavManager {
         appContext = appCtx
         if (prefs == null) {
             prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            cacheDir = File(appCtx.cacheDir, "webdav").apply { mkdirs() }
-            coversDir = File(appCtx.cacheDir, "covers").apply { mkdirs() }
-            lyricsDir = File(appCtx.cacheDir, "lyrics").apply { mkdirs() }
+            cacheDir = File(appCtx.cacheDir, CacheDirs.WEBDAV).apply { mkdirs() }
+            coversDir = File(appCtx.cacheDir, CacheDirs.COVERS).apply { mkdirs() }
+            lyricsDir = File(appCtx.cacheDir, CacheDirs.LYRICS).apply { mkdirs() }
             loadConfig()
         }
     }
 
     fun getSafeCoversDir(): File {
-        val folder = coversDir ?: File(appContext?.cacheDir ?: File("/tmp"), "covers")
+        val folder = coversDir ?: File(appContext?.cacheDir ?: File("/tmp"), CacheDirs.COVERS)
         if (!folder.exists()) folder.mkdirs()
         return folder
     }
 
     fun getSafeCacheDir(): File {
-        val folder = cacheDir ?: File(appContext?.cacheDir ?: File("/tmp"), "webdav")
+        val folder = cacheDir ?: File(appContext?.cacheDir ?: File("/tmp"), CacheDirs.WEBDAV)
         if (!folder.exists()) folder.mkdirs()
         return folder
     }
