@@ -101,6 +101,7 @@ import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.FavoriteArtistsManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
+import org.melodist.mobile.ui.components.FullScreenImageViewer
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
@@ -200,6 +201,7 @@ fun ArtistDetailScreen(
     var hasMoreAlbums by rememberSaveable { mutableStateOf(cachedState?.hasMoreAlbums ?: false) }
 
     var isBriefExpanded by rememberSaveable { mutableStateOf(cachedState?.isBriefExpanded ?: false) }
+    var showAvatarViewer by remember { mutableStateOf(false) }
 
     var showMedalSheet by remember { mutableStateOf(false) }
     var showingAllMedals by remember { mutableStateOf(false) }
@@ -290,6 +292,10 @@ fun ArtistDetailScreen(
     val avatarUrl =
         remember(artistMid) {
             MusicApiService.getSingerAvatarUrl(artistMid)
+        }
+    val rawAvatarCandidates =
+        remember(artistMid) {
+            MusicApiService.getSingerRawAvatarCandidates(artistMid)
         }
 
     suspend fun refreshData() {
@@ -591,6 +597,7 @@ fun ArtistDetailScreen(
                                     isFollowed = isFollowed,
                                     onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
+                                    onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
                                 )
                                 Box(
                                     modifier =
@@ -636,6 +643,7 @@ fun ArtistDetailScreen(
                                             isFollowed = isFollowed,
                                             onOpenMedal = ::openMedalSheet,
                                             onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
+                                            onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
                                         )
                                     }
                                 },
@@ -680,6 +688,7 @@ fun ArtistDetailScreen(
                                     isFollowed = isFollowed,
                                     onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
+                                    onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
                                 )
                                 Box(
                                     modifier =
@@ -717,6 +726,7 @@ fun ArtistDetailScreen(
                                         isFollowed = isFollowed,
                                         onOpenMedal = ::openMedalSheet,
                                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
+                                        onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
                                     )
                                 }
                                 if (albums.isEmpty()) {
@@ -771,6 +781,18 @@ fun ArtistDetailScreen(
                 }
             }
         }
+    }
+
+    if (showAvatarViewer && rawAvatarCandidates.isNotEmpty()) {
+        FullScreenImageViewer(
+            imageUrl = rawAvatarCandidates.first(),
+            candidates = rawAvatarCandidates,
+            title = "保存头像",
+            subTitle = displayName,
+            filePrefix = "artist_$displayName",
+            saveTipText = "是否保存当前歌手头像到系统相册？",
+            onDismissRequest = { showAvatarViewer = false },
+        )
     }
 
     if (showMedalSheet) {

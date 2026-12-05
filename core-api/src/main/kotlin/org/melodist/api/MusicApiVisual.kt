@@ -27,8 +27,24 @@ object MusicApiVisual {
             "https://y.qq.com/music/photo_new/T001R800x800M000$singerMid.jpg?max_age=2592000",
             "https://y.gtimg.cn/music/photo_new/T001R500x500M000$singerMid.jpg?max_age=2592000",
             "https://y.qq.com/music/photo_new/T001R500x500M000$singerMid.jpg?max_age=2592000",
-            "https://y.gtimg.cn/music/photo_new/T001R300x300M000$singerMid.jpg?max_age=2592000",
         )
+    }
+
+    /**
+     * 获取歌手头像的原图优先多清晰度降级候选 URL 列表（原图直出 -> 1200x1200 -> 800x800 -> 500x500）。
+     * 仅用于大图全屏查看与保存，避免列表小头像下载数 MB 原图。
+     *
+     * @param singerMid 歌手 MID 字符串
+     * @return 按原图与清晰度降序排列的候选图片 URL 列表；参数为空时返回空列表
+     */
+    fun getSingerRawAvatarCandidates(singerMid: String): List<String> {
+        if (singerMid.isBlank()) return emptyList()
+        return listOf(
+            "https://y.gtimg.cn/music/photo_new/T001M000$singerMid.jpg?max_age=2592000",
+            "https://y.qq.com/music/photo_new/T001M000$singerMid.jpg?max_age=2592000",
+            "https://y.gtimg.cn/music/photo_new/T001R1200x1200M000$singerMid.jpg?max_age=2592000",
+            "https://y.qq.com/music/photo_new/T001R1200x1200M000$singerMid.jpg?max_age=2592000",
+        ) + getSingerAvatarCandidates(singerMid)
     }
 
     /**

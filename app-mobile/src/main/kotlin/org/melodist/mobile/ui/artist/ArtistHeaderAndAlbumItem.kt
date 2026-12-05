@@ -62,6 +62,7 @@ internal fun ArtistHeader(
     isFollowed: Boolean,
     onOpenMedal: () -> Unit,
     onToggleFollow: () -> Unit,
+    onAvatarClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -82,7 +83,8 @@ internal fun ArtistHeader(
                     modifier =
                         Modifier
                             .size(80.dp)
-                            .clip(CircleShape),
+                            .clip(CircleShape)
+                            .clickable(onClick = onAvatarClick),
                 )
             } else {
                 Box(

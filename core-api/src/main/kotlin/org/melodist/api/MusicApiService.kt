@@ -220,6 +220,8 @@ class MusicApiService(
 
         fun getSingerAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getSingerAvatarCandidates(singerMid)
 
+        fun getSingerRawAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getSingerRawAvatarCandidates(singerMid)
+
         fun getAlbumCoverCandidates(albumMid: String): List<String> = MusicApiVisual.getAlbumCoverCandidates(albumMid)
 
         fun getAlbumCoverUrl(albumMid: String): String = MusicApiVisual.getAlbumCoverUrl(albumMid)
