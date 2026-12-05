@@ -25,6 +25,7 @@ class UsbAudioSink(
     private var usbAudioStream: UsbAudioStream? = null
     private var usbStreamingThread: UsbStreamingThread? = null
     private val silentHeartbeat = SilentAudioTrackHeartbeat(context)
+    private val downmixEngine = AntiClippingSurroundDownmixer.SpatialDownmixEngine()
 
     @Volatile
     private var isPlaying: Boolean = false
@@ -176,6 +177,7 @@ class UsbAudioSink(
         currentEncoding = pcmEncoding
         currentSourceBitDepth = sourceBitDepth
         handleBufferCallCount = 0L
+        downmixEngine.configure(sampleRate)
 
         usbStreamingThread =
             UsbStreamingThread(stream, initiallyPaused = !isPlaying).also {
@@ -228,7 +230,7 @@ class UsbAudioSink(
 
         if (currentEncoding == C.ENCODING_PCM_FLOAT) {
             if (inputChannels > 2) {
-                val stereo = AntiClippingSurroundDownmixer.downmixFloatToStereo(snapshot, inputChannels)
+                val stereo = downmixEngine.downmixFloatToStereo(snapshot, inputChannels)
                 thread.enqueue(stereo)
             } else if (inputChannels == 1) {
                 val stereo = AntiClippingSurroundDownmixer.duplicateMonoFloat(snapshot)
@@ -247,10 +249,10 @@ class UsbAudioSink(
                 if (inputChannels > 2) {
                     val downmixed =
                         when (currentSourceBitDepth) {
-                            16 -> AntiClippingSurroundDownmixer.downmixPcm16ToStereo(snapshot, inputChannels)
-                            24 -> AntiClippingSurroundDownmixer.downmixPcm24ToStereo(snapshot, inputChannels)
-                            32 -> AntiClippingSurroundDownmixer.downmixPcm32ToStereo(snapshot, inputChannels)
-                            else -> AntiClippingSurroundDownmixer.downmixPcm16ToStereo(snapshot, inputChannels)
+                            16 -> downmixEngine.downmixPcm16ToStereo(snapshot, inputChannels)
+                            24 -> downmixEngine.downmixPcm24ToStereo(snapshot, inputChannels)
+                            32 -> downmixEngine.downmixPcm32ToStereo(snapshot, inputChannels)
+                            else -> downmixEngine.downmixPcm16ToStereo(snapshot, inputChannels)
                         }
                     thread.enqueueRaw(downmixed, currentSourceBitDepth)
                 } else if (inputChannels == 1) {
@@ -348,6 +350,7 @@ class UsbAudioSink(
         isEndOfStreamHandled = false
         basePresentationTimeUs = C.TIME_UNSET
         startFramesWritten = 0L
+        downmixEngine.reset()
         delegate.flush()
         silentHeartbeat.pause()
         usbStreamingThread?.flush()
@@ -358,6 +361,7 @@ class UsbAudioSink(
         isEndOfStreamHandled = false
         basePresentationTimeUs = C.TIME_UNSET
         startFramesWritten = 0L
+        downmixEngine.reset()
         delegate.reset()
         tearDownUsbPipeline()
     }

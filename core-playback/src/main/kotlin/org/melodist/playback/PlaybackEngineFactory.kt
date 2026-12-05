@@ -19,6 +19,7 @@ import org.melodist.data.AppSettingsManager
 
 object PlaybackEngineFactory {
     val loudnessProcessor = LoudnessNormalizationAudioProcessor()
+    val surroundDownmixer = AntiClippingSurroundDownmixer()
 
     fun createRenderersFactory(context: Context): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(context.applicationContext) {
@@ -39,12 +40,19 @@ object PlaybackEngineFactory {
                         AudioCapabilities.DEFAULT_AUDIO_CAPABILITIES
                     }
 
+                val audioProcessors =
+                    if (!settings.enableAudioPassthrough) {
+                        arrayOf(surroundDownmixer, loudnessProcessor)
+                    } else {
+                        arrayOf(loudnessProcessor)
+                    }
+
                 @Suppress("DEPRECATION")
                 val builder =
                     DefaultAudioSink
                         .Builder(context)
                         .setAudioCapabilities(audioCapabilities)
-                        .setAudioProcessors(arrayOf(loudnessProcessor))
+                        .setAudioProcessors(audioProcessors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(if (isBitPerfect) false else enableAudioTrackPlaybackParams)
                 val defaultSink = builder.build()

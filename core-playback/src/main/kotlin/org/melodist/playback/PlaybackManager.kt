@@ -33,8 +33,8 @@ import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.QualityOption
 import org.melodist.model.Song
 import org.melodist.playback.policy.ListenTogetherTrialPolicy
-import org.melodist.playback.usb.UsbAudioRouter
 import org.melodist.playback.policy.PlaybackPolicyCoordinator
+import org.melodist.playback.usb.UsbAudioRouter
 
 enum class PlaybackLoopMode(
     val label: String,

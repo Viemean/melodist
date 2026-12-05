@@ -18,8 +18,8 @@ import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.addSongToFavorite
-import org.melodist.api.removeSongFromFavorite
 import org.melodist.api.getFavoriteSongsDetail
+import org.melodist.api.removeSongFromFavorite
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.model.Song
 
