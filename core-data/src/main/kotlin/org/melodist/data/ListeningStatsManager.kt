@@ -15,9 +15,11 @@ import kotlinx.serialization.json.Json
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
+import org.melodist.api.getListeningAiSummary
 import org.melodist.api.getListeningCalendarDetail
 import org.melodist.api.getListeningContinuousDays
 import org.melodist.api.getListeningRecordReport
+import org.melodist.model.ListeningAiSummary
 import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
 import org.melodist.model.ListeningContinuousDays
@@ -67,6 +69,9 @@ object ListeningStatsManager {
     private val _continuousDays = MutableStateFlow<ListeningContinuousDays?>(null)
     val continuousDays: StateFlow<ListeningContinuousDays?> = _continuousDays.asStateFlow()
 
+    private val _aiSummary = MutableStateFlow<ListeningAiSummary?>(null)
+    val aiSummary: StateFlow<ListeningAiSummary?> = _aiSummary.asStateFlow()
+
     private val _calendarMonths = MutableStateFlow<Map<String, ListeningCalendarMonth>>(emptyMap())
     val calendarMonths: StateFlow<Map<String, ListeningCalendarMonth>> = _calendarMonths.asStateFlow()
 
@@ -81,6 +86,9 @@ object ListeningStatsManager {
     private val inFlightCalendarMonths = ConcurrentHashMap.newKeySet<String>()
     private val calendarPrefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var continuousDaysFetchTimeMs: Long = 0L
+    private var aiSummaryFetchTimeMs: Long = 0L
+    private val aiSummaryInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private const val AI_SUMMARY_TTL_MS = 60 * 60 * 1000L
 
     private val cache = ConcurrentHashMap<String, ListeningReportData>()
     private val fetchTimeMap = ConcurrentHashMap<String, Long>()
@@ -395,6 +403,8 @@ object ListeningStatsManager {
         calendarCache.clear()
         calendarFetchTimeMap.clear()
         continuousDaysFetchTimeMs = 0L
+        aiSummaryFetchTimeMs = 0L
+        aiSummaryInFlight.set(false)
         fullAvailableDatesByPeriod.clear()
         fullChartPointsByPeriod.clear()
         localDeltas.clear()
@@ -402,6 +412,7 @@ object ListeningStatsManager {
         todayCloudBaselineReport = null
         _currentStats.value = null
         _continuousDays.value = null
+        _aiSummary.value = null
         _calendarMonths.value = emptyMap()
         _loadingCalendarMonths.value = emptySet()
         inFlightCalendarMonths.clear()
@@ -449,6 +460,7 @@ object ListeningStatsManager {
 
             ensureCalendarMonthLoaded(targetMonth, force = force)
             prefetchAdjacentCalendarMonths(targetMonth)
+            ensureAiSummaryLoadedAsync(force = force)
             loadStats(ListeningReportPeriod.Month, targetMonth, force = force)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -554,6 +566,65 @@ object ListeningStatsManager {
             file.writeText(content, Charsets.UTF_8)
         } catch (e: Exception) {
             ApiLogger.w("ListeningStatsManager", "Failed to cache listening calendar to disk: $cacheKey", e)
+        }
+    }
+
+    private fun ensureAiSummaryLoadedAsync(force: Boolean) {
+        val nowMs = System.currentTimeMillis()
+        if (!force && _aiSummary.value != null && (nowMs - aiSummaryFetchTimeMs) < AI_SUMMARY_TTL_MS) {
+            return
+        }
+        if (!aiSummaryInFlight.compareAndSet(false, true)) return
+
+        calendarPrefetchScope.launch {
+            try {
+                val cacheKey = "${accountPrefix()}_ai_summary"
+                if (!force && _aiSummary.value == null) {
+                    loadAiSummaryFromDisk(cacheKey)?.let { diskCached ->
+                        _aiSummary.value = diskCached
+                    }
+                }
+                if (!force && _aiSummary.value != null && (System.currentTimeMillis() - aiSummaryFetchTimeMs) < AI_SUMMARY_TTL_MS) {
+                    return@launch
+                }
+                apiService.getListeningAiSummary()?.let { summary ->
+                    _aiSummary.value = summary
+                    aiSummaryFetchTimeMs = System.currentTimeMillis()
+                    saveAiSummaryToDisk(cacheKey, summary)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ApiLogger.w("ListeningStatsManager", "Failed to load AI listening summary", e)
+            } finally {
+                aiSummaryInFlight.set(false)
+            }
+        }
+    }
+
+    private fun loadAiSummaryFromDisk(cacheKey: String): ListeningAiSummary? {
+        val dir = cacheDirectory ?: return null
+        val file = File(dir, "$cacheKey.json")
+        if (!file.exists() || file.length() == 0L) return null
+        return try {
+            val content = file.readText(Charsets.UTF_8)
+            json.decodeFromString<ListeningAiSummary>(content)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveAiSummaryToDisk(
+        cacheKey: String,
+        summary: ListeningAiSummary,
+    ) {
+        val dir = cacheDirectory ?: return
+        try {
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, "$cacheKey.json")
+            val content = json.encodeToString(ListeningAiSummary.serializer(), summary)
+            file.writeText(content, Charsets.UTF_8)
+        } catch (e: Exception) {
+            ApiLogger.w("ListeningStatsManager", "Failed to cache AI listening summary to disk: $cacheKey", e)
         }
     }
 

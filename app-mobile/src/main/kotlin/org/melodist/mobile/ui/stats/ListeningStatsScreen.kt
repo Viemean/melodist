@@ -65,6 +65,7 @@ fun ListeningStatsScreen(
     val selectedPeriod by ListeningStatsManager.selectedPeriod.collectAsState()
     val selectedDate by ListeningStatsManager.selectedDate.collectAsState()
     val continuousDays by ListeningStatsManager.continuousDays.collectAsState()
+    val aiSummary by ListeningStatsManager.aiSummary.collectAsState()
     val calendarMonths by ListeningStatsManager.calendarMonths.collectAsState()
     val loadingCalendarMonths by ListeningStatsManager.loadingCalendarMonths.collectAsState()
     val selectedCalendarMonth by ListeningStatsManager.selectedCalendarMonth.collectAsState()
@@ -242,7 +243,13 @@ fun ListeningStatsScreen(
                 }
             }
 
-            if (!isCalendarMode) {
+            if (isCalendarMode) {
+                aiSummary?.takeIf { it.text.isNotBlank() }?.let { summary ->
+                    item(key = "calendar_ai_summary_card") {
+                        ListeningAiSummaryCard(summary = summary)
+                    }
+                }
+            } else {
                 statsData?.textBlock?.let { tb ->
                     item(key = "music_gene_card") {
                         MusicGeneCard(textBlock = tb)

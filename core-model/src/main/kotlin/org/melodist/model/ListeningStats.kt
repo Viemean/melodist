@@ -147,3 +147,12 @@ data class ListeningCalendarMonth(
     val tips: List<String> = emptyList(),
     val days: List<ListeningCalendarDay> = emptyList(),
 )
+
+/**
+ * 听歌日历 AI 听歌画像总结文本。
+ */
+@Serializable
+data class ListeningAiSummary(
+    val text: String = "",
+    val finished: Boolean = false,
+)

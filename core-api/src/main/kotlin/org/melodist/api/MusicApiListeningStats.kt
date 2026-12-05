@@ -2,8 +2,10 @@ package org.melodist.api
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import org.melodist.model.ListeningAiSummary
 import org.melodist.model.ListeningCalendarDay
 import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
@@ -518,4 +520,100 @@ internal fun parseListeningCalendarDetail(
         tips = tips,
         days = days,
     )
+}
+
+private const val AI_SUMMARY_BID = 1
+private const val AI_SUMMARY_POLL_ATTEMPTS = 5
+private const val AI_SUMMARY_POLL_INTERVAL_MS = 1500L
+
+/**
+ * 拉取听歌日历 AI 听歌画像总结文本（支持服务端已缓存直出与异步轮询兜底）。
+ */
+suspend fun MusicApiService.getListeningAiSummary(): ListeningAiSummary? =
+    withContext(Dispatchers.IO) {
+        val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+        val submitPayload =
+            buildJsonObject {
+                put("comm", buildListenReportComm(numericUin, includeAuth = true))
+                put(
+                    "req_sub",
+                    buildJsonObject {
+                        put("module", "music.takeover.aiAgentCommonText")
+                        put("method", "Submit")
+                        put("param", buildJsonObject { put("bid", AI_SUMMARY_BID) })
+                    },
+                )
+            }.toString()
+
+        try {
+            val submitResp = postSignedGateway(submitPayload)
+            val (key, initial) = parseAiSummarySubmit(submitResp)
+            if (initial != null && initial.finished && initial.text.isNotBlank()) {
+                return@withContext initial
+            }
+            if (key.isBlank()) return@withContext initial
+
+            repeat(AI_SUMMARY_POLL_ATTEMPTS) {
+                delay(AI_SUMMARY_POLL_INTERVAL_MS)
+                val fetchPayload =
+                    buildJsonObject {
+                        put("comm", buildListenReportComm(numericUin, includeAuth = true))
+                        put(
+                            "req_fetch",
+                            buildJsonObject {
+                                put("module", "music.takeover.aiAgentCommonText")
+                                put("method", "Fetch")
+                                put(
+                                    "param",
+                                    buildJsonObject {
+                                        put("bid", AI_SUMMARY_BID)
+                                        put(
+                                            "aiTextKeys",
+                                            buildJsonArray { add(JsonPrimitive(key)) },
+                                        )
+                                    },
+                                )
+                            },
+                        )
+                    }.toString()
+                val fetched = parseAiSummaryFetch(postSignedGateway(fetchPayload))
+                if (fetched != null && fetched.finished && fetched.text.isNotBlank()) {
+                    return@withContext fetched
+                }
+            }
+            initial
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListeningStats", "getListeningAiSummary failed", e)
+            null
+        }
+    }
+
+internal fun parseAiSummarySubmit(jsonStr: String): Pair<String, ListeningAiSummary?> {
+    val root = Json.parseToJsonElement(jsonStr).asJsonObjectOrNull ?: return "" to null
+    val req = root["req_sub"].asJsonObjectOrNull ?: return "" to null
+    if ((req["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1) != 0) return "" to null
+    val item = req["data"].asJsonObjectOrNull?.get("item").asJsonObjectOrNull ?: return "" to null
+    val key = item["aitext_key"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+    val text = item["text"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+    val finish = item["finish"].asJsonPrimitiveOrNull?.booleanOrNull == true
+    val summary = if (text.isNotBlank()) ListeningAiSummary(text = text, finished = finish) else null
+    return key to summary
+}
+
+internal fun parseAiSummaryFetch(jsonStr: String): ListeningAiSummary? {
+    val root = Json.parseToJsonElement(jsonStr).asJsonObjectOrNull ?: return null
+    val req = root["req_fetch"].asJsonObjectOrNull ?: return null
+    if ((req["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1) != 0) return null
+    val firstItem =
+        req["data"]
+            .asJsonObjectOrNull
+            ?.get("vText")
+            .asJsonArrayOrNull
+            ?.firstOrNull()
+            .asJsonObjectOrNull
+            ?: return null
+    val text = firstItem["text"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+    val finish = firstItem["finish"].asJsonPrimitiveOrNull?.booleanOrNull == true
+    return if (text.isNotBlank()) ListeningAiSummary(text = text, finished = finish) else null
 }
