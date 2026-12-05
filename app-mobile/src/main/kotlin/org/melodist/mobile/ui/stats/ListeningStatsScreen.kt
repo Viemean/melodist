@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -17,11 +18,13 @@ import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.melodist.api.UserSession
 import org.melodist.data.ListeningStatsManager
@@ -30,6 +33,17 @@ import org.melodist.mobile.ui.stats.components.*
 import org.melodist.model.ListeningReportPeriod
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+
+private enum class StatsViewTab(
+    val label: String,
+    val period: ListeningReportPeriod?,
+) {
+    Day("日", ListeningReportPeriod.Day),
+    Week("周", ListeningReportPeriod.Week),
+    Month("月", ListeningReportPeriod.Month),
+    Year("年", ListeningReportPeriod.Year),
+    Calendar("日历", null),
+}
 
 /**
  * 用户听歌数据报告与周期足迹全屏展示界面。
@@ -50,6 +64,32 @@ fun ListeningStatsScreen(
     val isLoading by ListeningStatsManager.isLoading.collectAsState()
     val selectedPeriod by ListeningStatsManager.selectedPeriod.collectAsState()
     val selectedDate by ListeningStatsManager.selectedDate.collectAsState()
+    val continuousDays by ListeningStatsManager.continuousDays.collectAsState()
+    val calendarMonths by ListeningStatsManager.calendarMonths.collectAsState()
+    val loadingCalendarMonths by ListeningStatsManager.loadingCalendarMonths.collectAsState()
+    val selectedCalendarMonth by ListeningStatsManager.selectedCalendarMonth.collectAsState()
+    val availableCalendarMonths = remember { ListeningStatsManager.getAvailableCalendarMonths() }
+    val calendarMonthsAscending = remember(availableCalendarMonths) { availableCalendarMonths.reversed() }
+    val initialCalendarPage =
+        remember(calendarMonthsAscending) {
+            calendarMonthsAscending
+                .indexOf(selectedCalendarMonth)
+                .takeIf { it >= 0 } ?: (calendarMonthsAscending.size - 1).coerceAtLeast(0)
+        }
+    val calendarPagerState =
+        rememberPagerState(
+            initialPage = initialCalendarPage,
+            pageCount = { calendarMonthsAscending.size },
+        )
+    var isCalendarMode by rememberSaveable { mutableStateOf(false) }
+    val activeCalendarMonth =
+        calendarMonthsAscending.getOrElse(calendarPagerState.currentPage) { selectedCalendarMonth }
+    val selectedTab =
+        if (isCalendarMode) {
+            StatsViewTab.Calendar
+        } else {
+            StatsViewTab.entries.firstOrNull { it.period == selectedPeriod } ?: StatsViewTab.Day
+        }
     val isLoggedIn = UserSession.isLoggedIn
     var showPreferenceSheet by remember { mutableStateOf(false) }
 
@@ -57,6 +97,16 @@ fun ListeningStatsScreen(
         if (isLoggedIn && statsData == null) {
             ListeningStatsManager.refresh(force = false)
         }
+    }
+
+    LaunchedEffect(isCalendarMode, calendarPagerState, isLoggedIn) {
+        if (!isCalendarMode || !isLoggedIn) return@LaunchedEffect
+        snapshotFlow { calendarPagerState.settledPage }
+            .distinctUntilChanged()
+            .collect { page ->
+                val month = calendarMonthsAscending.getOrNull(page) ?: return@collect
+                ListeningStatsManager.loadCalendar(month)
+            }
     }
 
     if (!isLoggedIn) {
@@ -77,7 +127,11 @@ fun ListeningStatsScreen(
         isRefreshing = isLoading,
         onRefresh = {
             coroutineScope.launch {
-                ListeningStatsManager.refresh(force = true)
+                if (isCalendarMode) {
+                    ListeningStatsManager.loadCalendar(activeCalendarMonth, force = true)
+                } else {
+                    ListeningStatsManager.refresh(force = true)
+                }
             }
         },
         modifier = modifier.fillMaxSize(),
@@ -95,86 +149,130 @@ fun ListeningStatsScreen(
         ) {
             item(key = "period_selector") {
                 PeriodSegmentedTabs(
-                    selectedPeriod = selectedPeriod,
-                    onPeriodSelect = { period ->
+                    selectedTab = selectedTab,
+                    onTabSelect = { tab ->
                         coroutineScope.launch {
-                            ListeningStatsManager.setPeriod(period)
+                            val targetPeriod = tab.period
+                            if (targetPeriod == null) {
+                                isCalendarMode = true
+                            } else {
+                                val wasCalendar = isCalendarMode
+                                isCalendarMode = false
+                                if (wasCalendar && selectedPeriod == targetPeriod) {
+                                    ListeningStatsManager.setDate("")
+                                    ListeningStatsManager.refresh(force = false)
+                                } else {
+                                    ListeningStatsManager.setPeriod(targetPeriod)
+                                }
+                            }
                         }
                     },
                 )
             }
 
-            statsData?.let { report ->
-                if (report.availableDates.isNotEmpty()) {
-                    item(key = "date_navigator") {
-                        DateNavigatorBar(
-                            currentDate = selectedDate ?: report.dateKey,
-                            availableDates = report.availableDates,
-                            period = selectedPeriod,
-                            onDateSelect = { newDate ->
+            if (isCalendarMode) {
+                item(key = "calendar_date_navigator") {
+                    DateNavigatorBar(
+                        currentDate = activeCalendarMonth,
+                        availableDates = availableCalendarMonths,
+                        period = ListeningReportPeriod.Month,
+                        onDateSelect = { newMonth ->
+                            val targetPage = calendarMonthsAscending.indexOf(newMonth)
+                            if (targetPage >= 0) {
                                 coroutineScope.launch {
-                                    ListeningStatsManager.setDate(newDate)
+                                    calendarPagerState.animateScrollToPage(targetPage)
                                 }
-                            },
-                            onOpenPreference = { showPreferenceSheet = true },
-                        )
+                            }
+                        },
+                        onOpenPreference = { showPreferenceSheet = true },
+                    )
+                }
+            } else {
+                statsData?.let { report ->
+                    if (report.availableDates.isNotEmpty()) {
+                        item(key = "date_navigator") {
+                            DateNavigatorBar(
+                                currentDate = selectedDate ?: report.dateKey,
+                                availableDates = report.availableDates,
+                                period = selectedPeriod,
+                                onDateSelect = { newDate ->
+                                    coroutineScope.launch {
+                                        ListeningStatsManager.setDate(newDate)
+                                    }
+                                },
+                                onOpenPreference = { showPreferenceSheet = true },
+                            )
+                        }
                     }
                 }
             }
 
             item(key = "stats_hero_card") {
-                statsData?.let { report ->
-                    ListeningOverviewCard(
-                        report = report,
-                        selectedSlot = selectedDate ?: report.dateKey,
-                        onSelectSlot = { newSlot ->
-                            coroutineScope.launch {
-                                ListeningStatsManager.setDate(newSlot)
-                            }
-                        },
+                if (isCalendarMode) {
+                    ListeningCalendarPager(
+                        monthsAscending = calendarMonthsAscending,
+                        pagerState = calendarPagerState,
+                        continuousDays = continuousDays,
+                        calendarMonths = calendarMonths,
+                        loadingMonths = loadingCalendarMonths,
                     )
-                } ?: run {
-                    if (isLoading) {
-                        Box(
-                            modifier = Modifier.fillMaxWidth().height(180.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    } else {
-                        EmptyStatsCard()
-                    }
-                }
-            }
-
-            statsData?.textBlock?.let { tb ->
-                item(key = "music_gene_card") {
-                    MusicGeneCard(textBlock = tb)
-                }
-            }
-
-            statsData?.let { report ->
-                if (report.highlights.isNotEmpty()) {
-                    item(key = "highlights_section") {
-                        HighlightsSection(highlights = report.highlights, period = selectedPeriod)
-                    }
-                }
-
-                if (selectedPeriod == ListeningReportPeriod.Year && report.monthlyTopSongs.isNotEmpty()) {
-                    item(key = "monthly_top_songs_section") {
-                        MonthlyTopSongsCard(
-                            monthlySongs = report.monthlyTopSongs,
-                            onPlayPlaylist = onPlayPlaylist,
+                } else {
+                    statsData?.let { report ->
+                        ListeningOverviewCard(
+                            report = report,
+                            selectedSlot = selectedDate ?: report.dateKey,
+                            onSelectSlot = { newSlot ->
+                                coroutineScope.launch {
+                                    ListeningStatsManager.setDate(newSlot)
+                                }
+                            },
                         )
+                    } ?: run {
+                        if (isLoading) {
+                            Box(
+                                modifier = Modifier.fillMaxWidth().height(180.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                CircularProgressIndicator()
+                            }
+                        } else {
+                            EmptyStatsCard()
+                        }
+                    }
+                }
+            }
+
+            if (!isCalendarMode) {
+                statsData?.textBlock?.let { tb ->
+                    item(key = "music_gene_card") {
+                        MusicGeneCard(textBlock = tb)
+                    }
+                }
+
+                statsData?.let { report ->
+                    if (report.highlights.isNotEmpty()) {
+                        item(key = "highlights_section") {
+                            HighlightsSection(highlights = report.highlights, period = selectedPeriod)
+                        }
+                    }
+
+                    if (selectedPeriod == ListeningReportPeriod.Year && report.monthlyTopSongs.isNotEmpty()) {
+                        item(key = "monthly_top_songs_section") {
+                            MonthlyTopSongsCard(
+                                monthlySongs = report.monthlyTopSongs,
+                                onPlayPlaylist = onPlayPlaylist,
+                            )
+                        }
                     }
                 }
             }
 
             statsData?.let { report ->
                 if (report.rankSongs.isNotEmpty()) {
+                    val rankLabel = if (isCalendarMode) ListeningReportPeriod.Month.label else selectedPeriod.label
                     item(key = "rank_section_header") {
                         Text(
-                            text = "本${selectedPeriod.label}听歌排行",
+                            text = "本${rankLabel}听歌排行",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -206,18 +304,15 @@ fun ListeningStatsScreen(
 }
 
 /**
- * 听歌统计周期分段切换器视图（日 / 周 / 月 / 年）。
- *
- * @param selectedPeriod 当前选中的周期类型
- * @param onPeriodSelect 周期切换回调
+ * 听歌统计周期分段切换器视图（日 / 周 / 月 / 年 / 日历）。
  */
 @Composable
 private fun PeriodSegmentedTabs(
-    selectedPeriod: ListeningReportPeriod,
-    onPeriodSelect: (ListeningReportPeriod) -> Unit,
+    selectedTab: StatsViewTab,
+    onTabSelect: (StatsViewTab) -> Unit,
 ) {
-    val entries = remember { ListeningReportPeriod.entries }
-    val selectedIndex = entries.indexOf(selectedPeriod).coerceAtLeast(0)
+    val entries = remember { StatsViewTab.entries }
+    val selectedIndex = entries.indexOf(selectedTab).coerceAtLeast(0)
 
     Surface(
         shape = RoundedCornerShape(22.dp),
@@ -258,8 +353,8 @@ private fun PeriodSegmentedTabs(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
-                entries.forEach { period ->
-                    val selected = period == selectedPeriod
+                entries.forEach { tab ->
+                    val selected = tab == selectedTab
                     val textColor by animateColorAsState(
                         targetValue =
                             if (selected) {
@@ -277,11 +372,11 @@ private fun PeriodSegmentedTabs(
                                 .weight(1f)
                                 .fillMaxHeight()
                                 .clip(RoundedCornerShape(18.dp))
-                                .clickable { onPeriodSelect(period) },
+                                .clickable { onTabSelect(tab) },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = period.label,
+                            text = tab.label,
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
                             color = textColor,

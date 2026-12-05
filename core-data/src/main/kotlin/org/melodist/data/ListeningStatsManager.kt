@@ -2,17 +2,25 @@ package org.melodist.data
 
 import android.content.Context
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
+import org.melodist.api.getListeningCalendarDetail
+import org.melodist.api.getListeningContinuousDays
 import org.melodist.api.getListeningRecordReport
+import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
+import org.melodist.model.ListeningContinuousDays
 import org.melodist.model.ListeningReportData
 import org.melodist.model.ListeningReportPeriod
 import org.melodist.model.Song
@@ -55,6 +63,24 @@ object ListeningStatsManager {
 
     private val _selectedDate = MutableStateFlow<String?>(null)
     val selectedDate: StateFlow<String?> = _selectedDate.asStateFlow()
+
+    private val _continuousDays = MutableStateFlow<ListeningContinuousDays?>(null)
+    val continuousDays: StateFlow<ListeningContinuousDays?> = _continuousDays.asStateFlow()
+
+    private val _calendarMonths = MutableStateFlow<Map<String, ListeningCalendarMonth>>(emptyMap())
+    val calendarMonths: StateFlow<Map<String, ListeningCalendarMonth>> = _calendarMonths.asStateFlow()
+
+    private val _loadingCalendarMonths = MutableStateFlow<Set<String>>(emptySet())
+    val loadingCalendarMonths: StateFlow<Set<String>> = _loadingCalendarMonths.asStateFlow()
+
+    private val _selectedCalendarMonth = MutableStateFlow(currentYearMonthStr())
+    val selectedCalendarMonth: StateFlow<String> = _selectedCalendarMonth.asStateFlow()
+
+    private val calendarCache = ConcurrentHashMap<String, ListeningCalendarMonth>()
+    private val calendarFetchTimeMap = ConcurrentHashMap<String, Long>()
+    private val inFlightCalendarMonths = ConcurrentHashMap.newKeySet<String>()
+    private val calendarPrefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var continuousDaysFetchTimeMs: Long = 0L
 
     private val cache = ConcurrentHashMap<String, ListeningReportData>()
     private val fetchTimeMap = ConcurrentHashMap<String, Long>()
@@ -366,16 +392,177 @@ object ListeningStatsManager {
     fun clearCache() {
         cache.clear()
         fetchTimeMap.clear()
+        calendarCache.clear()
+        calendarFetchTimeMap.clear()
+        continuousDaysFetchTimeMs = 0L
         fullAvailableDatesByPeriod.clear()
         fullChartPointsByPeriod.clear()
         localDeltas.clear()
         todayBaselineFetchTimeMs = 0L
         todayCloudBaselineReport = null
         _currentStats.value = null
+        _continuousDays.value = null
+        _calendarMonths.value = emptyMap()
+        _loadingCalendarMonths.value = emptySet()
+        inFlightCalendarMonths.clear()
         try {
             cacheDirectory?.listFiles()?.forEach { it.delete() }
         } catch (e: Exception) {
             ApiLogger.w("ListeningStatsManager", "Failed to clear disk cache", e)
         }
     }
+
+    /**
+     * 获取最近 12 个月的可用月份列表（降序，格式 `YYYYMM`）。
+     */
+    fun getAvailableCalendarMonths(): List<String> {
+        val now = LocalDate.now(zoneUtc8).withDayOfMonth(1)
+        val formatter = DateTimeFormatter.ofPattern("yyyyMM")
+        return (0 until 12).map { offset ->
+            now.minusMonths(offset.toLong()).format(formatter)
+        }
+    }
+
+    /**
+     * 加载指定月份的听歌日历数据、连续听歌天数，预加载相邻月份，并同步加载该月的听歌排行。
+     */
+    suspend fun loadCalendar(
+        month: String = _selectedCalendarMonth.value,
+        force: Boolean = false,
+    ) {
+        val targetMonth = month.ifBlank { currentYearMonthStr() }
+        _selectedCalendarMonth.value = targetMonth
+        _selectedPeriod.value = ListeningReportPeriod.Month
+        _selectedDate.value = targetMonth
+
+        if (UserSession.profile.uin.isBlank()) return
+
+        val nowMs = System.currentTimeMillis()
+        _isLoading.value = true
+        try {
+            if (force || _continuousDays.value == null || (nowMs - continuousDaysFetchTimeMs) >= RECENT_DATA_TTL_MS) {
+                apiService.getListeningContinuousDays()?.let { days ->
+                    _continuousDays.value = days
+                    continuousDaysFetchTimeMs = System.currentTimeMillis()
+                }
+            }
+
+            ensureCalendarMonthLoaded(targetMonth, force = force)
+            prefetchAdjacentCalendarMonths(targetMonth)
+            loadStats(ListeningReportPeriod.Month, targetMonth, force = force)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("ListeningStatsManager", "Failed to load listening calendar: month=$targetMonth", e)
+        } finally {
+            _isLoading.value = false
+        }
+    }
+
+    private suspend fun ensureCalendarMonthLoaded(
+        month: String,
+        force: Boolean,
+    ) = withContext(Dispatchers.IO) {
+        val cacheKey = calendarCacheKey(month)
+        val isHistorical = month < currentYearMonthStr()
+        val nowMs = System.currentTimeMillis()
+
+        if (!force) {
+            val memCached = calendarCache[cacheKey]
+            val lastFetch = calendarFetchTimeMap[cacheKey] ?: 0L
+            if (memCached != null && (isHistorical || (nowMs - lastFetch) < RECENT_DATA_TTL_MS)) {
+                _calendarMonths.update { it + (month to memCached) }
+                return@withContext
+            }
+
+            if (isHistorical) {
+                val diskCached = loadCalendarFromDisk(cacheKey)
+                if (diskCached != null) {
+                    calendarCache[cacheKey] = diskCached
+                    calendarFetchTimeMap[cacheKey] = nowMs
+                    _calendarMonths.update { it + (month to diskCached) }
+                    return@withContext
+                }
+            }
+        }
+
+        if (!force && !inFlightCalendarMonths.add(cacheKey)) {
+            return@withContext
+        }
+        if (force) {
+            inFlightCalendarMonths.add(cacheKey)
+        }
+
+        _loadingCalendarMonths.update { it + month }
+        try {
+            apiService.getListeningCalendarDetail(month)?.let { cal ->
+                calendarCache[cacheKey] = cal
+                calendarFetchTimeMap[cacheKey] = System.currentTimeMillis()
+                if (isHistorical) {
+                    saveCalendarToDisk(cacheKey, cal)
+                }
+                _calendarMonths.update { it + (month to cal) }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("ListeningStatsManager", "Failed to fetch calendar month=$month", e)
+        } finally {
+            inFlightCalendarMonths.remove(cacheKey)
+            _loadingCalendarMonths.update { it - month }
+        }
+    }
+
+    private fun prefetchAdjacentCalendarMonths(centerMonth: String) {
+        val months = getAvailableCalendarMonths()
+        val idx = months.indexOf(centerMonth)
+        if (idx < 0) return
+
+        val neighbors =
+            buildList {
+                if (idx + 1 < months.size) add(months[idx + 1])
+                if (idx - 1 >= 0) add(months[idx - 1])
+            }
+        neighbors.forEach { neighbor ->
+            calendarPrefetchScope.launch {
+                ensureCalendarMonthLoaded(neighbor, force = false)
+            }
+        }
+    }
+
+    private fun calendarCacheKey(month: String): String = "${accountPrefix()}_cal_$month"
+
+    private fun loadCalendarFromDisk(cacheKey: String): ListeningCalendarMonth? {
+        val dir = cacheDirectory ?: return null
+        val file = File(dir, "$cacheKey.json")
+        if (!file.exists() || file.length() == 0L) return null
+        return try {
+            val content = file.readText(Charsets.UTF_8)
+            json.decodeFromString<ListeningCalendarMonth>(content)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun saveCalendarToDisk(
+        cacheKey: String,
+        calendar: ListeningCalendarMonth,
+    ) {
+        val dir = cacheDirectory ?: return
+        try {
+            if (!dir.exists()) dir.mkdirs()
+            val file = File(dir, "$cacheKey.json")
+            val content = json.encodeToString(ListeningCalendarMonth.serializer(), calendar)
+            file.writeText(content, Charsets.UTF_8)
+        } catch (e: Exception) {
+            ApiLogger.w("ListeningStatsManager", "Failed to cache listening calendar to disk: $cacheKey", e)
+        }
+    }
+
+    private fun currentYearMonthStr(): String =
+        LocalDate.now(zoneUtc8).format(DateTimeFormatter.ofPattern("yyyyMM"))
+
+    private fun accountPrefix(): String =
+        java.security.MessageDigest
+            .getInstance("SHA-256")
+            .digest(UserSession.profile.uin.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
 }
