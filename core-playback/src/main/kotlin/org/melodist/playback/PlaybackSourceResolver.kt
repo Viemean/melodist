@@ -114,7 +114,7 @@ object PlaybackSourceResolver {
 
         val cachedTier =
             if (mid.isNotBlank()) {
-                MelodistCacheManager.getBestFullyCachedTier(mid)
+                MediaCacheManager.getBestFullyCachedTier(mid)
             } else {
                 null
             }

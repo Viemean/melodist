@@ -120,12 +120,12 @@ class MainActivity : ComponentActivity() {
         WebDavManager.init(this)
         LocalMusicManager.init(this)
         DownloadManager.init(this)
-        org.melodist.data.GuessRecommendManager
+        org.melodist.data.GuessRecommendCacheManager
             .init()
-        org.melodist.data.GuessRecommendManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
-        org.melodist.data.RecommendFeedManager
+        org.melodist.data.GuessRecommendCacheManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
+        org.melodist.data.RecommendFeedCacheManager
             .init(this)
-        org.melodist.data.MillionRecommendManager
+        org.melodist.data.MillionRecommendCacheManager
             .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this)

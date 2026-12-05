@@ -73,7 +73,7 @@ object PlaybackMediaLoader {
             MediaItem
                 .Builder()
                 .setMediaId(song.songMid)
-                .setCustomCacheKey(MelodistCacheManager.getCacheKey(song.songMid, tier))
+                .setCustomCacheKey(MediaCacheManager.getCacheKey(song.songMid, tier))
         if (uri != null) {
             builder.setUri(uri)
         }
@@ -220,7 +220,7 @@ object PlaybackMediaLoader {
                         baseHttpFactory.setDefaultRequestProperties(mapOf("Authorization" to authHeader))
                     }
                     val dataSourceFactory = DefaultDataSource.Factory(ctx, baseHttpFactory)
-                    val cachedDataSourceFactory = MelodistCacheManager.buildCacheDataSourceFactory(ctx, dataSourceFactory)
+                    val cachedDataSourceFactory = MediaCacheManager.buildCacheDataSourceFactory(ctx, dataSourceFactory)
                     val mediaSource =
                         ProgressiveMediaSource
                             .Factory(cachedDataSourceFactory, PlaybackEngineFactory.createExtractorsFactory())
@@ -238,7 +238,7 @@ object PlaybackMediaLoader {
             }
 
             // 线上歌曲流式处理
-            val higherStereoTier = if (forceTrial) null else MelodistCacheManager.findHigherOrEqualStereoCachedTier(song.songMid, targetTier)
+            val higherStereoTier = if (forceTrial) null else MediaCacheManager.findHigherOrEqualStereoCachedTier(song.songMid, targetTier)
             val playUrlInfo =
                 if (higherStereoTier != null) {
                     val dummyUri = "https://cache.melodist.internal/${song.songMid}?tier=${higherStereoTier.name}"
@@ -272,17 +272,17 @@ object PlaybackMediaLoader {
             if (playUrlInfo != null && !playUrlInfo.url.isNullOrBlank()) {
                 val ctx = context ?: return@withContext PlaybackTargetResult.Failure("缺少 Context 上下文")
                 val isFav = isSongFavorite(song.songMid)
-                val isCached = !forceTrial && (higherStereoTier != null || MelodistCacheManager.isSongTierCached(song.songMid, playUrlInfo.tier))
-                val targetCacheKey = MelodistCacheManager.getCacheKey(song.songMid, playUrlInfo.tier)
-                val isPrecached = !forceTrial && MelodistCacheManager.isKeyCached(targetCacheKey)
-                val shouldCache = if (forceTrial) false else MelodistCacheManager.shouldCacheSong(song.songMid, isFav, playUrlInfo.tier)
+                val isCached = !forceTrial && (higherStereoTier != null || MediaCacheManager.isSongTierCached(song.songMid, playUrlInfo.tier))
+                val targetCacheKey = MediaCacheManager.getCacheKey(song.songMid, playUrlInfo.tier)
+                val isPrecached = !forceTrial && MediaCacheManager.isKeyCached(targetCacheKey)
+                val shouldCache = if (forceTrial) false else MediaCacheManager.shouldCacheSong(song.songMid, isFav, playUrlInfo.tier)
                 val fileCacheFraction =
                     if (isCached) {
                         1f
                     } else if (forceTrial) {
                         0f
                     } else {
-                        MelodistCacheManager.getSongFileCacheProgress(song.songMid, playUrlInfo.tier).fraction
+                        MediaCacheManager.getSongFileCacheProgress(song.songMid, playUrlInfo.tier).fraction
                     }
 
                 val httpFactory =
@@ -294,8 +294,8 @@ object PlaybackMediaLoader {
                         .setReadTimeoutMs(30_000)
                 val defaultFactory = DefaultDataSource.Factory(ctx, httpFactory)
                 val dsFactory =
-                    if (shouldCache || isCached || isPrecached || !MelodistCacheManager.currentProfile.isTvDevice) {
-                        MelodistCacheManager.buildCacheDataSourceFactory(ctx, defaultFactory)
+                    if (shouldCache || isCached || isPrecached || !MediaCacheManager.currentProfile.isTvDevice) {
+                        MediaCacheManager.buildCacheDataSourceFactory(ctx, defaultFactory)
                     } else {
                         defaultFactory
                     }

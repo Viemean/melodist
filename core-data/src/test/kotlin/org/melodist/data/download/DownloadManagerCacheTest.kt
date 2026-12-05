@@ -148,7 +148,7 @@ class DownloadManagerCacheTest {
             val task1 = DownloadTask(id = "task_sq", song = song, tier = AudioQualityTier.SQ, filePath = audioFile.absolutePath)
             val task2 = DownloadTask(id = "task_hq", song = song, tier = AudioQualityTier.HQ, filePath = audioFile.absolutePath)
 
-            val kept = DownloadStorageStore.deduplicateCompletedTasks(listOf(task1, task2), prefs = null, context = null)
+            val kept = DownloadStore.deduplicateCompletedTasks(listOf(task1, task2), prefs = null, context = null)
             assertEquals(1, kept.size)
             assertEquals("task_sq", kept[0].id)
             assertTrue(audioFile.exists())

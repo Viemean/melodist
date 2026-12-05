@@ -22,18 +22,18 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.getGuessRecommendSongs
 import org.melodist.api.getLyrics
 import org.melodist.api.getPlayUrl
-import org.melodist.core.connect.client.MobileConnectClient
-import org.melodist.core.connect.client.MobileConnectionState
-import org.melodist.core.connect.discovery.ConnectNsdHelper
-import org.melodist.core.connect.model.AudioSourceDescriptor
-import org.melodist.core.connect.model.AudioSourceType
-import org.melodist.core.connect.model.ConnectDevice
-import org.melodist.core.connect.model.DeviceType
-import org.melodist.core.connect.model.LyricsSyncPayload
-import org.melodist.core.connect.model.PlayerStateEvent
-import org.melodist.core.connect.model.QrPairData
-import org.melodist.core.connect.model.RemoteControlMode
-import org.melodist.core.connect.storage.ConnectStorageManager
+import org.melodist.connect.client.MobileConnectClient
+import org.melodist.connect.client.MobileConnectionState
+import org.melodist.connect.discovery.ConnectNsdHelper
+import org.melodist.connect.model.AudioSourceDescriptor
+import org.melodist.connect.model.AudioSourceType
+import org.melodist.connect.model.ConnectDevice
+import org.melodist.connect.model.DeviceType
+import org.melodist.connect.model.LyricsSyncPayload
+import org.melodist.connect.model.PlayerStateEvent
+import org.melodist.connect.model.QrPairData
+import org.melodist.connect.model.RemoteControlMode
+import org.melodist.connect.storage.ConnectStorageManager
 import org.melodist.data.LyricCacheManager
 import org.melodist.mobile.util.LocalNetworkPermissionHelper
 import org.melodist.model.AudioQualityTier
@@ -393,7 +393,7 @@ object MobileConnectManager {
                     isTvOnline
                 ) {
                     c.sendLyricsSync(
-                        org.melodist.core.connect.model.LyricsSyncPayload(
+                        org.melodist.connect.model.LyricsSyncPayload(
                             songMid = song.songMid,
                             title = song.name,
                             singer = song.singer,
@@ -408,28 +408,28 @@ object MobileConnectManager {
         scope.launch {
             client.commandsFlow.collect { cmd ->
                 when (cmd) {
-                    is org.melodist.core.connect.client.MobileIncomingCommand.Next -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.Next -> {
                         tvNext()
                     }
 
-                    is org.melodist.core.connect.client.MobileIncomingCommand.Previous -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.Previous -> {
                         tvPrev()
                     }
 
-                    is org.melodist.core.connect.client.MobileIncomingCommand.PlaySong -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.PlaySong -> {
                         val targetSong = cmd.song ?: return@collect
                         playOnTv(targetSong)
                     }
 
-                    is org.melodist.core.connect.client.MobileIncomingCommand.CycleLoopMode -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.CycleLoopMode -> {
                         PlaybackManager.cycleLoopMode()
                     }
 
-                    is org.melodist.core.connect.client.MobileIncomingCommand.Pause -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.Pause -> {
                         PlaybackManager.pause()
                     }
 
-                    is org.melodist.core.connect.client.MobileIncomingCommand.Resume -> {
+                    is org.melodist.connect.client.MobileIncomingCommand.Resume -> {
                         PlaybackManager.play()
                     }
                 }
@@ -953,14 +953,14 @@ object MobileConnectManager {
     private var lastGestureSendTime = 0L
 
     fun sendGestureSwipe(
-        state: org.melodist.core.connect.model.GestureSwipeState,
+        state: org.melodist.connect.model.GestureSwipeState,
         fraction: Float = 0f,
         targetFraction: Float = 0f,
         durationMs: Long = 200L,
     ) {
         if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) return
         val now = System.currentTimeMillis()
-        if (state == org.melodist.core.connect.model.GestureSwipeState.DRAGGING) {
+        if (state == org.melodist.connect.model.GestureSwipeState.DRAGGING) {
             if (now - lastGestureSendTime < 20L) return
             lastGestureSendTime = now
         } else {

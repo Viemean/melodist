@@ -59,11 +59,11 @@ import org.melodist.mobile.hyper.ShizukuAuthStatus
 import org.melodist.mobile.hyper.ShizukuXmsfBypass
 import org.melodist.mobile.lyricisland.LyricIslandCoordinator
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
-import org.melodist.mobile.ui.components.SettingsClickableRow
-import org.melodist.mobile.ui.components.SettingsGroupCard
-import org.melodist.mobile.ui.components.SettingsGroupTitle
-import org.melodist.mobile.ui.components.SettingsSwitchRow
-import org.melodist.mobile.ui.components.getQualityTierDetailedLabel
+import org.melodist.mobile.ui.settings.SettingsClickableRow
+import org.melodist.mobile.ui.settings.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupTitle
+import org.melodist.mobile.ui.settings.SettingsSwitchRow
+import org.melodist.mobile.ui.settings.getQualityTierDetailedLabel
 import org.melodist.model.AudioQualityTier
 import org.melodist.playback.PlaybackManager
 

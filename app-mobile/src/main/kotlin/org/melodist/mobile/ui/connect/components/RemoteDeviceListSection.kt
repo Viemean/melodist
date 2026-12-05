@@ -32,8 +32,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.melodist.core.connect.client.MobileConnectionState
-import org.melodist.core.connect.model.ConnectDevice
+import org.melodist.connect.client.MobileConnectionState
+import org.melodist.connect.model.ConnectDevice
 
 /**
  * 局域网发现设备与记忆配对历史列表条目扩展

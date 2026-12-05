@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
-import org.melodist.api.getSingerSongList
+import org.melodist.api.getArtistSongList
 import org.melodist.api.search
 import org.melodist.api.searchArtists
 import org.melodist.model.Song
@@ -216,7 +216,7 @@ object TclVoiceRouter {
                 ?: artists.firstOrNull { it.name.contains(keyword, ignoreCase = true) }
         if (matchedArtist != null) {
             val (singerSongs, _) =
-                api.getSingerSongList(
+                api.getArtistSongList(
                     singerMid = matchedArtist.mid,
                     page = 1,
                     pageSize = ARTIST_PAGE_SIZE,

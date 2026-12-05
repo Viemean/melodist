@@ -73,7 +73,7 @@ import org.melodist.api.deleteSongsFromPlaylist
 import org.melodist.api.getCommentCount
 import org.melodist.api.getPlaylistDetail
 import org.melodist.api.getPlaylistSongs
-import org.melodist.data.MillionRecommendManager
+import org.melodist.data.MillionRecommendCacheManager
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
@@ -125,7 +125,7 @@ fun PlaylistDetailScreen(
             if (playlist.isMyFavorite) {
                 UserLibraryCacheManager.favoriteSongsFlow.value
             } else if (playlist.isMillionRecommend) {
-                MillionRecommendManager.resultFlow.value.songs
+                MillionRecommendCacheManager.resultFlow.value.songs
             } else {
                 UserLibraryCacheManager.getCachedPlaylistSongs(playlist.dirId, playlist.tid).orEmpty()
             }
@@ -138,7 +138,7 @@ fun PlaylistDetailScreen(
             if (playlist.isMyFavorite) {
                 UserLibraryCacheManager.favoriteSongsFlow.value.isEmpty()
             } else if (playlist.isMillionRecommend) {
-                MillionRecommendManager.resultFlow.value.songs
+                MillionRecommendCacheManager.resultFlow.value.songs
                     .isEmpty()
             } else {
                 cachedInitialSongs.isEmpty()
@@ -151,11 +151,11 @@ fun PlaylistDetailScreen(
     var totalCount by remember {
         mutableIntStateOf(
             if (playlist.isMillionRecommend &&
-                MillionRecommendManager.resultFlow.value.songs
+                MillionRecommendCacheManager.resultFlow.value.songs
                     .isNotEmpty()
             ) {
-                val num = MillionRecommendManager.resultFlow.value.totalSongNum
-                if (num > 0) num else MillionRecommendManager.resultFlow.value.songs.size
+                val num = MillionRecommendCacheManager.resultFlow.value.totalSongNum
+                if (num > 0) num else MillionRecommendCacheManager.resultFlow.value.songs.size
             } else {
                 playlist.songCount
             },
@@ -217,8 +217,8 @@ fun PlaylistDetailScreen(
     // Observe cached favorite songs for the isMyFavorite playlist
     val cachedFavSongs by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()
     val isFavSongsLoading by UserLibraryCacheManager.isFavSongsLoading.collectAsState()
-    val millionResult by MillionRecommendManager.resultFlow.collectAsState()
-    val isMillionLoading by MillionRecommendManager.isLoadingFlow.collectAsState()
+    val millionResult by MillionRecommendCacheManager.resultFlow.collectAsState()
+    val isMillionLoading by MillionRecommendCacheManager.isLoadingFlow.collectAsState()
 
     val listState =
         remember(playlist.dirId, playlist.tid, playlist.ownerUin) {
@@ -279,7 +279,7 @@ fun PlaylistDetailScreen(
             if (millionResult.songs.isEmpty()) {
                 isLoading = true
                 withContext(Dispatchers.IO) {
-                    MillionRecommendManager.refresh(apiService, forceRefresh = false)
+                    MillionRecommendCacheManager.refresh(apiService, forceRefresh = false)
                 }
                 isLoading = false
             }
@@ -628,7 +628,7 @@ fun PlaylistDetailScreen(
                     scope.launch {
                         isRefreshing = true
                         withContext(Dispatchers.IO) {
-                            MillionRecommendManager.refresh(apiService, forceRefresh = true)
+                            MillionRecommendCacheManager.refresh(apiService, forceRefresh = true)
                         }
                         isRefreshing = false
                     }

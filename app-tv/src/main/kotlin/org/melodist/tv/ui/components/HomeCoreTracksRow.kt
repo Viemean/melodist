@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.data.DailyRecommendCacheManager
-import org.melodist.data.GuessRecommendManager
+import org.melodist.data.GuessRecommendCacheManager
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.theme.MelodistColors
@@ -109,11 +109,11 @@ fun HomeCoreTracksRow(
     val dailyData by DailyRecommendCacheManager.recommendFlow.collectAsState()
     val favSongsList by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()
     val userLibraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
-    val millionData by org.melodist.data.MillionRecommendManager.resultFlow
+    val millionData by org.melodist.data.MillionRecommendCacheManager.resultFlow
         .collectAsState()
     val recentSongsList by org.melodist.data.RecentPlaybackManager.recentSongsFlow
         .collectAsState()
-    val radarSongs by GuessRecommendManager.songsFlow.collectAsState()
+    val radarSongs by GuessRecommendCacheManager.songsFlow.collectAsState()
 
     val favSongs = favSongsList
     val dailySongs = dailyData.songs
@@ -175,11 +175,11 @@ fun HomeCoreTracksRow(
             }
         }
 
-        // 猜你喜欢：直接依托公共 GuessRecommendManager 加载与维护 30 首推荐池
+        // 猜你喜欢：直接依托公共 GuessRecommendCacheManager 加载与维护 30 首推荐池
         launch {
             try {
                 if (radarSongs.isEmpty()) {
-                    GuessRecommendManager.refresh(apiService, forceRefresh = false)
+                    GuessRecommendCacheManager.refresh(apiService, forceRefresh = false)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -190,7 +190,7 @@ fun HomeCoreTracksRow(
         // 百万推荐：自然日持久化缓存秒出；后台轻量刷新
         launch {
             try {
-                org.melodist.data.MillionRecommendManager
+                org.melodist.data.MillionRecommendCacheManager
                     .refresh(apiService, forceRefresh = false)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

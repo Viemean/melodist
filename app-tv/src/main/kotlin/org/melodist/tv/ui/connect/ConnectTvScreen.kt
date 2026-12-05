@@ -31,7 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.*
-import org.melodist.core.connect.model.ConnectDevice
+import org.melodist.connect.model.ConnectDevice
 import org.melodist.data.AppSettingsManager
 import org.melodist.tv.connect.TvConnectManager
 import org.melodist.tv.connect.TvDlnaRendererManager
@@ -69,7 +69,7 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
         val availableIps = remember { TvConnectManager.getAvailableIps() }
         val isEmulator =
             remember {
-                org.melodist.core.connect.util.NetworkUtils
+                org.melodist.connect.util.NetworkUtils
                     .isEmulator()
             }
         var manualIpText by remember {

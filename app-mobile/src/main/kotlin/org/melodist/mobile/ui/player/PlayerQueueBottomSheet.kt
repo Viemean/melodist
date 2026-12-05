@@ -55,7 +55,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.HideDialogStatusBarEffect
-import org.melodist.mobile.ui.components.SongActionSheet
+import org.melodist.mobile.ui.components.SongActionBottomSheet
 import org.melodist.mobile.ui.components.SongListDeleteType
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -352,7 +352,7 @@ fun PlayerQueueBottomSheet(
     }
 
     actionSongWithIndex?.let { (song, index) ->
-        SongActionSheet(
+        SongActionBottomSheet(
             song = song,
             onDismissRequest = { actionSongWithIndex = null },
             isFromPlayer = true,

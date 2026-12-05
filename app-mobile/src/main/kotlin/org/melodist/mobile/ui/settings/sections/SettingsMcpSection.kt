@@ -29,10 +29,10 @@ import androidx.compose.ui.unit.dp
 import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
 import org.melodist.mobile.mcp.McpServerManager
-import org.melodist.mobile.ui.components.SettingsClickableRow
-import org.melodist.mobile.ui.components.SettingsGroupCard
-import org.melodist.mobile.ui.components.SettingsGroupTitle
-import org.melodist.mobile.ui.components.SettingsSwitchRow
+import org.melodist.mobile.ui.settings.SettingsClickableRow
+import org.melodist.mobile.ui.settings.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupTitle
+import org.melodist.mobile.ui.settings.SettingsSwitchRow
 
 @Composable
 fun SettingsMcpSection(

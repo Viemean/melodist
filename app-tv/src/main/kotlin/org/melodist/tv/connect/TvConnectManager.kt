@@ -17,19 +17,19 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
-import org.melodist.core.connect.discovery.ConnectNsdHelper
-import org.melodist.core.connect.model.AudioSourceType
-import org.melodist.core.connect.model.ConnectDevice
-import org.melodist.core.connect.model.DeviceType
-import org.melodist.core.connect.model.PlayerStateEvent
-import org.melodist.core.connect.model.QrPairData
-import org.melodist.core.connect.model.QueueStateEvent
-import org.melodist.core.connect.server.PendingPairRequest
-import org.melodist.core.connect.server.TvConnectServer
-import org.melodist.core.connect.server.TvIncomingCommand
-import org.melodist.core.connect.storage.ConnectStorageManager
-import org.melodist.core.connect.util.NetworkUtils
-import org.melodist.core.connect.util.QrCodeUtils
+import org.melodist.connect.discovery.ConnectNsdHelper
+import org.melodist.connect.model.AudioSourceType
+import org.melodist.connect.model.ConnectDevice
+import org.melodist.connect.model.DeviceType
+import org.melodist.connect.model.PlayerStateEvent
+import org.melodist.connect.model.QrPairData
+import org.melodist.connect.model.QueueStateEvent
+import org.melodist.connect.server.PendingPairRequest
+import org.melodist.connect.server.TvConnectServer
+import org.melodist.connect.server.TvIncomingCommand
+import org.melodist.connect.storage.ConnectStorageManager
+import org.melodist.connect.util.NetworkUtils
+import org.melodist.connect.util.QrCodeUtils
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -134,7 +134,7 @@ object TvConnectManager {
                     s.connectedDeviceFlow.value != null
                 ) {
                     s.broadcastLyrics(
-                        org.melodist.core.connect.model.LyricsSyncPayload(
+                        org.melodist.connect.model.LyricsSyncPayload(
                             songMid = song.songMid,
                             title = song.name,
                             singer = song.singer,

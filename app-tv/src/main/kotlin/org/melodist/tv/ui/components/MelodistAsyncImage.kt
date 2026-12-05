@@ -107,7 +107,7 @@ fun MelodistAsyncImage(
                     list.addAll(MusicApiService.getSingleCoverCandidates(effectiveVisualMid).filter { !list.contains(it) })
                 }
                 if (artistMid.isNotBlank()) {
-                    list.addAll(MusicApiService.getSingerAvatarCandidates(artistMid).filter { !list.contains(it) })
+                    list.addAll(MusicApiService.getArtistAvatarCandidates(artistMid).filter { !list.contains(it) })
                 }
             }
             list

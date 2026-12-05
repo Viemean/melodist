@@ -632,7 +632,7 @@ suspend fun MusicApiService.sendListenTogetherSongOper(
  * @param showId 房间唯一标识
  * @return 房间详情，房间不存在或已结束返回 null
  */
-suspend fun MusicApiService.queryListenTogetherRoomState(showId: String): ListenTogetherRoomInfo? =
+suspend fun MusicApiService.getListenTogetherRoomState(showId: String): ListenTogetherRoomInfo? =
     withContext(Dispatchers.IO) {
         if (showId.isBlank()) return@withContext null
         val commJson = MusicApiService.buildAppCommJson()
@@ -674,7 +674,7 @@ suspend fun MusicApiService.queryListenTogetherRoomState(showId: String): Listen
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiListenTogether", "queryListenTogetherRoomState failed", e)
+            ApiLogger.w("MusicApiListenTogether", "getListenTogetherRoomState failed", e)
             null
         }
     }

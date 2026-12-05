@@ -59,9 +59,9 @@ import org.melodist.data.AppColorTheme
 import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.ThemeMode
-import org.melodist.mobile.ui.components.SettingsGroupCard
-import org.melodist.mobile.ui.components.SettingsGroupTitle
-import org.melodist.mobile.ui.components.SettingsSwitchRow
+import org.melodist.mobile.ui.settings.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupTitle
+import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.mobile.ui.theme.parseHexColor
 

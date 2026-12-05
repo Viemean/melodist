@@ -106,13 +106,13 @@ class PlaybackProgressTracker(
                             } else {
                                 val dur = player.duration.takeIf { it > 0L } ?: getDurationMs()
                                 val streamBufFraction = if (dur > 0L) (currentBuf.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                                val fileProgress = MelodistCacheManager.getSongFileCacheProgress(mid, curTier)
+                                val fileProgress = MediaCacheManager.getSongFileCacheProgress(mid, curTier)
                                 val combinedFraction = maxOf(fileProgress.fraction, streamBufFraction)
                                 onFileCacheFractionUpdated(combinedFraction)
                                 if (fileProgress.isFullyCached) {
                                     onFileCacheFractionUpdated(1f)
                                     onTrackFromCacheConfirmed()
-                                    MelodistCacheManager.confirmCacheRetention(mid, curTier)
+                                    MediaCacheManager.confirmCacheRetention(mid, curTier)
                                 }
                             }
                         }
@@ -133,15 +133,15 @@ class PlaybackProgressTracker(
                             if (dur > 0L) {
                                 onDurationUpdated(dur)
                                 if (!mid.isNullOrBlank()) {
-                                    MelodistCacheManager.recordPlayProgress(mid, pos, dur)
+                                    MediaCacheManager.recordPlayProgress(mid, pos, dur)
                                     val curTier = getCurrentTier()
                                     if (!isCurrentTrackFromCache()) {
                                         val isFav = isSongFavorite(mid)
-                                        if (MelodistCacheManager.shouldCacheSong(mid, isFav, curTier)) {
-                                            val thresholdMs = MelodistCacheManager.currentProfile.getTrialThresholdMs(dur)
+                                        if (MediaCacheManager.shouldCacheSong(mid, isFav, curTier)) {
+                                            val thresholdMs = MediaCacheManager.currentProfile.getTrialThresholdMs(dur)
                                             if (pos >= thresholdMs) {
-                                                MelodistCacheManager.confirmCacheRetention(mid, curTier)
-                                                if (MelodistCacheManager.isSongTierFullyCached(mid, curTier)) {
+                                                MediaCacheManager.confirmCacheRetention(mid, curTier)
+                                                if (MediaCacheManager.isSongTierFullyCached(mid, curTier)) {
                                                     onTrackFromCacheConfirmed()
                                                     onFileCacheFractionUpdated(1f)
                                                 }

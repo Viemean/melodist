@@ -3,7 +3,7 @@ package org.melodist.tv.connect
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import org.melodist.core.connect.model.LyricsScrollPayload
+import org.melodist.connect.model.LyricsScrollPayload
 
 object TakeoverLyricsState {
     private val _scrollFlow = MutableStateFlow<LyricsScrollPayload?>(null)

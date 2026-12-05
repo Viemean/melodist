@@ -444,14 +444,14 @@ fun PlaylistTvScreen(
                 }
 
                 "million" -> {
-                    val cachedData = org.melodist.data.MillionRecommendManager.resultFlow.value
+                    val cachedData = org.melodist.data.MillionRecommendCacheManager.resultFlow.value
                     val songs =
                         if (cachedData.songs.isNotEmpty()) {
                             cachedData.songs
                         } else {
-                            org.melodist.data.MillionRecommendManager
+                            org.melodist.data.MillionRecommendCacheManager
                                 .refresh(apiService, forceRefresh = false)
-                            org.melodist.data.MillionRecommendManager.resultFlow.value.songs
+                            org.melodist.data.MillionRecommendCacheManager.resultFlow.value.songs
                         }
                     playlistSongs = songs
                     totalCount = songs.size

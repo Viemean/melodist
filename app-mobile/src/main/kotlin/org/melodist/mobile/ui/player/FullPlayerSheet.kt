@@ -101,8 +101,8 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.getSongCommentCount
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.components.FullScreenCoverViewer
-import org.melodist.mobile.ui.components.SongActionSheet
-import org.melodist.mobile.ui.lyrics.MobileLyricsView
+import org.melodist.mobile.ui.components.SongActionBottomSheet
+import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetCacheManager
@@ -502,7 +502,7 @@ fun FullPlayerSheet(
 
         // 歌曲更多操作弹窗
         actionTargetSong?.let { targetSong ->
-            SongActionSheet(
+            SongActionBottomSheet(
                 song = targetSong,
                 onDismissRequest = { actionTargetSong = null },
                 showNextPlay = false,

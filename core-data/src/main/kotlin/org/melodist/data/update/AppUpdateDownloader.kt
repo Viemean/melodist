@@ -74,7 +74,7 @@ object AppUpdateDownloader {
     /**
      * 清理历史残余 APK 及临时文件，保留当前目标文件以便断点续传
      */
-    fun cleanOldApks(
+    fun clearOldApks(
         context: Context,
         excludeFile: File? = null,
         excludeFiles: Set<File> = emptySet(),
@@ -112,7 +112,7 @@ object AppUpdateDownloader {
                 return@flow
             }
 
-            cleanOldApks(context, excludeFiles = setOf(finalApk, tmpApk))
+            clearOldApks(context, excludeFiles = setOf(finalApk, tmpApk))
 
             val candidateUrls = getCandidateDownloadUrls(downloadUrl)
             var lastErrorMessage: String? = null

@@ -13,8 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.melodist.core.connect.mcp.McpHttpServer
-import org.melodist.core.connect.mcp.McpJsonRpcDispatcher
+import org.melodist.connect.mcp.McpHttpServer
+import org.melodist.connect.mcp.McpJsonRpcDispatcher
 import org.melodist.data.AppSettingsManager
 import org.melodist.playback.PlaybackManager
 

@@ -76,7 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.delay
-import org.melodist.mobile.ui.lyrics.MobileLyricsView
+import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
@@ -268,7 +268,7 @@ internal fun FullPlayerLandscapeLayout(
                             contentAlignment = Alignment.Center,
                         ) {
                             val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                            MobileLyricsView(
+                            LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,
                                 onSeekTo = onSeekTo,
@@ -425,7 +425,7 @@ internal fun FullPlayerLandscapeLayout(
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
                         ) {
                             val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                            MobileLyricsView(
+                            LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,
                                 onSeekTo = onSeekTo,

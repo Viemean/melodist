@@ -12,7 +12,7 @@ import java.util.concurrent.ConcurrentHashMap
 object MusicApiVisual {
     private val visualMidCache = ConcurrentHashMap<String, String>()
 
-    fun getSingerAvatarUrl(singerMid: String): String = getSingerAvatarCandidates(singerMid).firstOrNull().orEmpty()
+    fun getArtistAvatarUrl(singerMid: String): String = getArtistAvatarCandidates(singerMid).firstOrNull().orEmpty()
 
     /**
      * 获取歌手头像的多清晰度与多 CDN 降级候选 URL 列表。
@@ -20,7 +20,7 @@ object MusicApiVisual {
      * @param singerMid 歌手 MID 字符串
      * @return 按清晰度与源站降序排列的候选图片 URL 列表；参数为空时返回空列表
      */
-    fun getSingerAvatarCandidates(singerMid: String): List<String> {
+    fun getArtistAvatarCandidates(singerMid: String): List<String> {
         if (singerMid.isBlank()) return emptyList()
         return listOf(
             "https://y.gtimg.cn/music/photo_new/T001R800x800M000$singerMid.jpg?max_age=2592000",
@@ -37,14 +37,14 @@ object MusicApiVisual {
      * @param singerMid 歌手 MID 字符串
      * @return 按原图与清晰度降序排列的候选图片 URL 列表；参数为空时返回空列表
      */
-    fun getSingerRawAvatarCandidates(singerMid: String): List<String> {
+    fun getArtistRawAvatarCandidates(singerMid: String): List<String> {
         if (singerMid.isBlank()) return emptyList()
         return listOf(
             "https://y.gtimg.cn/music/photo_new/T001M000$singerMid.jpg?max_age=2592000",
             "https://y.qq.com/music/photo_new/T001M000$singerMid.jpg?max_age=2592000",
             "https://y.gtimg.cn/music/photo_new/T001R1200x1200M000$singerMid.jpg?max_age=2592000",
             "https://y.qq.com/music/photo_new/T001R1200x1200M000$singerMid.jpg?max_age=2592000",
-        ) + getSingerAvatarCandidates(singerMid)
+        ) + getArtistAvatarCandidates(singerMid)
     }
 
     /**

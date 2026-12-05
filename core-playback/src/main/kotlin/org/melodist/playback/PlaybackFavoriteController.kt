@@ -18,7 +18,7 @@ import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.addSongToFavorite
-import org.melodist.api.deleteSongFromFavorite
+import org.melodist.api.removeSongFromFavorite
 import org.melodist.api.getFavoriteSongsDetail
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.model.Song
@@ -204,7 +204,7 @@ class PlaybackFavoriteController(
         scope.launch(Dispatchers.IO) {
             try {
                 if (isFav) {
-                    apiService.deleteSongFromFavorite(id, mid)
+                    apiService.removeSongFromFavorite(id, mid)
                 } else {
                     apiService.addSongToFavorite(id, mid)
                 }

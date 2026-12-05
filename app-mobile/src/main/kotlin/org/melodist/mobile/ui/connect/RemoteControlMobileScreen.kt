@@ -25,7 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.melodist.api.probeSongQualities
-import org.melodist.core.connect.model.ConnectDevice
+import org.melodist.connect.model.ConnectDevice
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.connect.components.RemoteConnectDialogs
 import org.melodist.mobile.ui.connect.components.RemotePlaybackControlCard

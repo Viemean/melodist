@@ -6,6 +6,7 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import org.melodist.data.AppSettingsManager
+import org.melodist.playback.usb.UsbAudioRouter
 
 /**
  * 负责 ExoPlayer 实例的生命周期、USB DAC 独占音频路由与管道重置

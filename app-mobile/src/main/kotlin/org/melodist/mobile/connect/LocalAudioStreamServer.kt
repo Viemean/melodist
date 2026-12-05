@@ -10,7 +10,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import org.melodist.core.connect.util.NetworkUtils
+import org.melodist.connect.util.NetworkUtils
 import org.melodist.data.WebDavManager
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream

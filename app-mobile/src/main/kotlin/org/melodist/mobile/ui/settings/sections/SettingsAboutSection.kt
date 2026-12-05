@@ -42,8 +42,8 @@ import org.melodist.api.PlaybackCredentialsManager
 import org.melodist.data.update.UpdateChecker
 import org.melodist.data.update.UpdateResult
 import org.melodist.mobile.BuildConfig
-import org.melodist.mobile.ui.components.SettingsGroupCard
-import org.melodist.mobile.ui.components.SettingsGroupTitle
+import org.melodist.mobile.ui.settings.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupTitle
 
 @Composable
 fun SettingsAboutSection(

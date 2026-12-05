@@ -367,11 +367,11 @@ fun ArtistDetailScreen(
     val displayName = artistDetail?.name ?: artistName.ifBlank { "歌手详情" }
     val avatarUrl =
         remember(artistMid) {
-            MusicApiService.getSingerAvatarUrl(artistMid)
+            MusicApiService.getArtistAvatarUrl(artistMid)
         }
     val rawAvatarCandidates =
         remember(artistMid) {
-            MusicApiService.getSingerRawAvatarCandidates(artistMid)
+            MusicApiService.getArtistRawAvatarCandidates(artistMid)
         }
 
     suspend fun refreshData() {
@@ -388,7 +388,7 @@ fun ArtistDetailScreen(
         }
         if (contentTab == ArtistContentTab.Songs) {
             val (firstPageSongs, total) =
-                ArtistAlbumCacheManager.getSingerSongList(
+                ArtistAlbumCacheManager.getArtistSongList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 50,
@@ -402,7 +402,7 @@ fun ArtistDetailScreen(
             currentSongPage = 1
         } else {
             val (firstPageAlbums, total) =
-                ArtistAlbumCacheManager.getSingerAlbumList(
+                ArtistAlbumCacheManager.getArtistAlbumList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 30,
@@ -449,7 +449,7 @@ fun ArtistDetailScreen(
             isLoadingSongs = true
             currentSongPage = 1
             val (firstPageSongs, total) =
-                ArtistAlbumCacheManager.getSingerSongList(
+                ArtistAlbumCacheManager.getArtistSongList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 50,
@@ -469,7 +469,7 @@ fun ArtistDetailScreen(
                 isLoadingAlbums = true
             }
             val (firstPageAlbums, total) =
-                ArtistAlbumCacheManager.getSingerAlbumList(
+                ArtistAlbumCacheManager.getArtistAlbumList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 30,
@@ -506,7 +506,7 @@ fun ArtistDetailScreen(
                         isLoadingMoreSongs = true
                         val nextPage = currentSongPage + 1
                         val (nextPageSongs, total) =
-                            ArtistAlbumCacheManager.getSingerSongList(
+                            ArtistAlbumCacheManager.getArtistSongList(
                                 singerMid = artistMid,
                                 page = nextPage,
                                 pageSize = 50,
@@ -565,7 +565,7 @@ fun ArtistDetailScreen(
                 isLoadingMoreAlbums = true
                 val nextPage = currentAlbumPage + 1
                 val (nextPageAlbums, total) =
-                    ArtistAlbumCacheManager.getSingerAlbumList(
+                    ArtistAlbumCacheManager.getArtistAlbumList(
                         singerMid = artistMid,
                         page = nextPage,
                         pageSize = 30,

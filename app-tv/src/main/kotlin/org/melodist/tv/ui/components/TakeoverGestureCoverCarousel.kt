@@ -34,7 +34,7 @@ import androidx.tv.material3.Text
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
-import org.melodist.core.connect.model.GestureSwipeState
+import org.melodist.connect.model.GestureSwipeState
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.connect.TakeoverGestureState

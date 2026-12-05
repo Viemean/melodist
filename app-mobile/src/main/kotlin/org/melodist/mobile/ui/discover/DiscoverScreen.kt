@@ -34,9 +34,9 @@ import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.data.DailyRecommendCacheManager
-import org.melodist.data.GuessRecommendManager
-import org.melodist.data.MillionRecommendManager
-import org.melodist.data.RecommendFeedManager
+import org.melodist.data.GuessRecommendCacheManager
+import org.melodist.data.MillionRecommendCacheManager
+import org.melodist.data.RecommendFeedCacheManager
 import org.melodist.mobile.ui.components.AdaptiveHeroCardRow
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
@@ -57,7 +57,7 @@ fun DiscoverScreen(
 
     val recommendData by DailyRecommendCacheManager.recommendFlow.collectAsState()
     val isDailyLoading by DailyRecommendCacheManager.isLoadingFlow.collectAsState()
-    val shelves by RecommendFeedManager.shelvesFlow.collectAsState()
+    val shelves by RecommendFeedCacheManager.shelvesFlow.collectAsState()
     val songs = recommendData.songs
     val officialDesc = recommendData.description
 
@@ -71,9 +71,9 @@ fun DiscoverScreen(
             scope.launch {
                 try {
                     DailyRecommendCacheManager.loadRecommendSongs(apiService, forceRefresh = true)
-                    GuessRecommendManager.refresh(apiService, forceRefresh = true)
-                    RecommendFeedManager.refresh(apiService, forceRefresh = true)
-                    MillionRecommendManager.refresh(apiService, forceRefresh = true)
+                    GuessRecommendCacheManager.refresh(apiService, forceRefresh = true)
+                    RecommendFeedCacheManager.refresh(apiService, forceRefresh = true)
+                    MillionRecommendCacheManager.refresh(apiService, forceRefresh = true)
                 } finally {
                     isRefreshing = false
                 }
@@ -82,8 +82,8 @@ fun DiscoverScreen(
 
     LaunchedEffect(userProfile.uin, isLoggedIn) {
         DailyRecommendCacheManager.loadRecommendSongs(apiService, forceRefresh = false)
-        RecommendFeedManager.refresh(apiService, forceRefresh = false)
-        MillionRecommendManager.refresh(apiService, forceRefresh = false)
+        RecommendFeedCacheManager.refresh(apiService, forceRefresh = false)
+        MillionRecommendCacheManager.refresh(apiService, forceRefresh = false)
     }
 
     PullToRefreshBox(

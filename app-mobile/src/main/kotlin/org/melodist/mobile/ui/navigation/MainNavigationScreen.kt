@@ -105,12 +105,12 @@ import org.melodist.mobile.BuildConfig
 import org.melodist.mobile.ui.acr.AcrPillBar
 import org.melodist.mobile.ui.acr.AcrRecognitionController
 import org.melodist.mobile.ui.acr.AcrResultCard
-import org.melodist.mobile.ui.acr.MobileAcrUiState
-import org.melodist.mobile.ui.acr.MobileAcrViewModel
+import org.melodist.mobile.ui.acr.AcrMobileUiState
+import org.melodist.mobile.ui.acr.AcrMobileViewModel
 import org.melodist.mobile.ui.album.AlbumDetailScreen
 import org.melodist.mobile.ui.album.FavoriteAlbumsScreen
 import org.melodist.mobile.ui.artist.ArtistDetailScreen
-import org.melodist.mobile.ui.auth.MobileLoginDialog
+import org.melodist.mobile.ui.auth.LoginMobileDialog
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.connect.RemoteControlMobileScreen
 import org.melodist.mobile.ui.discover.DiscoverScreen
@@ -128,7 +128,7 @@ import org.melodist.mobile.ui.recent.RecentPlaybackScreen
 import org.melodist.mobile.ui.recent.RecentPlaylistsScreen
 import org.melodist.mobile.ui.search.SearchScreen
 import org.melodist.mobile.ui.search.SearchScreenState
-import org.melodist.mobile.ui.settings.MobileSettingsScreen
+import org.melodist.mobile.ui.settings.SettingsMobileScreen
 import org.melodist.mobile.ui.stats.ListeningStatsScreen
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.webdav.WebDavMobileScreen
@@ -285,7 +285,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     }
 
     // ACR 识曲 ViewModel
-    val acrViewModel = remember { MobileAcrViewModel() }
+    val acrViewModel = remember { AcrMobileViewModel() }
     val acrUiState by acrViewModel.uiState.collectAsState()
     // 搜索状态持有者（跨详情页导航保留搜索关键词与滚动位置）
     val searchScreenState = remember { SearchScreenState() }
@@ -343,16 +343,16 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 org.melodist.mobile.AppShortcutAction.GUESS -> {
                     isFullPlayerExpanded = true
                     val cached =
-                        org.melodist.data.GuessRecommendManager.songsFlow.value
+                        org.melodist.data.GuessRecommendCacheManager.songsFlow.value
                     if (cached.isNotEmpty()) {
                         PlaybackManager.setPlaylist(songs = cached, startIndex = 0, isRadio = true)
                     } else {
                         withContext(Dispatchers.IO) {
-                            org.melodist.data.GuessRecommendManager
+                            org.melodist.data.GuessRecommendCacheManager
                                 .refresh(forceRefresh = true)
                         }
                         val fresh =
-                            org.melodist.data.GuessRecommendManager.songsFlow.value
+                            org.melodist.data.GuessRecommendCacheManager.songsFlow.value
                         if (fresh.isNotEmpty()) {
                             PlaybackManager.setPlaylist(songs = fresh, startIndex = 0, isRadio = true)
                         }
@@ -402,7 +402,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(acrUiState) {
         val state = acrUiState
         when (state) {
-            is MobileAcrUiState.Success -> {
+            is AcrMobileUiState.Success -> {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                 isAcrControllerActive = false
                 val durationSec = state.matchDurationSeconds
@@ -422,7 +422,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                     )
             }
 
-            is MobileAcrUiState.Failed -> {
+            is AcrMobileUiState.Failed -> {
                 isAcrControllerActive = false
                 showAcrResultCard = false
                 isAcrCardInteracting = false
@@ -478,7 +478,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
 
     val isAcrActiveOrVisible =
         isAcrControllerActive ||
-            acrUiState !is MobileAcrUiState.Idle ||
+            acrUiState !is AcrMobileUiState.Idle ||
             acrSuccessData != null
 
     BackHandler(enabled = !showSettingsScreen && isAcrActiveOrVisible) {
@@ -787,7 +787,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             }
 
             if (showLoginDialog) {
-                MobileLoginDialog(
+                LoginMobileDialog(
                     onDismissRequest = { showLoginDialog = false },
                     onLoginSuccess = { showLoginDialog = false },
                 )
@@ -841,7 +841,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                             }
                         },
             ) {
-                MobileSettingsScreen(
+                SettingsMobileScreen(
                     onBack = { showSettingsScreen = false },
                     onOpenLogin = { showLoginDialog = true },
                 )

@@ -11,7 +11,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.getSimilarSongs
-import org.melodist.data.GuessRecommendManager
+import org.melodist.data.GuessRecommendCacheManager
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.Song
@@ -503,7 +503,7 @@ class PlaybackQueueManager(
             _playlist.value
                 .mapNotNull { it.songId.takeIf { id -> id > 0L } }
                 .toSet()
-        return GuessRecommendManager.fetchRecommendBatch(
+        return GuessRecommendCacheManager.fetchRecommendBatch(
             apiService = apiService,
             count = 15,
             maxSeeds = 3,

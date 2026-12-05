@@ -18,7 +18,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.melodist.data.AppLifecycleManager
-import org.melodist.data.GuessRecommendManager
+import org.melodist.data.GuessRecommendCacheManager
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -28,7 +28,7 @@ private const val ROTATION_INTERVAL_MS = 20_000L
 @Composable
 fun GuessRecommendCard(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
-    val guessSongs by GuessRecommendManager.songsFlow.collectAsState()
+    val guessSongs by GuessRecommendCacheManager.songsFlow.collectAsState()
     val isPlaying by PlaybackManager.isPlaying.collectAsState()
     val isRadioMode by PlaybackManager.isRadioMode.collectAsState()
     val currentSong by PlaybackManager.currentSong.collectAsState()
@@ -82,8 +82,8 @@ fun GuessRecommendCard(modifier: Modifier = Modifier) {
                 PlaybackManager.setPlaylist(songs = listToPlay, startIndex = startIndex, isRadio = true)
             } else {
                 scope.launch {
-                    GuessRecommendManager.refresh(forceRefresh = true)
-                    val freshList = GuessRecommendManager.songsFlow.value
+                    GuessRecommendCacheManager.refresh(forceRefresh = true)
+                    val freshList = GuessRecommendCacheManager.songsFlow.value
                     if (freshList.isNotEmpty()) {
                         PlaybackManager.setPlaylist(songs = freshList, startIndex = 0, isRadio = true)
                     }

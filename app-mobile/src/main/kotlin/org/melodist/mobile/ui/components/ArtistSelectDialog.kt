@@ -72,7 +72,7 @@ fun ArtistSelectDialog(
                         val avatarUrl =
                             remember(artist.mid, artist.avatarUrl) {
                                 if (artist.mid.isNotBlank()) {
-                                    MusicApiService.getSingerAvatarUrl(artist.mid)
+                                    MusicApiService.getArtistAvatarUrl(artist.mid)
                                 } else {
                                     artist.avatarUrl
                                 }

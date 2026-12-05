@@ -96,7 +96,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
-import org.melodist.api.QQMusicLinkParser
+import org.melodist.api.QqMusicLinkParser
 import org.melodist.api.UserSession
 import org.melodist.api.getPlaylistDetail
 import org.melodist.api.getSearchSuggestions
@@ -287,26 +287,26 @@ fun SearchScreen(
         searchState.showSuggestions = false
         searchState.suggestions = emptyList()
 
-        val initialParsed = QQMusicLinkParser.parse(trimmed)
-        if (initialParsed is QQMusicLinkParser.ParsedInput.ShortShareLink ||
-            initialParsed is QQMusicLinkParser.ParsedInput.ListenTogether ||
-            initialParsed is QQMusicLinkParser.ParsedInput.PlaylistLink ||
-            initialParsed is QQMusicLinkParser.ParsedInput.SongMidLink ||
-            initialParsed is QQMusicLinkParser.ParsedInput.SongIdLink ||
-            initialParsed is QQMusicLinkParser.ParsedInput.AlbumMidLink ||
-            initialParsed is QQMusicLinkParser.ParsedInput.ArtistMidLink
+        val initialParsed = QqMusicLinkParser.parse(trimmed)
+        if (initialParsed is QqMusicLinkParser.ParsedInput.ShortShareLink ||
+            initialParsed is QqMusicLinkParser.ParsedInput.ListenTogether ||
+            initialParsed is QqMusicLinkParser.ParsedInput.PlaylistLink ||
+            initialParsed is QqMusicLinkParser.ParsedInput.SongMidLink ||
+            initialParsed is QqMusicLinkParser.ParsedInput.SongIdLink ||
+            initialParsed is QqMusicLinkParser.ParsedInput.AlbumMidLink ||
+            initialParsed is QqMusicLinkParser.ParsedInput.ArtistMidLink
         ) {
             scope.launch {
                 val resolvedInput =
-                    if (initialParsed is QQMusicLinkParser.ParsedInput.ShortShareLink) {
+                    if (initialParsed is QqMusicLinkParser.ParsedInput.ShortShareLink) {
                         val expandedUrl = withContext(Dispatchers.IO) { apiService.resolveShortShareLink(initialParsed.url) }
-                        QQMusicLinkParser.parse(expandedUrl)
+                        QqMusicLinkParser.parse(expandedUrl)
                     } else {
                         initialParsed
                     }
 
                 when (resolvedInput) {
-                    is QQMusicLinkParser.ParsedInput.PlaylistLink -> {
+                    is QqMusicLinkParser.ParsedInput.PlaylistLink -> {
                         val detail =
                             withContext(Dispatchers.IO) {
                                 apiService.getPlaylistDetail(
@@ -329,7 +329,7 @@ fun SearchScreen(
                         navController.navigateToPlaylist(targetPlaylist)
                     }
 
-                    is QQMusicLinkParser.ParsedInput.SongMidLink -> {
+                    is QqMusicLinkParser.ParsedInput.SongMidLink -> {
                         val song = withContext(Dispatchers.IO) { apiService.getSongDetail(songMid = resolvedInput.songMid) }
                         if (song != null) {
                             PlaybackManager.playSong(song)
@@ -339,7 +339,7 @@ fun SearchScreen(
                         }
                     }
 
-                    is QQMusicLinkParser.ParsedInput.SongIdLink -> {
+                    is QqMusicLinkParser.ParsedInput.SongIdLink -> {
                         val song = withContext(Dispatchers.IO) { apiService.getSongDetail(songId = resolvedInput.songId) }
                         if (song != null) {
                             PlaybackManager.playSong(song)
@@ -349,15 +349,15 @@ fun SearchScreen(
                         }
                     }
 
-                    is QQMusicLinkParser.ParsedInput.AlbumMidLink -> {
+                    is QqMusicLinkParser.ParsedInput.AlbumMidLink -> {
                         navController.navigateToAlbum(resolvedInput.albumMid)
                     }
 
-                    is QQMusicLinkParser.ParsedInput.ArtistMidLink -> {
+                    is QqMusicLinkParser.ParsedInput.ArtistMidLink -> {
                         navController.navigateToArtist(resolvedInput.artistMid)
                     }
 
-                    is QQMusicLinkParser.ParsedInput.ListenTogether -> {
+                    is QqMusicLinkParser.ParsedInput.ListenTogether -> {
                         val (showId, encUin, songId) = ListenTogetherManager.resolveRoomTarget(resolvedInput.rawText)
                         if (showId.isBlank()) {
                             Toast.makeText(context, "未识别到有效的一起听链接或房间号", Toast.LENGTH_SHORT).show()
@@ -447,7 +447,7 @@ fun SearchScreen(
 
                         SearchTab.User -> {
                             userPage = 1
-                            val numeric = initialParsed as? QQMusicLinkParser.ParsedInput.NumericId
+                            val numeric = initialParsed as? QqMusicLinkParser.ParsedInput.NumericId
                             if (numeric != null) {
                                 val userPlDeferred = async { apiService.getUserPlaylistsByUin(numeric.id) }
                                 val publicPlDeferred =
@@ -621,7 +621,7 @@ fun SearchScreen(
 
     fun loadMoreUsers() {
         if (isLoadingMoreUsers || !hasMoreUsers || isLoading || activeQuery.isBlank()) return
-        if (QQMusicLinkParser.parse(activeQuery) is QQMusicLinkParser.ParsedInput.NumericId) {
+        if (QqMusicLinkParser.parse(activeQuery) is QqMusicLinkParser.ParsedInput.NumericId) {
             hasMoreUsers = false
             return
         }
@@ -1052,7 +1052,7 @@ fun SearchScreen(
                         append("\nhttps://i.y.qq.com/n2/m/share/details/taoge.html?id=${playlist.tid}")
                     }
                 }
-            SearchMediaActionSheet(
+            SearchMediaActionBottomSheet(
                 coverUrl = playlist.thumbnailPicUrl,
                 title = playlist.name,
                 subtitle = "${playlist.songCount} 首歌曲",
@@ -1096,7 +1096,7 @@ fun SearchScreen(
                         append("${album.songCount} 首")
                     }
                 }.ifBlank { "专辑" }
-            SearchMediaActionSheet(
+            SearchMediaActionBottomSheet(
                 coverUrl = album.coverUrl,
                 title = album.name,
                 subtitle = subtitle,
@@ -1136,7 +1136,7 @@ fun SearchScreen(
                         append("${artist.albumCount} 张专辑")
                     }
                 }.ifBlank { "歌手" }
-            SearchMediaActionSheet(
+            SearchMediaActionBottomSheet(
                 coverUrl = artist.avatarUrl,
                 title = artist.name,
                 subtitle = subtitle,

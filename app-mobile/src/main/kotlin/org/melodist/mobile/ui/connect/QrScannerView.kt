@@ -43,7 +43,7 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
-import org.melodist.core.connect.util.QrCodeUtils
+import org.melodist.connect.util.QrCodeUtils
 import java.util.concurrent.Executors
 
 @Composable

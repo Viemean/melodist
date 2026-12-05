@@ -118,7 +118,7 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
  * @param isHotOrder 是否按热度降序排序，传 `false` 表示按发布时间降序
  * @return 包含当前页歌曲列表与歌手歌曲总数的 [Pair]；请求失败返回空列表与总数 0
  */
-suspend fun MusicApiService.getSingerSongList(
+suspend fun MusicApiService.getArtistSongList(
     singerMid: String,
     page: Int = 1,
     pageSize: Int = 50,
@@ -154,7 +154,7 @@ suspend fun MusicApiService.getSingerSongList(
             Pair(songs, total)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtist", "getSingerSongList failed: singerMid=$singerMid, page=$page", e)
+            ApiLogger.w("MusicApiArtist", "getArtistSongList failed: singerMid=$singerMid, page=$page", e)
             Pair(emptyList(), 0)
         }
     }
@@ -167,7 +167,7 @@ suspend fun MusicApiService.getSingerSongList(
  * @param pageSize 每页专辑条数，默认 30
  * @return 包含当前页专辑列表与总专辑数的 [Pair]；请求失败或参数为空返回空列表与总数 0
  */
-suspend fun MusicApiService.getSingerAlbumList(
+suspend fun MusicApiService.getArtistAlbumList(
     singerMid: String,
     page: Int = 1,
     pageSize: Int = 30,
@@ -213,7 +213,7 @@ suspend fun MusicApiService.getSingerAlbumList(
             Pair(albums, total)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtist", "getSingerAlbumList failed: singerMid=$singerMid, page=$page", e)
+            ApiLogger.w("MusicApiArtist", "getArtistAlbumList failed: singerMid=$singerMid, page=$page", e)
             Pair(emptyList(), 0)
         }
     }
@@ -225,7 +225,7 @@ suspend fun MusicApiService.getSingerAlbumList(
  * @param isFollow 为 `true` 表示关注，`false` 表示取消关注
  * @return 操作成功返回 `true`；未登录、参数为空或网关调用失败返回 `false`
  */
-suspend fun MusicApiService.toggleSingerFollow(
+suspend fun MusicApiService.toggleArtistFollow(
     singerMid: String,
     isFollow: Boolean,
 ): Boolean =
@@ -267,7 +267,7 @@ suspend fun MusicApiService.toggleSingerFollow(
             outerCode == 0 && innerCode == 0
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtist", "toggleSingerFollow failed: singerMid=$singerMid, isFollow=$isFollow", e)
+            ApiLogger.w("MusicApiArtist", "toggleArtistFollow failed: singerMid=$singerMid, isFollow=$isFollow", e)
             false
         }
     }
@@ -278,7 +278,7 @@ suspend fun MusicApiService.toggleSingerFollow(
  * @param singerMid 歌手 MID 字符串
  * @return 已关注返回 `true`；未关注、未登录或查询失败返回 `false`
  */
-suspend fun MusicApiService.checkSingerFollowStatus(singerMid: String): Boolean =
+suspend fun MusicApiService.checkArtistFollowStatus(singerMid: String): Boolean =
     withContext(Dispatchers.IO) {
         if (!UserSession.isLoggedIn || singerMid.isBlank()) return@withContext false
         val uin = UserSession.profile.uin.ifBlank { "0" }
@@ -308,7 +308,7 @@ suspend fun MusicApiService.checkSingerFollowStatus(singerMid: String): Boolean 
             status == 1
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtist", "checkSingerFollowStatus failed: singerMid=$singerMid", e)
+            ApiLogger.w("MusicApiArtist", "checkArtistFollowStatus failed: singerMid=$singerMid", e)
             false
         }
     }
@@ -320,7 +320,7 @@ suspend fun MusicApiService.checkSingerFollowStatus(singerMid: String): Boolean 
  * @param size 单次拉取数量，默认 30
  * @return 包含歌手列表及是否还有更多数据的 [Pair]；未登录或请求失败返回空列表与 `false`
  */
-suspend fun MusicApiService.getFollowedSingerList(
+suspend fun MusicApiService.getFollowedArtistList(
     from: Int = 0,
     size: Int = 30,
 ): Pair<List<Artist>, Boolean> =
@@ -375,7 +375,7 @@ suspend fun MusicApiService.getFollowedSingerList(
             Pair(artists, hasMore)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtist", "getFollowedSingerList failed: from=$from, size=$size", e)
+            ApiLogger.w("MusicApiArtist", "getFollowedArtistList failed: from=$from, size=$size", e)
             Pair(emptyList(), false)
         }
     }

@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
-import org.melodist.api.getSingerAlbumList
-import org.melodist.api.getSingerSongList
+import org.melodist.api.getArtistAlbumList
+import org.melodist.api.getArtistSongList
 import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.FavoriteArtistsManager
 import org.melodist.model.Album
@@ -95,7 +95,7 @@ fun ArtistTvScreen(
                 artistDetail = ArtistAlbumCacheManager.getArtistDetail(artistMid)
             }
             val (songs, total) =
-                ArtistAlbumCacheManager.getSingerSongList(
+                ArtistAlbumCacheManager.getArtistSongList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 50,
@@ -113,7 +113,7 @@ fun ArtistTvScreen(
             isLoadingAlbums = true
             albumPage = 1
             val (albList, total) =
-                ArtistAlbumCacheManager.getSingerAlbumList(
+                ArtistAlbumCacheManager.getArtistAlbumList(
                     singerMid = artistMid,
                     page = 1,
                     pageSize = 30,
@@ -127,7 +127,7 @@ fun ArtistTvScreen(
 
     val avatarUrl =
         remember(artistMid) {
-            if (artistMid.isNotBlank()) MusicApiService.getSingerAvatarUrl(artistMid) else ""
+            if (artistMid.isNotBlank()) MusicApiService.getArtistAvatarUrl(artistMid) else ""
         }
 
     val title = artistDetail?.name ?: artistName.ifBlank { "歌手详情" }
@@ -206,7 +206,7 @@ fun ArtistTvScreen(
                     isLoadingMoreSongs = true
                     val nextPage = songPage + 1
                     val (moreSongs, total) =
-                        ArtistAlbumCacheManager.getSingerSongList(
+                        ArtistAlbumCacheManager.getArtistSongList(
                             singerMid = artistMid,
                             page = nextPage,
                             pageSize = 50,
@@ -515,7 +515,7 @@ fun ArtistTvScreen(
                                         isLoadingMoreAlbums = true
                                         val nextPage = albumPage + 1
                                         val (moreAlb, total) =
-                                            ArtistAlbumCacheManager.getSingerAlbumList(
+                                            ArtistAlbumCacheManager.getArtistAlbumList(
                                                 singerMid = artistMid,
                                                 page = nextPage,
                                                 pageSize = 30,

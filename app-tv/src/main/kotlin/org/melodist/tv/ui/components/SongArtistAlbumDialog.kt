@@ -219,7 +219,7 @@ private fun ArtistActionCard(
     val avatarUrl =
         remember(resolvedMid, artist.avatarUrl) {
             if (resolvedMid.isNotBlank()) {
-                MusicApiService.getSingerAvatarUrl(resolvedMid)
+                MusicApiService.getArtistAvatarUrl(resolvedMid)
             } else {
                 artist.avatarUrl
             }

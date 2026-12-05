@@ -102,16 +102,16 @@ object DownloadManager {
     /**
      * 检查当前应用是否具备写入外部公共存储目录的系统权限。
      */
-    fun hasStoragePermission(context: Context): Boolean = DownloadStorageStore.hasStoragePermission(context)
+    fun hasStoragePermission(context: Context): Boolean = DownloadStore.hasStoragePermission(context)
 
     fun requestStoragePermission(context: Context) {
-        DownloadStorageStore.requestStoragePermission(context)
+        DownloadStore.requestStoragePermission(context)
     }
 
     /**
      * 获取音质档位的英文标准化标签。
      */
-    fun getCleanTierLabel(tier: AudioQualityTier): String = DownloadStorageStore.getCleanTierLabel(tier)
+    fun getCleanTierLabel(tier: AudioQualityTier): String = DownloadStore.getCleanTierLabel(tier)
 
     /**
      * 根据歌曲元数据与音质档位生成下载文件的标准基础文件名。
@@ -119,7 +119,7 @@ object DownloadManager {
     fun getStandardBaseName(
         song: Song,
         tier: AudioQualityTier,
-    ): String = DownloadStorageStore.getStandardBaseName(song, tier)
+    ): String = DownloadStore.getStandardBaseName(song, tier)
 
     /**
      * 检查目标下载目录中是否已存在该歌曲指定音质的完整物理音频文件。
@@ -127,7 +127,7 @@ object DownloadManager {
     fun findExistingFile(
         song: Song,
         tier: AudioQualityTier,
-    ): File? = DownloadStorageStore.findExistingFile(song, tier)
+    ): File? = DownloadStore.findExistingFile(song, tier)
 
     /**
      * 供测试或内部使用的封面清洗与压缩方法。
@@ -157,19 +157,19 @@ object DownloadManager {
         val app = context.applicationContext
         appContext = app
         if (prefs == null) {
-            prefs = app.getSharedPreferences(DownloadStorageStore.PREF_NAME, Context.MODE_PRIVATE)
-            _completedTasks.value = DownloadStorageStore.loadCompletedTasks(prefs, app)
-            _activeTasks.value = DownloadStorageStore.loadActiveTasks(prefs)
+            prefs = app.getSharedPreferences(DownloadStore.PREF_NAME, Context.MODE_PRIVATE)
+            _completedTasks.value = DownloadStore.loadCompletedTasks(prefs, app)
+            _activeTasks.value = DownloadStore.loadActiveTasks(prefs)
             scheduleNextDownloads()
         }
     }
 
     private fun saveActiveTasks() {
-        DownloadStorageStore.saveActiveTasks(prefs, _activeTasks.value)
+        DownloadStore.saveActiveTasks(prefs, _activeTasks.value)
     }
 
     private fun saveCompletedTasks() {
-        DownloadStorageStore.saveCompletedTasks(prefs, _completedTasks.value)
+        DownloadStore.saveCompletedTasks(prefs, _completedTasks.value)
     }
 
     /**
@@ -207,7 +207,7 @@ object DownloadManager {
                             filePath = existing.absolutePath,
                         )
                     val remaining =
-                        DownloadStorageStore.prunePreviousCopies(
+                        DownloadStore.prunePreviousCopies(
                             song.songMid,
                             existing.absolutePath,
                             current,
@@ -570,7 +570,7 @@ object DownloadManager {
         if (postMetadataTask == null || postMetadataTask.status != DownloadStatus.Downloading) return
 
         // 通知系统 MediaStore 刷新
-        DownloadStorageStore.scanFiles(appContext, arrayOf(file.absolutePath))
+        DownloadStore.scanFiles(appContext, arrayOf(file.absolutePath))
 
         onDownloadSuccess(task.id, song, tier, file)
     }
@@ -597,7 +597,7 @@ object DownloadManager {
         saveActiveTasks()
         _completedTasks.update { current ->
             val remaining =
-                DownloadStorageStore.prunePreviousCopies(
+                DownloadStore.prunePreviousCopies(
                     song.songMid,
                     file.absolutePath,
                     current,
@@ -663,7 +663,7 @@ object DownloadManager {
         saveActiveTasks()
         if (task != null) {
             val targetDir = AppSettingsManager.getEffectiveDownloadDirectory()
-            DownloadStorageStore.cleanTaskTempFiles(task.song, targetDir)
+            DownloadStore.cleanTaskTempFiles(task.song, targetDir)
         }
         scheduleNextDownloads()
     }
@@ -727,7 +727,7 @@ object DownloadManager {
         saveActiveTasks()
 
         val targetDir = AppSettingsManager.getEffectiveDownloadDirectory()
-        DownloadStorageStore.cleanAllTempFiles(tasksToClean, targetDir)
+        DownloadStore.cleanAllTempFiles(tasksToClean, targetDir)
 
         _toastEvent.tryEmit("已清空所有下载任务")
     }

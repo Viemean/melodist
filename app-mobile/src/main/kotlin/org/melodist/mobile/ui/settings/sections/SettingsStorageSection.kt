@@ -48,10 +48,10 @@ import org.melodist.data.AppSettingsManager
 import org.melodist.data.CacheUsageDetail
 import org.melodist.data.LyricSaveMode
 import org.melodist.data.download.DownloadManager
-import org.melodist.mobile.ui.components.SettingsClickableRow
-import org.melodist.mobile.ui.components.SettingsGroupCard
-import org.melodist.mobile.ui.components.SettingsGroupTitle
-import org.melodist.mobile.ui.components.SettingsSwitchRow
+import org.melodist.mobile.ui.settings.SettingsClickableRow
+import org.melodist.mobile.ui.settings.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupTitle
+import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import java.io.File
 
 @Composable

@@ -17,13 +17,13 @@ import org.melodist.api.getPlaylistSongs
 import org.melodist.api.getRecentAlbums
 import org.melodist.api.getRecentPlaylists
 import org.melodist.api.getRecentSongs
-import org.melodist.api.getSingerSongList
+import org.melodist.api.getArtistSongList
 import org.melodist.api.getSongBySongId
 import org.melodist.api.resolveSongId
 import org.melodist.api.search
 import org.melodist.api.searchAlbums
 import org.melodist.api.searchArtists
-import org.melodist.core.connect.mcp.McpPlaybackHandler
+import org.melodist.connect.mcp.McpPlaybackHandler
 import org.melodist.data.LocalMusicManager
 import org.melodist.data.RecentPlaybackManager
 import org.melodist.data.RecentSongEntry
@@ -134,7 +134,7 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                             id to "Artist $id"
                         }
                     }
-                val (songs, _) = api.getSingerSongList(singerMid, page = 1, pageSize = 50)
+                val (songs, _) = api.getArtistSongList(singerMid, page = 1, pageSize = 50)
                 if (songs.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
                         PlaybackManager.setPlaylist(songs, startIndex = 0)

@@ -73,7 +73,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.acr.AcrPillBar
 import org.melodist.mobile.ui.acr.AcrResultCard
-import org.melodist.mobile.ui.acr.MobileAcrUiState
+import org.melodist.mobile.ui.acr.AcrMobileUiState
 import org.melodist.mobile.ui.connect.RemoteControlMobileScreen
 import org.melodist.mobile.ui.discover.DiscoverScreen
 import org.melodist.mobile.ui.download.DownloadMobileScreen
@@ -108,7 +108,7 @@ internal fun AppHomeContent(
     onOpenSettings: () -> Unit,
     onOpenLogin: () -> Unit,
     onOpenPlayer: () -> Unit,
-    acrUiState: MobileAcrUiState,
+    acrUiState: AcrMobileUiState,
     acrSuccessData: MobileAcrSuccessData?,
     onActivateAcr: () -> Unit,
     onCancelAcr: () -> Unit,
@@ -208,7 +208,7 @@ internal fun AppHomeContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     val isAcrActive =
-                        acrUiState is MobileAcrUiState.Listening ||
+                        acrUiState is AcrMobileUiState.Listening ||
                             acrSuccessData != null
 
                     AnimatedContent(
@@ -282,7 +282,7 @@ internal fun AppHomeContent(
                         if (acrActive) {
                             val pillUiState =
                                 if (acrSuccessData != null) {
-                                    MobileAcrUiState.Success(
+                                    AcrMobileUiState.Success(
                                         song = acrSuccessData.song,
                                         offsetSeconds = acrSuccessData.offsetSeconds,
                                         anchorRealtimeMs = acrSuccessData.anchorRealtimeMs,

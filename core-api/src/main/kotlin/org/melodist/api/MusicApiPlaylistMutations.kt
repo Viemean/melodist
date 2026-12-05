@@ -752,7 +752,7 @@ suspend fun MusicApiService.addSongToFavorite(
  * @param songMid 歌曲 MID 字符串
  * @return 取消成功返回 `true`；失败或未登录返回 `false`
  */
-suspend fun MusicApiService.deleteSongFromFavorite(
+suspend fun MusicApiService.removeSongFromFavorite(
     songId: Long,
     songMid: String,
 ): Boolean = deleteSongFromPlaylist(dirId = 201L, songId = songId, songMid = songMid)

@@ -104,7 +104,7 @@ object PlaybackEngineFactory {
 
         val defaultDataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpDataSourceFactory)
         val cachedDataSourceFactory =
-            MelodistCacheManager.buildCacheDataSourceFactory(context.applicationContext, defaultDataSourceFactory)
+            MediaCacheManager.buildCacheDataSourceFactory(context.applicationContext, defaultDataSourceFactory)
 
         val mediaSourceFactory =
             DefaultMediaSourceFactory(context.applicationContext, createExtractorsFactory())

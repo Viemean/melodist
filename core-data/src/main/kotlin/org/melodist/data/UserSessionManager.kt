@@ -19,7 +19,7 @@ object UserSessionManager {
 
     fun init(context: Context) {
         val appContext = context.applicationContext
-        PlaybackCredentialsPersistence.init(appContext)
+        PlaybackCredentialsStore.init(appContext)
         try {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val jsonStr = prefs.getString(KEY_PROFILE, null)

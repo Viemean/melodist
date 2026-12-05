@@ -46,7 +46,7 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
 import org.melodist.api.refreshCurrentUserProfile
 import org.melodist.data.UserSessionManager
-import org.melodist.mobile.ui.components.SettingsGroupCard
+import org.melodist.mobile.ui.settings.SettingsGroupCard
 
 @Composable
 fun SettingsAccountCard(

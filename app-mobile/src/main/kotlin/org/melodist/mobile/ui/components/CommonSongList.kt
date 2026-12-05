@@ -64,7 +64,7 @@ enum class SongListDeleteType {
 /**
  * 通用歌曲列表组件。
  * 统一管理歌单、每日推荐、搜索结果、歌手与专辑详情中的歌曲行渲染、
- * 播放状态高亮、即时过滤、多选批量操作以及单曲更多操作弹窗 (SongActionSheet)。
+ * 播放状态高亮、即时过滤、多选批量操作以及单曲更多操作弹窗 (SongActionBottomSheet)。
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -425,7 +425,7 @@ fun CommonSongList(
 
         // 单曲更多操作弹窗
         internalActionSong?.let { song ->
-            SongActionSheet(
+            SongActionBottomSheet(
                 song = song,
                 playlistContext = displaySongs,
                 onDismissRequest = { internalActionSong = null },

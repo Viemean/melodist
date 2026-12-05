@@ -119,7 +119,7 @@ class PlaybackPreloadCoordinator(
                 val rawTargetTier = getPreferredTier()
                 val targetTier =
                     PlaybackSourceResolver.clampCodecSupportedTier(clampCellularTier(rawTargetTier, nextSong), nextSong)
-                val higherStereoTier = MelodistCacheManager.findHigherOrEqualStereoCachedTier(nextSong.songMid, targetTier)
+                val higherStereoTier = MediaCacheManager.findHigherOrEqualStereoCachedTier(nextSong.songMid, targetTier)
                 if (higherStereoTier != null) {
                     Log.d("MelodistPlayback", "Next song already cached locally ($higherStereoTier) for ${nextSong.name}, skip prefetch")
                     return@launch

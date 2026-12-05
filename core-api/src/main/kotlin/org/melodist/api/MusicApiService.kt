@@ -120,7 +120,7 @@ class MusicApiService(
                     sObj["id"]?.jsonPrimitive?.longOrNull
                         ?: sObj["singer_id"]?.jsonPrimitive?.longOrNull ?: 0L
                 if (sName.isNotBlank()) {
-                    val avatar = if (sMid.isNotBlank()) getSingerAvatarUrl(sMid) else ""
+                    val avatar = if (sMid.isNotBlank()) getArtistAvatarUrl(sMid) else ""
                     singerList.add(org.melodist.model.Artist(id = sId, mid = sMid, name = sName, avatarUrl = avatar))
                 }
             }
@@ -216,11 +216,11 @@ class MusicApiService(
             )
         }
 
-        fun getSingerAvatarUrl(singerMid: String): String = MusicApiVisual.getSingerAvatarUrl(singerMid)
+        fun getArtistAvatarUrl(singerMid: String): String = MusicApiVisual.getArtistAvatarUrl(singerMid)
 
-        fun getSingerAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getSingerAvatarCandidates(singerMid)
+        fun getArtistAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getArtistAvatarCandidates(singerMid)
 
-        fun getSingerRawAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getSingerRawAvatarCandidates(singerMid)
+        fun getArtistRawAvatarCandidates(singerMid: String): List<String> = MusicApiVisual.getArtistRawAvatarCandidates(singerMid)
 
         fun getAlbumCoverCandidates(albumMid: String): List<String> = MusicApiVisual.getAlbumCoverCandidates(albumMid)
 

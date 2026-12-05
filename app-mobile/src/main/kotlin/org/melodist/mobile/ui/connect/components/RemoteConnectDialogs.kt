@@ -19,9 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import org.melodist.core.connect.model.ConnectDevice
-import org.melodist.core.connect.model.DeviceType
-import org.melodist.core.connect.model.PlayerStateEvent
+import org.melodist.connect.model.ConnectDevice
+import org.melodist.connect.model.DeviceType
+import org.melodist.connect.model.PlayerStateEvent
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.connect.QrScannerDialog

@@ -34,7 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import org.melodist.mobile.ui.lyrics.MobileLyricsView
+import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
@@ -189,7 +189,7 @@ internal fun FullPlayerPortraitLayout(
                                     },
                         ) {
                             val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-                            MobileLyricsView(
+                            LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,
                                 onSeekTo = onSeekTo,

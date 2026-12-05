@@ -22,16 +22,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.melodist.core.connect.dlna.DlnaDidlParser
-import org.melodist.core.connect.dlna.DlnaDmrHandler
-import org.melodist.core.connect.dlna.DlnaDmrHttpServer
-import org.melodist.core.connect.dlna.DlnaGenaRegistry
-import org.melodist.core.connect.dlna.DlnaMediaMetadata
-import org.melodist.core.connect.dlna.DlnaPositionSnapshot
-import org.melodist.core.connect.dlna.DlnaSoapFaultException
-import org.melodist.core.connect.dlna.DlnaSsdpServer
-import org.melodist.core.connect.dlna.DlnaTimeUtils
-import org.melodist.core.connect.dlna.DlnaTransportState
+import org.melodist.connect.dlna.DlnaDidlParser
+import org.melodist.connect.dlna.DlnaDmrHandler
+import org.melodist.connect.dlna.DlnaDmrHttpServer
+import org.melodist.connect.dlna.DlnaGenaRegistry
+import org.melodist.connect.dlna.DlnaMediaMetadata
+import org.melodist.connect.dlna.DlnaPositionSnapshot
+import org.melodist.connect.dlna.DlnaSoapFaultException
+import org.melodist.connect.dlna.DlnaSsdpServer
+import org.melodist.connect.dlna.DlnaTimeUtils
+import org.melodist.connect.dlna.DlnaTransportState
 import org.melodist.data.AppSettingsManager
 import org.melodist.model.Song
 import org.melodist.playback.AudioCodecDetector
@@ -297,7 +297,7 @@ object TvDlnaRendererManager : DlnaDmrHandler {
             throw DlnaSoapFaultException(701, "Transition not available: no URI set")
         }
         val meta =
-            currentMetadata ?: org.melodist.core.connect.dlna.DlnaDidlParser
+            currentMetadata ?: org.melodist.connect.dlna.DlnaDidlParser
                 .parse(currentRawMetaData, uri)
         val targetMid = "dlna_${uri.hashCode()}"
         val alreadyBoundSameTrack =
@@ -374,7 +374,7 @@ object TvDlnaRendererManager : DlnaDmrHandler {
             throw DlnaSoapFaultException(711, "Illegal seek target: no next URI")
         }
         val upcomingMeta =
-            nextMetadata ?: org.melodist.core.connect.dlna.DlnaDidlParser
+            nextMetadata ?: org.melodist.connect.dlna.DlnaDidlParser
                 .parse(nextRawMetaData, upcomingUri)
         val upcomingRaw = nextRawMetaData
         nextUri = ""
@@ -463,7 +463,7 @@ object TvDlnaRendererManager : DlnaDmrHandler {
         val state = getTransportState()
         val snap = getPositionSnapshot()
         val xml =
-            org.melodist.core.connect.dlna.DlnaXmlTemplates.buildAvTransportLastChange(
+            org.melodist.connect.dlna.DlnaXmlTemplates.buildAvTransportLastChange(
                 transportState = state.wireValue,
                 currentTrackUri = snap.currentUri,
                 currentTrackDuration = DlnaTimeUtils.formatDuration(snap.trackDurationMs),
@@ -477,7 +477,7 @@ object TvDlnaRendererManager : DlnaDmrHandler {
         mute: Boolean,
     ) {
         val xml =
-            org.melodist.core.connect.dlna.DlnaXmlTemplates.buildRenderingControlLastChange(
+            org.melodist.connect.dlna.DlnaXmlTemplates.buildRenderingControlLastChange(
                 volume = volume,
                 mute = mute,
             )

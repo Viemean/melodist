@@ -5,8 +5,8 @@ import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.getAlbumDetail
 import org.melodist.api.getArtistDetail
-import org.melodist.api.getSingerAlbumList
-import org.melodist.api.getSingerSongList
+import org.melodist.api.getArtistAlbumList
+import org.melodist.api.getArtistSongList
 import org.melodist.model.Album
 import org.melodist.model.AlbumDetail
 import org.melodist.model.ArtistDetail
@@ -128,7 +128,7 @@ object ArtistAlbumCacheManager {
             remote
         }
 
-    suspend fun getSingerSongList(
+    suspend fun getArtistSongList(
         singerMid: String,
         page: Int = 1,
         pageSize: Int = 50,
@@ -148,7 +148,7 @@ object ArtistAlbumCacheManager {
 
             log("[ArtistSongs] Fetch from network: page=$page, key=$cacheKey, forceRefresh=$forceRefresh")
             val remote =
-                apiService.getSingerSongList(
+                apiService.getArtistSongList(
                     singerMid = singerMid,
                     page = page,
                     pageSize = pageSize,
@@ -161,7 +161,7 @@ object ArtistAlbumCacheManager {
             remote
         }
 
-    suspend fun getSingerAlbumList(
+    suspend fun getArtistAlbumList(
         singerMid: String,
         page: Int = 1,
         pageSize: Int = 30,
@@ -180,7 +180,7 @@ object ArtistAlbumCacheManager {
 
             log("[ArtistAlbums] Fetch from network: page=$page, key=$cacheKey, forceRefresh=$forceRefresh")
             val remote =
-                apiService.getSingerAlbumList(
+                apiService.getArtistAlbumList(
                     singerMid = singerMid,
                     page = page,
                     pageSize = pageSize,

@@ -69,8 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import org.melodist.core.connect.client.MobileConnectionState
-import org.melodist.core.connect.model.PlayerStateEvent
+import org.melodist.connect.client.MobileConnectionState
+import org.melodist.connect.model.PlayerStateEvent
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.getQualityBadgeLabel
 import org.melodist.mobile.ui.player.components.formatPlayerTime

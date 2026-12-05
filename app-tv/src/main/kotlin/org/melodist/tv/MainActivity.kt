@@ -234,11 +234,11 @@ class MainActivity : ComponentActivity() {
             .init(this)
         org.melodist.data.DailyRecommendCacheManager
             .init(this)
-        org.melodist.data.MillionRecommendManager
+        org.melodist.data.MillionRecommendCacheManager
             .init(this)
         org.melodist.data.UserLibraryCacheManager
             .init(this)
-        org.melodist.data.RecommendFeedManager
+        org.melodist.data.RecommendFeedCacheManager
             .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this)
@@ -341,7 +341,7 @@ class MainActivity : ComponentActivity() {
                             kotlinx.coroutines.delay(3000)
                             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                                 val result =
-                                    org.melodist.tv.update.UpdateChecker.checkUpdateDaily(
+                                    org.melodist.tv.update.TvUpdateChecker.checkUpdateDaily(
                                         context = this@MainActivity,
                                         force = false,
                                     )

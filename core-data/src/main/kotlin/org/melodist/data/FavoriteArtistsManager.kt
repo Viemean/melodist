@@ -11,9 +11,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
-import org.melodist.api.checkSingerFollowStatus
-import org.melodist.api.getFollowedSingerList
-import org.melodist.api.toggleSingerFollow
+import org.melodist.api.checkArtistFollowStatus
+import org.melodist.api.getFollowedArtistList
+import org.melodist.api.toggleArtistFollow
 
 object FavoriteArtistsManager {
     private const val TAG = "FavoriteArtistsManager"
@@ -62,7 +62,7 @@ object FavoriteArtistsManager {
                 val pageSize = 50
                 var hasMore = true
                 while (hasMore) {
-                    val (artists, more) = apiService.getFollowedSingerList(from = from, size = pageSize)
+                    val (artists, more) = apiService.getFollowedArtistList(from = from, size = pageSize)
                     if (artists.isEmpty()) break
                     artists.forEach { cloudMids.add(it.mid) }
                     hasMore = more
@@ -84,7 +84,7 @@ object FavoriteArtistsManager {
         if (!UserSession.isLoggedIn || artistMid.isBlank()) return
         scope.launch {
             try {
-                val isFollowedOnline = apiService.checkSingerFollowStatus(artistMid)
+                val isFollowedOnline = apiService.checkArtistFollowStatus(artistMid)
                 val currentSet = _followedArtistMids.value.toMutableSet()
                 val changed =
                     if (isFollowedOnline) {
@@ -118,7 +118,7 @@ object FavoriteArtistsManager {
         // 云端异步同步与失败回退
         scope.launch {
             try {
-                val success = apiService.toggleSingerFollow(artistMid, willFollow)
+                val success = apiService.toggleArtistFollow(artistMid, willFollow)
                 if (!success && UserSession.isLoggedIn) {
                     val rollbackSet = _followedArtistMids.value.toMutableSet()
                     if (willFollow) {

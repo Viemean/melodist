@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "org.melodist.core.connect"
+    namespace = "org.melodist.connect"
     compileSdk = 37
     compileSdkMinor = 2
 

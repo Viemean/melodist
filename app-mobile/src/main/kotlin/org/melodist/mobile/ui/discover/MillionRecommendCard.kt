@@ -17,7 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.melodist.api.UserSession
 import org.melodist.data.AppLifecycleManager
-import org.melodist.data.MillionRecommendManager
+import org.melodist.data.MillionRecommendCacheManager
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Playlist
@@ -34,7 +34,7 @@ fun MillionRecommendCard(
     modifier: Modifier = Modifier,
 ) {
     val navController = LocalAppNavigation.current
-    val millionResult by MillionRecommendManager.resultFlow.collectAsState()
+    val millionResult by MillionRecommendCacheManager.resultFlow.collectAsState()
     val songs = millionResult.songs
     val coverUrl = millionResult.coverUrl.ifBlank { songs.firstOrNull()?.coverUrl.orEmpty() }
     val isForeground by AppLifecycleManager.isForeground.collectAsState()

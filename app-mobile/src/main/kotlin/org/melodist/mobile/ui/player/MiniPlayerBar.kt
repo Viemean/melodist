@@ -64,7 +64,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
-import org.melodist.core.connect.client.MobileConnectionState
+import org.melodist.connect.client.MobileConnectionState
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Song
@@ -205,7 +205,7 @@ fun MiniPlayerBar(
                                     val newOffset = dragOffsetX.value + dragAmount.x * factor
                                     val fullStepPx = with(density) { 280.dp.toPx() }
                                     MobileConnectManager.sendGestureSwipe(
-                                        state = org.melodist.core.connect.model.GestureSwipeState.DRAGGING,
+                                        state = org.melodist.connect.model.GestureSwipeState.DRAGGING,
                                         fraction = (newOffset / fullStepPx).coerceIn(-1f, 1f),
                                     )
                                     coroutineScope.launch {
@@ -247,7 +247,7 @@ fun MiniPlayerBar(
                                 coroutineScope.launch {
                                     if (shouldPlayNext) {
                                         MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.core.connect.model.GestureSwipeState.SETTLING,
+                                            state = org.melodist.connect.model.GestureSwipeState.SETTLING,
                                             fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
                                             targetFraction = -1f,
                                             durationMs = 280L,
@@ -263,7 +263,7 @@ fun MiniPlayerBar(
                                         currentOnPlayNext()
                                     } else if (shouldPlayPrevious) {
                                         MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.core.connect.model.GestureSwipeState.SETTLING,
+                                            state = org.melodist.connect.model.GestureSwipeState.SETTLING,
                                             fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
                                             targetFraction = 1f,
                                             durationMs = 280L,
@@ -279,7 +279,7 @@ fun MiniPlayerBar(
                                         currentOnPlayPrevious()
                                     } else {
                                         MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.core.connect.model.GestureSwipeState.CANCEL,
+                                            state = org.melodist.connect.model.GestureSwipeState.CANCEL,
                                             fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
                                             targetFraction = 0f,
                                             durationMs = 260L,
@@ -311,7 +311,7 @@ fun MiniPlayerBar(
                                 isDraggingHorizontal = false
                                 val fullStepPx = with(density) { 280.dp.toPx() }
                                 MobileConnectManager.sendGestureSwipe(
-                                    state = org.melodist.core.connect.model.GestureSwipeState.CANCEL,
+                                    state = org.melodist.connect.model.GestureSwipeState.CANCEL,
                                     fraction = (dragOffsetX.value / fullStepPx).coerceIn(-1f, 1f),
                                     targetFraction = 0f,
                                     durationMs = 200L,
@@ -435,7 +435,7 @@ fun MiniPlayerBar(
 
                 if (connectState is MobileConnectionState.Paired) {
                     val localCtx = androidx.compose.ui.platform.LocalContext.current
-                    val isTakeover = MobileConnectManager.remoteControlMode.collectAsState().value == org.melodist.core.connect.model.RemoteControlMode.TAKEOVER
+                    val isTakeover = MobileConnectManager.remoteControlMode.collectAsState().value == org.melodist.connect.model.RemoteControlMode.TAKEOVER
                     val isRemoteActive = PlaybackManager.isRemoteActive.collectAsState().value
                     androidx.compose.material3.IconButton(
                         onClick = {

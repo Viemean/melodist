@@ -275,7 +275,7 @@ internal class PlaybackPlayerEventBridge(
                         )
                 if (isDummyUriFailure) {
                     Log.w(TAG, "Local cache playback failed for ${current.name}, evicting cache and falling back to network")
-                    MelodistCacheManager.evictIncompleteCacheAsync(current.songMid, curTier)
+                    MediaCacheManager.evictIncompleteCacheAsync(current.songMid, curTier)
                     scope.launch {
                         delay(200L)
                         onPlaySong(current, curTier, getCurrentPositionMs())

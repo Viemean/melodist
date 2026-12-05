@@ -33,6 +33,7 @@ import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.QualityOption
 import org.melodist.model.Song
 import org.melodist.playback.policy.ListenTogetherTrialPolicy
+import org.melodist.playback.usb.UsbAudioRouter
 import org.melodist.playback.policy.PlaybackPolicyCoordinator
 
 enum class PlaybackLoopMode(
@@ -686,12 +687,12 @@ object PlaybackManager {
         if (appContext == null) {
             appContext = context.applicationContext
             val profile = PlaybackProfile.detect(context)
-            MelodistCacheManager.init(context, profile)
-            org.melodist.data.AppSettingsManager.mediaCacheSizeProvider = { MelodistCacheManager.getCacheSizeBytes() }
-            org.melodist.data.AppSettingsManager.mediaQuotaProvider = { MelodistCacheManager.activeCacheQuotaBytes }
-            org.melodist.data.AppSettingsManager.cachedTrackCountProvider = { MelodistCacheManager.getCachedKeyCount() }
-            org.melodist.data.AppSettingsManager.mediaCacheClearAction = { MelodistCacheManager.clearAllCache() }
-            DownloadManager.cacheExporter = MelodistCacheManager
+            MediaCacheManager.init(context, profile)
+            org.melodist.data.AppSettingsManager.mediaCacheSizeProvider = { MediaCacheManager.getCacheSizeBytes() }
+            org.melodist.data.AppSettingsManager.mediaQuotaProvider = { MediaCacheManager.activeCacheQuotaBytes }
+            org.melodist.data.AppSettingsManager.cachedTrackCountProvider = { MediaCacheManager.getCachedKeyCount() }
+            org.melodist.data.AppSettingsManager.mediaCacheClearAction = { MediaCacheManager.clearAllCache() }
+            DownloadManager.cacheExporter = MediaCacheManager
             LyricCacheManager.init(context)
             LocalLyricAutoMatcher.init(context)
             restorePlaybackState()
@@ -777,7 +778,7 @@ object PlaybackManager {
      * 将当前播放队列、曲目索引与循环模式持久化保存至本地存储。
      */
     fun savePlaybackState() {
-        PlaybackStateStorage.savePlaybackState(
+        PlaybackStateStore.savePlaybackState(
             context = appContext,
             currentSong = _currentSong.value,
             playlist = queueManager.playlist.value,
@@ -794,11 +795,11 @@ object PlaybackManager {
     }
 
     fun savePlaybackProgress(posMs: Long = _currentPositionMs.value) {
-        PlaybackStateStorage.savePlaybackProgress(appContext, posMs)
+        PlaybackStateStore.savePlaybackProgress(appContext, posMs)
     }
 
     private fun restorePlaybackState() {
-        val restored = PlaybackStateStorage.restorePlaybackState(appContext)
+        val restored = PlaybackStateStore.restorePlaybackState(appContext)
         restored.preferredTier?.let { _preferredTier.value = it }
         favoriteController.restoreFavorites(restored.favoriteSongMids)
         queueManager.restoreState(
@@ -1027,13 +1028,13 @@ object PlaybackManager {
         val prevTier = _currentTier.value
         val isSongSwitching = (prevSong == null || prevSong.songMid != song.songMid)
         if (isSongSwitching) {
-            MelodistCacheManager.handleTrackSwitchEviction(prevSong?.songMid.orEmpty(), prevPos, prevDur, prevTier)
+            MediaCacheManager.handleTrackSwitchEviction(prevSong?.songMid.orEmpty(), prevPos, prevDur, prevTier)
             _lyrics.value = emptyList()
             _isLoading.value = true
             _currentPositionMs.value = seekToMs
             _bufferedPositionMs.value = seekToMs
         }
-        MelodistCacheManager.onNewSongStarted()
+        MediaCacheManager.onNewSongStarted()
         if (isSongSwitching) {
             playerEventBridge.resetCurrentSongRetries()
             preloadCoordinator.onSongChanged(song.songMid)
@@ -1119,8 +1120,8 @@ object PlaybackManager {
                 null
             } else {
                 completedDownloadTier
-                    ?: MelodistCacheManager.findHigherOrEqualStereoCachedTier(effectiveSong.songMid, targetTierInit)
-                    ?: if (MelodistCacheManager.isSongTierCached(effectiveSong.songMid, targetTierInit)) targetTierInit else null
+                    ?: MediaCacheManager.findHigherOrEqualStereoCachedTier(effectiveSong.songMid, targetTierInit)
+                    ?: if (MediaCacheManager.isSongTierCached(effectiveSong.songMid, targetTierInit)) targetTierInit else null
             }
         val isDirectCachedInit =
             !shouldBypassCache &&
@@ -1371,7 +1372,7 @@ object PlaybackManager {
         exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer?.stop()
         exoPlayer?.clearMediaItems()
-        MelodistCacheManager.onNewSongStarted()
+        MediaCacheManager.onNewSongStarted()
         if (_currentSong.value?.songMid != song.songMid) {
             playerEventBridge.resetCurrentSongRetries()
         }
@@ -1657,7 +1658,7 @@ object PlaybackManager {
         switchQualityJob =
             scope.launch {
                 try {
-                    val isTargetFullyCached = MelodistCacheManager.isSongTierFullyCached(current.songMid, effectiveTier)
+                    val isTargetFullyCached = MediaCacheManager.isSongTierFullyCached(current.songMid, effectiveTier)
                     val playUrlInfo =
                         if (isTargetFullyCached) {
                             Log.i("MelodistPlayback", "Reusing local complete cache for tier switch: ${current.name} ($effectiveTier)")
@@ -1687,7 +1688,7 @@ object PlaybackManager {
                     if (playUrlInfo != null && !rawUrl.isNullOrBlank()) {
                         _currentTier.value = playUrlInfo.tier
                         _currentSong.value = _currentSong.value?.copy(currentTier = playUrlInfo.tier)
-                        val isTargetFullyCached = MelodistCacheManager.isSongTierFullyCached(current.songMid, playUrlInfo.tier)
+                        val isTargetFullyCached = MediaCacheManager.isSongTierFullyCached(current.songMid, playUrlInfo.tier)
                         _isCurrentTrackFromCache.value = isTargetFullyCached
                         _fileCacheFraction.value = if (isTargetFullyCached) 1f else 0f
                         val player = exoPlayer ?: return@launch

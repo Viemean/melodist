@@ -57,7 +57,7 @@ private enum class PillMode {
  */
 @Composable
 fun AcrPillBar(
-    uiState: MobileAcrUiState,
+    uiState: AcrMobileUiState,
     onCancel: () -> Unit,
     onExpand: () -> Unit,
     onClose: () -> Unit,
@@ -68,8 +68,8 @@ fun AcrPillBar(
     val pillColor by animateColorAsState(
         targetValue =
             when (uiState) {
-                is MobileAcrUiState.Listening -> MaterialTheme.colorScheme.primaryContainer
-                is MobileAcrUiState.Success -> MaterialTheme.colorScheme.surfaceContainerHigh
+                is AcrMobileUiState.Listening -> MaterialTheme.colorScheme.primaryContainer
+                is AcrMobileUiState.Success -> MaterialTheme.colorScheme.surfaceContainerHigh
                 else -> MaterialTheme.colorScheme.surfaceContainerHigh
             },
         animationSpec = tween(400),
@@ -92,11 +92,11 @@ fun AcrPillBar(
                         if (up != null) {
                             up.consume()
                             when (uiState) {
-                                is MobileAcrUiState.Success -> {
+                                is AcrMobileUiState.Success -> {
                                     onExpand()
                                 }
 
-                                is MobileAcrUiState.Listening -> {
+                                is AcrMobileUiState.Listening -> {
                                     onCancel()
                                 }
 
@@ -108,8 +108,8 @@ fun AcrPillBar(
     ) {
         val currentMode =
             when (uiState) {
-                is MobileAcrUiState.Listening -> PillMode.Listening
-                is MobileAcrUiState.Success -> PillMode.Success
+                is AcrMobileUiState.Listening -> PillMode.Listening
+                is AcrMobileUiState.Success -> PillMode.Success
                 else -> PillMode.Empty
             }
 
@@ -123,7 +123,7 @@ fun AcrPillBar(
         ) { mode ->
             when (mode) {
                 PillMode.Listening -> {
-                    val elapsed = (uiState as? MobileAcrUiState.Listening)?.elapsedSeconds ?: 0f
+                    val elapsed = (uiState as? AcrMobileUiState.Listening)?.elapsedSeconds ?: 0f
                     ListeningPillContent(
                         elapsedSeconds = elapsed,
                         onCancel = onCancel,
@@ -131,7 +131,7 @@ fun AcrPillBar(
                 }
 
                 PillMode.Success -> {
-                    val song = (uiState as? MobileAcrUiState.Success)?.song
+                    val song = (uiState as? AcrMobileUiState.Success)?.song
                     if (song != null) {
                         val isBrief = showBriefSuccess && briefSuccessText.isNotBlank()
                         AnimatedContent(

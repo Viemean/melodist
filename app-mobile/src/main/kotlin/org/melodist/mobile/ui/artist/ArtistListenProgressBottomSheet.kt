@@ -59,7 +59,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.HideDialogStatusBarEffect
-import org.melodist.mobile.ui.components.SongActionSheet
+import org.melodist.mobile.ui.components.SongActionBottomSheet
 import org.melodist.model.ArtistListenDetail
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -311,7 +311,7 @@ internal fun ArtistListenProgressBottomSheet(
     }
 
     actionSong?.let { song ->
-        SongActionSheet(
+        SongActionBottomSheet(
             song = song,
             playlistContext = actionPlaylistContext,
             onDismissRequest = { actionSong = null },

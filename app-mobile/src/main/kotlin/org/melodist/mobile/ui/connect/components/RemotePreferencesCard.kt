@@ -24,7 +24,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import org.melodist.core.connect.model.RemoteControlMode
+import org.melodist.connect.model.RemoteControlMode
 import org.melodist.mobile.connect.MobileConnectManager
 
 /**

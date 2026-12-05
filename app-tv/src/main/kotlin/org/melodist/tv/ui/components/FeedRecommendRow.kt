@@ -34,7 +34,7 @@ fun FeedRecommendRow(
     val userProfile by UserSession.profileFlow.collectAsState()
     val apiService = remember { MusicApiService() }
 
-    val shelves by org.melodist.data.RecommendFeedManager.shelvesFlow
+    val shelves by org.melodist.data.RecommendFeedCacheManager.shelvesFlow
         .collectAsState()
     val currentShelf =
         remember(shelves) {
@@ -48,7 +48,7 @@ fun FeedRecommendRow(
 
     LaunchedEffect(userProfile) {
         if (UserSession.isLoggedIn) {
-            org.melodist.data.RecommendFeedManager
+            org.melodist.data.RecommendFeedCacheManager
                 .refresh(apiService, forceRefresh = false)
         }
     }
