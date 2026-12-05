@@ -270,9 +270,36 @@ class MusicApiService(
         jsonPayload: String,
         customCookieHeader: String? = null,
     ): String =
+        executeWebGatewayPost(
+            endpoint = API_ENDPOINT,
+            signQueryParam = "_",
+            jsonPayload = jsonPayload,
+            customCookieHeader = customCookieHeader,
+        )
+
+    /**
+     * 发起走 `musics.fcg?sign=` 的签名网关明文 POST 请求
+     */
+    suspend fun postSignedGateway(
+        jsonPayload: String,
+        customCookieHeader: String? = null,
+    ): String =
+        executeWebGatewayPost(
+            endpoint = AG1_ENDPOINT,
+            signQueryParam = "sign",
+            jsonPayload = jsonPayload,
+            customCookieHeader = customCookieHeader,
+        )
+
+    private suspend fun executeWebGatewayPost(
+        endpoint: String,
+        signQueryParam: String,
+        jsonPayload: String,
+        customCookieHeader: String?,
+    ): String =
         withContext(Dispatchers.IO) {
             val sign = CryptoUtils.computeZzcSign(jsonPayload)
-            val url = "$API_ENDPOINT?_=$sign"
+            val url = "$endpoint?$signQueryParam=$sign"
 
             val body = jsonPayload.toRequestBody(JSON_MEDIA_TYPE)
             val requestBuilder =

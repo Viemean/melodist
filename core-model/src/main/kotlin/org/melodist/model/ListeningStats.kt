@@ -113,3 +113,37 @@ data class ListeningReportData(
     val textBlock: ListeningTextBlock? = null,
     val monthlyTopSongs: List<ListeningMonthlySongItem> = emptyList(),
 )
+
+/**
+ * 连续听歌与相伴天数概览。
+ */
+@Serializable
+data class ListeningContinuousDays(
+    val continuousDays: Int = 0,
+    val totalDays: Int = 0,
+)
+
+/**
+ * 听歌日历单日记录。
+ *
+ * @property dayOfMonth 当月第几天（1..31）
+ * @property hasListened 当日是否有听歌记录
+ * @property coverUrl 当日代表歌曲/专辑封面链接
+ */
+@Serializable
+data class ListeningCalendarDay(
+    val dayOfMonth: Int = 1,
+    val hasListened: Boolean = false,
+    val coverUrl: String = "",
+)
+
+/**
+ * 指定月份的听歌日历详情。
+ */
+@Serializable
+data class ListeningCalendarMonth(
+    val month: String = "",
+    val monthContinuousDays: Int = 0,
+    val tips: List<String> = emptyList(),
+    val days: List<ListeningCalendarDay> = emptyList(),
+)

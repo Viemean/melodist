@@ -4,7 +4,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import org.melodist.model.ListeningCalendarDay
+import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
+import org.melodist.model.ListeningContinuousDays
 import org.melodist.model.ListeningHighlightItem
 import org.melodist.model.ListeningMonthlySongItem
 import org.melodist.model.ListeningRankItem
@@ -45,20 +48,7 @@ suspend fun MusicApiService.getListeningRecordReport(
 
         val payload =
             buildJsonObject {
-                put(
-                    "comm",
-                    buildJsonObject {
-                        put("cv", 4747474)
-                        put("ct", 24)
-                        put("format", "json")
-                        put("inCharset", "utf-8")
-                        put("outCharset", "utf-8")
-                        put("notice", 0)
-                        put("platform", "yqq.json")
-                        put("needNewCode", 1)
-                        put("uin", numericUin)
-                    },
-                )
+                put("comm", buildListenReportComm(numericUin, includeAuth = false))
                 put(
                     "req_bar",
                     buildJsonObject {
@@ -375,5 +365,157 @@ internal fun parseListeningRecordReport(
         highlights = highlights,
         textBlock = textBlock,
         monthlyTopSongs = monthlyTopSongs,
+    )
+}
+
+/**
+ * 拉取当前用户的连续听歌天数与相伴总天数。
+ */
+suspend fun MusicApiService.getListeningContinuousDays(): ListeningContinuousDays? =
+    withContext(Dispatchers.IO) {
+        val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+        val payload =
+            buildJsonObject {
+                put("comm", buildListenReportComm(numericUin, includeAuth = true))
+                put(
+                    "req_days",
+                    buildJsonObject {
+                        put("module", "music.individuation.ListenReportSvr")
+                        put("method", "GetContinuousDays")
+                        put("param", buildJsonObject { put("EncryptUin", "") })
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postSignedGateway(payload)
+            parseListeningContinuousDays(responseStr)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListeningStats", "getListeningContinuousDays failed", e)
+            null
+        }
+    }
+
+/**
+ * 拉取指定月份（`YYYYMM`）的听歌日历详情。
+ *
+ * @param month 目标月份字符串，如 `"202612"`
+ */
+suspend fun MusicApiService.getListeningCalendarDetail(month: String): ListeningCalendarMonth? =
+    withContext(Dispatchers.IO) {
+        if (month.isBlank()) return@withContext null
+        val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+        val payload =
+            buildJsonObject {
+                put("comm", buildListenReportComm(numericUin, includeAuth = true))
+                put(
+                    "req_cal",
+                    buildJsonObject {
+                        put("module", "music.individuation.ListenReportSvr")
+                        put("method", "GetCalendarDetail")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("EncryptUin", "")
+                                put("Month", month)
+                                put("Version", "v2")
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postSignedGateway(payload)
+            parseListeningCalendarDetail(responseStr, month)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListeningStats", "getListeningCalendarDetail failed: month=$month", e)
+            null
+        }
+    }
+
+private fun MusicApiService.buildListenReportComm(
+    numericUin: Long,
+    includeAuth: Boolean,
+): JsonObject =
+    buildJsonObject {
+        put("cv", 4747474)
+        put("ct", 24)
+        put("format", "json")
+        put("inCharset", "utf-8")
+        put("outCharset", "utf-8")
+        put("notice", 0)
+        put("platform", "yqq.json")
+        put("needNewCode", 1)
+        put("uin", numericUin)
+        if (includeAuth) {
+            val musicKey = UserSession.profile.musicKey
+            if (musicKey.isNotBlank()) {
+                put("g_tk", CryptoUtils.computeGTk(musicKey))
+                put("authst", musicKey)
+            }
+            val loginType = UserSession.profile.cookies["tmeLoginType"]
+            if (!loginType.isNullOrBlank()) {
+                put("tmeLoginType", loginType)
+            }
+        }
+    }
+
+internal fun parseListeningContinuousDays(jsonStr: String): ListeningContinuousDays? {
+    val root = Json.parseToJsonElement(jsonStr).asJsonObjectOrNull ?: return null
+    val reqDays = root["req_days"].asJsonObjectOrNull ?: return null
+    if ((reqDays["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1) != 0) return null
+    val data = reqDays["data"].asJsonObjectOrNull ?: return null
+    return ListeningContinuousDays(
+        continuousDays = data["ContinuousDays"].asJsonPrimitiveOrNull?.intOrNull ?: 0,
+        totalDays = data["TotalDays"].asJsonPrimitiveOrNull?.intOrNull ?: 0,
+    )
+}
+
+internal fun parseListeningCalendarDetail(
+    jsonStr: String,
+    month: String,
+): ListeningCalendarMonth? {
+    val root = Json.parseToJsonElement(jsonStr).asJsonObjectOrNull ?: return null
+    val reqCal = root["req_cal"].asJsonObjectOrNull ?: return null
+    if ((reqCal["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1) != 0) return null
+    val data = reqCal["data"].asJsonObjectOrNull ?: return null
+    val consecutiveDay = data["ConsecutiveDay"].asJsonObjectOrNull ?: return null
+
+    val monthContinuousDays = consecutiveDay["days"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+    val tips =
+        consecutiveDay["tips"]
+            .asJsonArrayOrNull
+            ?.mapNotNull { it.asJsonPrimitiveOrNull?.contentOrNull?.takeIf(String::isNotBlank) }
+            ?: emptyList()
+
+    val chartInfo =
+        consecutiveDay["chart"]
+            .asJsonObjectOrNull
+            ?.get("chartInfo")
+            .asJsonObjectOrNull
+    val days =
+        chartInfo
+            ?.entries
+            ?.mapNotNull { (indexKey, elem) ->
+                val dayIndex = indexKey.toIntOrNull() ?: return@mapNotNull null
+                val itemObj = elem.asJsonObjectOrNull ?: return@mapNotNull null
+                val value = itemObj["value"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+                val cover = itemObj["cover"].asJsonPrimitiveOrNull?.contentOrNull ?: ""
+                ListeningCalendarDay(
+                    dayOfMonth = dayIndex + 1,
+                    hasListened = value > 0,
+                    coverUrl = if (value > 0) cover else "",
+                )
+            }?.sortedBy { it.dayOfMonth }
+            ?: emptyList()
+
+    return ListeningCalendarMonth(
+        month = month,
+        monthContinuousDays = monthContinuousDays,
+        tips = tips,
+        days = days,
     )
 }
