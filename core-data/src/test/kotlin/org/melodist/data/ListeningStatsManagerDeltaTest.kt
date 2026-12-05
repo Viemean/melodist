@@ -2,6 +2,9 @@ package org.melodist.data
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.melodist.api.UserProfile
+import org.melodist.api.UserSession
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.melodist.model.ListeningChartPoint
@@ -16,6 +19,24 @@ class ListeningStatsManagerDeltaTest {
     @BeforeEach
     fun setup() {
         ListeningStatsManager.clearCache()
+    }
+
+    @Test
+    fun testStatsCacheKeyUsesCurrentAccount() {
+        val originalProfile = UserSession.profile
+        try {
+            val method = ListeningStatsManager::class.java.getDeclaredMethod(
+                "accountCacheKey", ListeningReportPeriod::class.java, String::class.java,
+            )
+            method.isAccessible = true
+            UserSession.profile = UserProfile(uin = "account_a", musicKey = "test_key")
+            val first = method.invoke(ListeningStatsManager, ListeningReportPeriod.Day, "20260101")
+            UserSession.profile = UserProfile(uin = "account_b", musicKey = "test_key")
+            val second = method.invoke(ListeningStatsManager, ListeningReportPeriod.Day, "20260101")
+            assertNotEquals(first, second)
+        } finally {
+            UserSession.profile = originalProfile
+        }
     }
 
     @Test

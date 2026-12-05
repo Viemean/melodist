@@ -32,8 +32,16 @@ object UserSessionManager {
 
         if (!isObserving) {
             isObserving = true
+            val initialUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
             scope.launch {
+                var lastUin = initialUin
                 UserSession.profileFlow.collect { profile ->
+                    val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
+                    if (currentUin != lastUin) {
+                        lastUin = currentUin
+                        ListeningStatsManager.clearCache()
+                        SongDiaryCacheManager.clear()
+                    }
                     try {
                         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         if (UserSession.isLoggedIn) {

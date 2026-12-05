@@ -90,6 +90,13 @@ object ListeningStatsManager {
         applyOptimisticUpdateIfApplicable(todayStr)
     }
 
+    private fun accountCacheKey(period: ListeningReportPeriod, date: String?): String {
+        val accountKey = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(UserSession.profile.uin.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+        return "${accountKey}_${period.typeCode}_${date ?: "latest"}"
+    }
+
     private fun applyOptimisticUpdateIfApplicable(todayStr: String) {
         val currentPeriod = _selectedPeriod.value
         val currentDate = _selectedDate.value
@@ -128,9 +135,9 @@ object ListeningStatsManager {
             )
 
         _currentStats.value = optimisticReport
-        val cacheKey = "${ListeningReportPeriod.Day.typeCode}_${currentDate ?: "latest"}"
+        val cacheKey = accountCacheKey(ListeningReportPeriod.Day, currentDate)
         cache[cacheKey] = optimisticReport
-        cache["${ListeningReportPeriod.Day.typeCode}_$todayStr"] = optimisticReport
+        cache[accountCacheKey(ListeningReportPeriod.Day, todayStr)] = optimisticReport
     }
 
     /**
@@ -237,7 +244,8 @@ object ListeningStatsManager {
             return@withContext
         }
 
-        val cacheKey = "${period.typeCode}_${date ?: "latest"}"
+        val accountUin = UserSession.profile.uin
+        val cacheKey = accountCacheKey(period, date)
         val isHistorical = isHistoricalPeriod(period, date)
 
         if (!force) {
@@ -266,6 +274,7 @@ object ListeningStatsManager {
         _isLoading.value = true
         try {
             val rawReport = apiService.getListeningRecordReport(period = period, date = date)
+            if (!UserSession.isLoggedIn || UserSession.profile.uin != accountUin) return@withContext
 
             val knownDates = fullAvailableDatesByPeriod[period].orEmpty()
             val mergedAvailableDates =

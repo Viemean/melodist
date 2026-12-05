@@ -3,6 +3,7 @@ package org.melodist.data
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
 import org.melodist.api.getSongDiary
 import org.melodist.api.getSongListenRecords
 import org.melodist.model.SongDiaryData
@@ -35,12 +36,15 @@ object SongDiaryCacheManager {
     ): SongDiaryData? =
         withContext(Dispatchers.IO) {
             if (songMid.isBlank()) return@withContext null
+            val accountUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            val cacheKey = "$accountUin:$songMid"
             if (!forceRefresh) {
-                diaryCache.get(songMid)?.let { return@withContext it }
+                diaryCache.get(cacheKey)?.let { return@withContext it }
             }
             val remote = apiService.getSongDiary(songMid)
+            if (!UserSession.isLoggedIn || UserSession.profile.uin != accountUin) return@withContext null
             if (remote != null) {
-                diaryCache.put(songMid, remote)
+                diaryCache.put(cacheKey, remote)
             }
             remote
         }
@@ -60,11 +64,13 @@ object SongDiaryCacheManager {
     ): SongListenRecordsPage? =
         withContext(Dispatchers.IO) {
             if (songMid.isBlank()) return@withContext null
-            val cacheKey = "$songMid:${cursor.orEmpty()}"
+            val accountUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            val cacheKey = "$accountUin:$songMid:${cursor.orEmpty()}"
             if (!forceRefresh) {
                 recordsCache.get(cacheKey)?.let { return@withContext it }
             }
             val remote = apiService.getSongListenRecords(songMid, cursor)
+            if (!UserSession.isLoggedIn || UserSession.profile.uin != accountUin) return@withContext null
             if (remote != null) {
                 recordsCache.put(cacheKey, remote)
             }
