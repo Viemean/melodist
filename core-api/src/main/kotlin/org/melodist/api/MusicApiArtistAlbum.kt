@@ -7,6 +7,8 @@ import kotlinx.serialization.json.*
 import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.ArtistDetail
+import org.melodist.model.ArtistListenDetail
+import org.melodist.model.ArtistListenProgress
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalStat
 import org.melodist.model.ArtistMedalSummary
@@ -277,17 +279,50 @@ suspend fun MusicApiService.getAlbumDetail(albumMid: String): org.melodist.model
 suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
     withContext(Dispatchers.IO) {
         if (singerMid.isBlank()) return@withContext null
+        val includeListenProgress = UserSession.isLoggedIn
+        if (includeListenProgress) {
+            ensureMusicKeySafe()
+        }
         val payload =
-            """
-            {
-              "comm": { "ct": 24, "cv": 0 },
-              "singer_detail": {
-                "module": "music.web_singer_info_svr",
-                "method": "get_singer_detail_info",
-                "param": { "singermid": "$singerMid", "sort": 5, "sin": 0, "num": 30 }
-              }
-            }
-            """.trimIndent()
+            buildJsonObject {
+                put(
+                    "comm",
+                    if (includeListenProgress) {
+                        buildSongListenComm()
+                    } else {
+                        buildJsonObject {
+                            put("ct", 24)
+                            put("cv", 0)
+                        }
+                    },
+                )
+                put(
+                    "singer_detail",
+                    buildJsonObject {
+                        put("module", "music.web_singer_info_svr")
+                        put("method", "get_singer_detail_info")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("singermid", singerMid)
+                                put("sort", 5)
+                                put("sin", 0)
+                                put("num", 30)
+                            },
+                        )
+                    },
+                )
+                if (includeListenProgress) {
+                    put(
+                        "listen_progress",
+                        buildJsonObject {
+                            put("module", SONG_LISTEN_SRV_MODULE)
+                            put("method", "GetListenProgress")
+                            put("param", buildJsonObject { put("SingerMid", singerMid) })
+                        },
+                    )
+                }
+            }.toString()
 
         try {
             val respJson = postGateway(payload)
@@ -309,6 +344,7 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
             val totalSongs = dataObj["total_song"]?.jsonPrimitive?.intOrNull ?: 0
             val totalAlbums = dataObj["total_album"]?.jsonPrimitive?.intOrNull ?: 0
             val totalMvs = dataObj["total_mv"]?.jsonPrimitive?.intOrNull ?: 0
+            val listenProgress = parseArtistListenProgress(root["listen_progress"]?.jsonObject)
 
             ArtistDetail(
                 mid = singerMid,
@@ -319,6 +355,7 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
                 totalSongs = totalSongs,
                 totalAlbums = totalAlbums,
                 totalMvs = totalMvs,
+                listenProgress = listenProgress,
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -1084,5 +1121,195 @@ suspend fun MusicApiService.receiveArtistMedal(medalId: String): Boolean =
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiArtistAlbum", "receiveArtistMedal failed: medalId=$medalId", e)
             false
+        }
+    }
+
+private const val SONG_LISTEN_SRV_MODULE = "music.UnifiedHomepage.SongListenSrv"
+private const val SONG_LISTEN_CLIENT_VERSION = "21000520"
+
+private fun buildSongListenComm(): JsonObject {
+    val uin = UserSession.profile.uin.ifBlank { "0" }
+    val authst = UserSession.profile.musicKey
+    val loginType = if (authst.startsWith("W_X")) 1 else 2
+    return buildJsonObject {
+        put("ct", 11)
+        put("cv", SONG_LISTEN_CLIENT_VERSION)
+        put("v", SONG_LISTEN_CLIENT_VERSION)
+        put("tmeAppID", "qqmusic")
+        put("tmeLoginType", loginType)
+        put("format", "json")
+        put("uid", uin)
+        put("uin", uin)
+        put("qq", uin)
+        put("authst", authst)
+    }
+}
+
+private fun parseArtistListenProgress(reqObj: JsonObject?): ArtistListenProgress? {
+    if (reqObj == null || reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return null
+    val data = reqObj["data"]?.jsonObject ?: return null
+    val progressObj = data["ListenProgress"]?.jsonObject
+    val listenedCnt = progressObj?.get("ListenedCnt")?.jsonPrimitive?.intOrNull ?: 0
+    val totalCnt = progressObj?.get("TotalCnt")?.jsonPrimitive?.intOrNull ?: 0
+    val percent = data["Percent"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    if (totalCnt <= 0 && percent.isBlank()) return null
+    return ArtistListenProgress(
+        listenedCount = listenedCnt,
+        totalCount = totalCnt,
+        percentText = percent,
+    )
+}
+
+/**
+ * 获取当前登录用户在指定歌手下的听歌完成度摘要（已听首数、总首数与百分比）。
+ */
+suspend fun MusicApiService.getArtistListenProgress(singerMid: String): ArtistListenProgress? =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank() || !UserSession.isLoggedIn) return@withContext null
+        ensureMusicKeySafe()
+        val payload =
+            buildJsonObject {
+                put("comm", buildSongListenComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", SONG_LISTEN_SRV_MODULE)
+                        put("method", "GetListenProgress")
+                        put("param", buildJsonObject { put("SingerMid", singerMid) })
+                    },
+                )
+            }.toString()
+        try {
+            val resp = postGateway(payload)
+            parseArtistListenProgress(Json.parseToJsonElement(resp).jsonObject["req"]?.jsonObject)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtistAlbum", "getArtistListenProgress failed: singerMid=$singerMid", e)
+            null
+        }
+    }
+
+/**
+ * 获取当前登录用户在指定歌手下的听歌完成度详情（进度、累计时长及未听/已听歌曲列表）。
+ */
+suspend fun MusicApiService.getArtistListenDetail(singerMid: String): ArtistListenDetail? =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank() || !UserSession.isLoggedIn) return@withContext null
+        ensureMusicKeySafe()
+        val payload =
+            buildJsonObject {
+                put("comm", buildSongListenComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", SONG_LISTEN_SRV_MODULE)
+                        put("method", "GetListenDetail")
+                        put("param", buildJsonObject { put("SingerMid", singerMid) })
+                    },
+                )
+            }.toString()
+        try {
+            val resp = postGateway(payload)
+            val reqObj = Json.parseToJsonElement(resp).jsonObject["req"]?.jsonObject ?: return@withContext null
+            if (reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return@withContext null
+            val data = reqObj["data"]?.jsonObject ?: return@withContext null
+            val progressObj = data["Progress"]?.jsonObject
+            val listenedCnt = progressObj?.get("ListenedCnt")?.jsonPrimitive?.intOrNull ?: 0
+            val totalCnt = progressObj?.get("TotalCnt")?.jsonPrimitive?.intOrNull ?: 0
+            val percent = data["Percent"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val totalListenTime = data["TotalListenTime"]?.jsonPrimitive?.contentOrNull.orEmpty()
+
+            var unlistenedSongs = emptyList<Song>()
+            var hasMoreUnlistened = false
+            var listenedSongs = emptyList<Song>()
+            var hasMoreListened = false
+
+            data["ListenLists"]?.jsonArray?.forEach { elem ->
+                val listObj = elem.jsonObject
+                val type = listObj["Type"]?.jsonPrimitive?.intOrNull ?: 0
+                val hasMore = (listObj["HasMore"]?.jsonPrimitive?.intOrNull ?: 0) == 1
+                val songs =
+                    listObj["List"]
+                        ?.jsonArray
+                        ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+                        .orEmpty()
+                when (type) {
+                    1 -> {
+                        unlistenedSongs = songs
+                        hasMoreUnlistened = hasMore
+                    }
+
+                    2 -> {
+                        listenedSongs = songs
+                        hasMoreListened = hasMore
+                    }
+                }
+            }
+
+            ArtistListenDetail(
+                listenedCount = listenedCnt,
+                totalCount = totalCnt,
+                percentText = percent,
+                totalListenTime = totalListenTime,
+                unlistenedSongs = unlistenedSongs,
+                hasMoreUnlistened = hasMoreUnlistened,
+                listenedSongs = listenedSongs,
+                hasMoreListened = hasMoreListened,
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtistAlbum", "getArtistListenDetail failed: singerMid=$singerMid", e)
+            null
+        }
+    }
+
+/**
+ * 分页获取指定歌手听歌完成度下的未听（`type = 1`）或已听（`type = 2`）歌曲列表。
+ */
+suspend fun MusicApiService.getArtistListenSongList(
+    singerMid: String,
+    type: Int,
+    offset: Int,
+    pageSize: Int = 20,
+): Pair<List<Song>, Boolean> =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank() || !UserSession.isLoggedIn) return@withContext emptyList<Song>() to false
+        ensureMusicKeySafe()
+        val payload =
+            buildJsonObject {
+                put("comm", buildSongListenComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", SONG_LISTEN_SRV_MODULE)
+                        put("method", "GetListenSongList")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("SingerMid", singerMid)
+                                put("Type", type)
+                                put("PageSize", pageSize)
+                                put("Offset", offset)
+                            },
+                        )
+                    },
+                )
+            }.toString()
+        try {
+            val resp = postGateway(payload)
+            val reqObj = Json.parseToJsonElement(resp).jsonObject["req"]?.jsonObject ?: return@withContext emptyList<Song>() to false
+            if (reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return@withContext emptyList<Song>() to false
+            val listenList = reqObj["data"]?.jsonObject?.get("ListenList")?.jsonObject ?: return@withContext emptyList<Song>() to false
+            val hasMore = (listenList["HasMore"]?.jsonPrimitive?.intOrNull ?: 0) == 1
+            val songs =
+                listenList["List"]
+                    ?.jsonArray
+                    ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+                    .orEmpty()
+            songs to hasMore
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtistAlbum", "getArtistListenSongList failed: singerMid=$singerMid, type=$type", e)
+            emptyList<Song>() to false
         }
     }

@@ -94,6 +94,9 @@ import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.getAllArtistMedals
+import org.melodist.api.getArtistListenDetail
+import org.melodist.api.getArtistListenProgress
+import org.melodist.api.getArtistListenSongList
 import org.melodist.api.getArtistMedalInfo
 import org.melodist.api.getArtistMedalInfoByMedalId
 import org.melodist.api.receiveArtistMedal
@@ -106,6 +109,8 @@ import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
 import org.melodist.model.ArtistDetail
+import org.melodist.model.ArtistListenDetail
+import org.melodist.model.ArtistListenProgress
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalSummary
 import org.melodist.model.Song
@@ -130,6 +135,7 @@ internal data class ArtistMemoryState(
     val currentAlbumPage: Int = 1,
     val hasMoreAlbums: Boolean = false,
     val isBriefExpanded: Boolean = false,
+    val listenProgress: ArtistListenProgress? = null,
     val songScrollIndex: Int = 0,
     val songScrollOffset: Int = 0,
     val albumScrollIndex: Int = 0,
@@ -211,6 +217,75 @@ fun ArtistDetailScreen(
     var allMedals by remember { mutableStateOf<List<ArtistMedalSummary>>(emptyList()) }
     var isLoadingAllMedals by remember { mutableStateOf(false) }
 
+    var listenProgress by remember(artistMid) { mutableStateOf(cachedState?.listenProgress) }
+    var showListenProgressSheet by remember { mutableStateOf(false) }
+    var listenDetail by remember(artistMid) { mutableStateOf<ArtistListenDetail?>(null) }
+    var isLoadingListenDetail by remember { mutableStateOf(false) }
+    var isLoadingMoreUnlistened by remember { mutableStateOf(false) }
+    var isLoadingMoreListened by remember { mutableStateOf(false) }
+
+    fun openListenProgressSheet() {
+        if (!UserSession.isLoggedIn) {
+            Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showListenProgressSheet = true
+        if (!isLoadingListenDetail) {
+            isLoadingListenDetail = listenDetail == null
+            scope.launch {
+                val latest = withContext(Dispatchers.IO) { apiService.getArtistListenDetail(artistMid) }
+                if (latest != null) {
+                    listenDetail = latest
+                    listenProgress =
+                        ArtistListenProgress(
+                            listenedCount = latest.listenedCount,
+                            totalCount = latest.totalCount,
+                            percentText = latest.percentText,
+                        )
+                }
+                isLoadingListenDetail = false
+            }
+        }
+    }
+
+    fun loadMoreListenSongs(type: Int) {
+        val current = listenDetail ?: return
+        val alreadyLoading = if (type == 1) isLoadingMoreUnlistened else isLoadingMoreListened
+        val hasMore = if (type == 1) current.hasMoreUnlistened else current.hasMoreListened
+        if (alreadyLoading || !hasMore) return
+
+        val existingList = if (type == 1) current.unlistenedSongs else current.listenedSongs
+        if (type == 1) isLoadingMoreUnlistened = true else isLoadingMoreListened = true
+        scope.launch {
+            val (nextSongs, nextHasMore) =
+                withContext(Dispatchers.IO) {
+                    apiService.getArtistListenSongList(
+                        singerMid = artistMid,
+                        type = type,
+                        offset = existingList.size,
+                    )
+                }
+            val latest = listenDetail
+            if (latest != null) {
+                val existingMids = existingList.map { it.songMid }.toSet()
+                val appended = nextSongs.filter { it.songMid !in existingMids }
+                listenDetail =
+                    if (type == 1) {
+                        latest.copy(
+                            unlistenedSongs = latest.unlistenedSongs + appended,
+                            hasMoreUnlistened = nextHasMore && appended.isNotEmpty(),
+                        )
+                    } else {
+                        latest.copy(
+                            listenedSongs = latest.listenedSongs + appended,
+                            hasMoreListened = nextHasMore && appended.isNotEmpty(),
+                        )
+                    }
+            }
+            if (type == 1) isLoadingMoreUnlistened = false else isLoadingMoreListened = false
+        }
+    }
+
     fun loadAllMedals() {
         showingAllMedals = true
         if (!isLoadingAllMedals) {
@@ -273,6 +348,7 @@ fun ArtistDetailScreen(
                         currentAlbumPage = currentAlbumPage,
                         hasMoreAlbums = hasMoreAlbums,
                         isBriefExpanded = isBriefExpanded,
+                        listenProgress = listenProgress,
                         songScrollIndex = songListState.firstVisibleItemIndex,
                         songScrollOffset = songListState.firstVisibleItemScrollOffset,
                         albumScrollIndex = albumListState.firstVisibleItemIndex,
@@ -306,6 +382,9 @@ fun ArtistDetailScreen(
             artistDetail = detail
             if (detail.totalSongs > 0) totalSongs = maxOf(totalSongs, detail.totalSongs)
             if (detail.totalAlbums > 0) totalAlbums = maxOf(totalAlbums, detail.totalAlbums)
+            if (detail.listenProgress != null) {
+                listenProgress = detail.listenProgress
+            }
         }
         if (contentTab == ArtistContentTab.Songs) {
             val (firstPageSongs, total) =
@@ -348,6 +427,15 @@ fun ArtistDetailScreen(
                     artistDetail = detail
                     if (detail.totalSongs > 0) totalSongs = maxOf(totalSongs, detail.totalSongs)
                     if (detail.totalAlbums > 0) totalAlbums = maxOf(totalAlbums, detail.totalAlbums)
+                    if (detail.listenProgress != null) {
+                        listenProgress = detail.listenProgress
+                    }
+                }
+            }
+            if (UserSession.isLoggedIn && listenProgress == null) {
+                val progress = apiService.getArtistListenProgress(artistMid)
+                if (progress != null) {
+                    listenProgress = progress
                 }
             }
         }
@@ -598,6 +686,8 @@ fun ArtistDetailScreen(
                                     onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                     onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
+                                    listenProgress = listenProgress,
+                                    onOpenListenProgress = ::openListenProgressSheet,
                                 )
                                 Box(
                                     modifier =
@@ -644,6 +734,8 @@ fun ArtistDetailScreen(
                                             onOpenMedal = ::openMedalSheet,
                                             onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                             onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
+                                            listenProgress = listenProgress,
+                                            onOpenListenProgress = ::openListenProgressSheet,
                                         )
                                     }
                                 },
@@ -689,6 +781,8 @@ fun ArtistDetailScreen(
                                     onOpenMedal = ::openMedalSheet,
                                     onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                     onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
+                                    listenProgress = listenProgress,
+                                    onOpenListenProgress = ::openListenProgressSheet,
                                 )
                                 Box(
                                     modifier =
@@ -727,6 +821,8 @@ fun ArtistDetailScreen(
                                         onOpenMedal = ::openMedalSheet,
                                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
                                         onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
+                                        listenProgress = listenProgress,
+                                        onOpenListenProgress = ::openListenProgressSheet,
                                     )
                                 }
                                 if (albums.isEmpty()) {
@@ -792,6 +888,22 @@ fun ArtistDetailScreen(
             filePrefix = "artist_$displayName",
             saveTipText = "是否保存当前歌手头像到系统相册？",
             onDismissRequest = { showAvatarViewer = false },
+        )
+    }
+
+    if (showListenProgressSheet) {
+        ArtistListenProgressBottomSheet(
+            artistName = displayName,
+            detail = listenDetail,
+            isLoading = isLoadingListenDetail,
+            isLoadingMoreUnlistened = isLoadingMoreUnlistened,
+            isLoadingMoreListened = isLoadingMoreListened,
+            onLoadMoreUnlistened = { loadMoreListenSongs(1) },
+            onLoadMoreListened = { loadMoreListenSongs(2) },
+            onPlaySongs = { list, index ->
+                PlaybackManager.setPlaylist(list, startIndex = index)
+            },
+            onDismissRequest = { showListenProgressSheet = false },
         )
     }
 

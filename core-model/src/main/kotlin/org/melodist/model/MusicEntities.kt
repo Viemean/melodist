@@ -50,6 +50,7 @@ data class ArtistDetail(
     val totalSongs: Int = 0,
     val totalAlbums: Int = 0,
     val totalMvs: Int = 0,
+    val listenProgress: ArtistListenProgress? = null,
 )
 
 @Serializable
@@ -254,3 +255,40 @@ data class ArtistMedalInfo(
     val cityRankText: String = "",
     val followDate: String = "",
 )
+
+@Serializable
+data class ArtistListenProgress(
+    val listenedCount: Int = 0,
+    val totalCount: Int = 0,
+    val percentText: String = "",
+) {
+    val progressFraction: Float
+        get() = if (totalCount > 0) (listenedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val displayPercent: String
+        get() =
+            percentText.ifBlank {
+                if (totalCount > 0) "${(progressFraction * 100f).toInt()}%" else "0%"
+            }
+}
+
+@Serializable
+data class ArtistListenDetail(
+    val listenedCount: Int = 0,
+    val totalCount: Int = 0,
+    val percentText: String = "",
+    val totalListenTime: String = "",
+    val unlistenedSongs: List<Song> = emptyList(),
+    val hasMoreUnlistened: Boolean = false,
+    val listenedSongs: List<Song> = emptyList(),
+    val hasMoreListened: Boolean = false,
+) {
+    val progressFraction: Float
+        get() = if (totalCount > 0) (listenedCount.toFloat() / totalCount.toFloat()).coerceIn(0f, 1f) else 0f
+
+    val displayPercent: String
+        get() =
+            percentText.ifBlank {
+                if (totalCount > 0) "${(progressFraction * 100f).toInt()}%" else "0%"
+            }
+}

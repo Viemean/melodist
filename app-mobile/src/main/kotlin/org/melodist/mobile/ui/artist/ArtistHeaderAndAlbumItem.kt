@@ -1,5 +1,8 @@
 package org.melodist.mobile.ui.artist
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -36,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -44,6 +49,7 @@ import coil3.compose.AsyncImage
 import org.melodist.api.MusicApiService
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Album
+import org.melodist.model.ArtistListenProgress
 
 @Composable
 internal fun ArtistHeader(
@@ -63,6 +69,8 @@ internal fun ArtistHeader(
     onOpenMedal: () -> Unit,
     onToggleFollow: () -> Unit,
     onAvatarClick: () -> Unit = {},
+    listenProgress: ArtistListenProgress? = null,
+    onOpenListenProgress: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -170,6 +178,43 @@ internal fun ArtistHeader(
                                     )
                                 }
                             }
+                        }
+                    }
+                }
+                val hasListenProgress = listenProgress != null && listenProgress.totalCount > 0
+                AnimatedVisibility(
+                    visible = hasListenProgress,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                ) {
+                    if (listenProgress != null) {
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(onClick = onOpenListenProgress)
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { listenProgress.progressFraction },
+                                modifier =
+                                    Modifier
+                                        .weight(1f)
+                                        .height(7.dp),
+                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
+                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                strokeCap = StrokeCap.Round,
+                                gapSize = 3.dp,
+                            )
+                            Text(
+                                text = "已听 ${listenProgress.displayPercent}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
                 }
