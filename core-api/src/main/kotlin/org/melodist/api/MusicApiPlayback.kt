@@ -35,7 +35,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
         val requests =
             listOf(
                 Triple("req_master", AudioQualityTier.Master, Pair("AI00", ".flac")),
-                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D004", ".mp4")),
+                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D001", ".mp4")),
                 Triple("req_dtsx", AudioQualityTier.DtsX, Pair("DT03", ".mp4")),
                 Triple("req_atmos", AudioQualityTier.Atmos, Pair("Q001", ".flac")),
                 Triple("req_premium", AudioQualityTier.Premium, Pair("Q000", ".flac")),
@@ -365,7 +365,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
         val requests =
             listOf(
                 Triple("req_master", AudioQualityTier.Master, Pair("AI00", ".flac")),
-                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D004", ".mp4")),
+                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D001", ".mp4")),
                 Triple("req_dtsx", AudioQualityTier.DtsX, Pair("DT03", ".mp4")),
                 Triple("req_atmos", AudioQualityTier.Atmos, Pair("Q001", ".flac")),
                 Triple("req_premium", AudioQualityTier.Premium, Pair("Q000", ".flac")),
