@@ -136,6 +136,9 @@ class TvConnectServer(
         return startPort
     }
 
+    /**
+     * 启动 TV 端 WebSocket 服务端，自动探测可用端口并监听局域网客户端连接。
+     */
     fun start() {
         if (server != null) return
         val bindPort = findAvailablePort(port)
@@ -146,6 +149,9 @@ class TvConnectServer(
         wsServer.start()
     }
 
+    /**
+     * 停止 WebSocket 服务端并清理所有活跃会话、待处理配对请求与连接状态。
+     */
     fun stop() {
         try {
             server?.stop()
@@ -159,6 +165,11 @@ class TvConnectServer(
         _connectedDeviceFlow.value = null
     }
 
+    /**
+     * 同意指定设备的配对请求，持久化信任信息并向对端回发配对成功响应及初始状态请求。
+     *
+     * @param requestId 配对请求唯一标识
+     */
     fun acceptPairRequest(requestId: String) {
         val request = pendingRequests.remove(requestId) ?: return
         if (!request.socket.isOpen) return
@@ -182,6 +193,11 @@ class TvConnectServer(
         }
     }
 
+    /**
+     * 拒绝指定设备的配对请求并关闭其连接。
+     *
+     * @param requestId 配对请求唯一标识
+     */
     fun rejectPairRequest(requestId: String) {
         val request = pendingRequests.remove(requestId) ?: return
         sendData(
@@ -201,26 +217,52 @@ class TvConnectServer(
         }
     }
 
+    /**
+     * 向所有已连接客户端广播当前播放器状态事件。
+     *
+     * @param event 播放器状态快照事件
+     */
     fun broadcastPlayerState(event: PlayerStateEvent) {
         broadcastData(ConnectActions.EVENT_PLAY_STATE, event)
     }
 
+    /**
+     * 向所有已连接客户端广播当前播放队列事件。
+     *
+     * @param event 队列状态事件
+     */
     fun broadcastQueueState(event: QueueStateEvent) {
         broadcastData(ConnectActions.EVENT_QUEUE_STATE, event)
     }
 
+    /**
+     * 向所有已连接客户端广播歌词同步数据。
+     *
+     * @param payload 歌词同步负载
+     */
     fun broadcastLyrics(payload: org.melodist.connect.model.LyricsSyncPayload) {
         broadcastData(ConnectActions.EVENT_SYNC_LYRICS, payload)
     }
 
+    /**
+     * 向所有已连接客户端广播切至下一首指令。
+     */
     fun broadcastNext() {
         broadcastAction(ConnectActions.CMD_NEXT)
     }
 
+    /**
+     * 向所有已连接客户端广播切至上一首指令。
+     */
     fun broadcastPrevious() {
         broadcastAction(ConnectActions.CMD_PREVIOUS)
     }
 
+    /**
+     * 向所有已连接客户端广播播放指定歌曲指令。
+     *
+     * @param song 目标歌曲实体
+     */
     fun broadcastPlaySong(song: org.melodist.model.Song) {
         broadcastData(ConnectActions.CMD_PLAY_SONG, song)
     }

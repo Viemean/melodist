@@ -108,6 +108,12 @@ object PlaybackManager {
     val remotePrevSong: StateFlow<Song?> = remoteStateHolder.remotePrevSong
     val remoteNextSong: StateFlow<Song?> = remoteStateHolder.remoteNextSong
 
+    /**
+     * 设置远端投屏/接管播放状态激活开关。
+     *
+     * @param active 是否处于远端接管状态
+     * @param deviceName 远端设备展示名称（可选）
+     */
     fun setRemoteActive(
         active: Boolean,
         deviceName: String? = null,
@@ -115,6 +121,9 @@ object PlaybackManager {
         remoteStateHolder.setRemoteActive(active, deviceName)
     }
 
+    /**
+     * 退出远端接管并清空远端同步的播放状态、进度与当前曲目。
+     */
     fun clearRemotePlayback() {
         stopSilentKeepAlive()
         resetPlaybackSpeed()
@@ -836,13 +845,34 @@ object PlaybackManager {
         isFav: Boolean,
     ) = favoriteController.setSongFavoriteState(songMid, isFav, _currentSong.value)
 
+    /**
+     * 切换指定歌曲的收藏（红心）状态。
+     *
+     * @param song 目标歌曲实体
+     */
     fun toggleSongFavorite(song: Song) = favoriteController.toggleSongFavorite(song, appContext)
 
+    /**
+     * 切换当前正在播放歌曲的收藏（红心）状态。
+     */
     fun toggleCurrentSongFavorite() {
         val song = _currentSong.value ?: return
         toggleSongFavorite(song)
     }
 
+    /**
+     * 设置并替换当前播放队列，从指定索引开始起播（受“一起听”房间权限校验约束）。
+     *
+     * @param songs 队列歌曲列表
+     * @param startIndex 起始播放索引，默认 `0`
+     * @param isRadio 是否为电台/无限推荐模式
+     * @param initialSeekToMs 首曲起播位置（毫秒），默认 `0L`
+     * @param startMuted 是否静音起播
+     * @param forceTier 强制使用的音质级别（可选）
+     * @param paginationSource 分页加载数据源（可选）
+     * @param queueTag 队列业务标识标签（可选）
+     * @param sourceContext 音源上下文（可选）
+     */
     fun setPlaylist(
         songs: List<Song>,
         startIndex: Int = 0,
@@ -886,6 +916,12 @@ object PlaybackManager {
 
     suspend fun loadMoreForQueue(): Boolean = queueManager.loadMoreForQueue()
 
+    /**
+     * 向当前播放队列末尾追加歌曲列表。
+     *
+     * @param newSongs 待追加的歌曲列表
+     * @param targetTag 仅当当前队列标签匹配时才追加（可选）
+     */
     fun appendPlaylist(
         newSongs: List<Song>,
         targetTag: String? = null,
@@ -902,6 +938,11 @@ object PlaybackManager {
         queueManager.appendPlaylist(newSongs, targetTag)
     }
 
+    /**
+     * 将指定歌曲插入到当前播放队列的“下一首”位置。
+     *
+     * @param song 目标歌曲实体
+     */
     fun insertNextPlay(song: Song) {
         if (ListenTogetherManager.isInRoom && isLocalOrWebDavSong(song)) {
             notifyUser("请退出一起听后再播放哦")
@@ -910,6 +951,12 @@ object PlaybackManager {
         queueManager.insertNextPlay(song)
     }
 
+    /**
+     * 将指定歌曲插入队列并立即开始播放。
+     *
+     * @param song 目标歌曲实体
+     * @param seekToMs 起播位置（毫秒），默认 `0L`
+     */
     fun insertAndPlay(
         song: Song,
         seekToMs: Long = 0L,
@@ -928,8 +975,18 @@ object PlaybackManager {
         queueManager.insertAndPlay(song, seekToMs)
     }
 
+    /**
+     * 从当前播放队列中移除指定索引的歌曲。
+     *
+     * @param index 目标队列索引
+     */
     fun removeFromPlaylist(index: Int) = queueManager.removeFromPlaylist(index)
 
+    /**
+     * 从当前播放队列中批量移除指定歌曲列表。
+     *
+     * @param songs 待移除的歌曲列表
+     */
     fun removeFromPlaylist(songs: List<Song>) = queueManager.removeFromPlaylist(songs, _currentSong.value?.songMid)
 
     val isSimilarRecommendActive: StateFlow<Boolean> = queueManager.isSimilarRecommendActive
@@ -971,6 +1028,9 @@ object PlaybackManager {
 
     fun restorePlaylistFromSimilar(): Boolean = queueManager.restorePlaylistFromSimilar()
 
+    /**
+     * 清空当前播放队列并重置统计上下文状态。
+     */
     fun clearPlaylist() {
         analyticsReporter.resetContextReportedState()
         queueManager.clearPlaylist()
@@ -982,6 +1042,7 @@ object PlaybackManager {
      * @param song 目标曲目实体
      * @param forceTier 强制指定的音质级别；为 null 时采用用户全局首选音质偏好
      * @param seekToMs 起播起始跳转时间戳（毫秒），默认 0L
+     * @param isQueueAdvance 是否由队列自动切歌触发
      */
     fun playSong(
         song: Song,

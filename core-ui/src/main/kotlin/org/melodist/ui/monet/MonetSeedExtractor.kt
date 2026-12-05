@@ -5,6 +5,12 @@ import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
 
 object MonetSeedExtractor {
+    /**
+     * 从位图提取莫奈动态取色种子；若位图为硬件位图则自动拷贝为 ARGB_8888 后提取。
+     *
+     * @param bitmap 源封面或图片位图
+     * @return 提取得到的 [MonetSeed]；若位图不可读则返回默认单色降级种子
+     */
     fun extractFromBitmap(bitmap: Bitmap): MonetSeed {
         val isHardware =
             android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O &&
@@ -30,6 +36,12 @@ object MonetSeedExtractor {
         }
     }
 
+    /**
+     * 从调色板中按鲜艳度、亮度与像素占比评分提取主色与强调色种子。
+     *
+     * @param palette 已生成的 AndroidX Palette 对象
+     * @return 提取得到的 [MonetSeed]
+     */
     fun extractFromPalette(palette: Palette): MonetSeed {
         val hsl = FloatArray(3)
 

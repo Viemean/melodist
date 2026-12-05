@@ -38,17 +38,51 @@ class LoginApiService(
         }
     }
 
+    /**
+     * 获取 QQ 扫码登录二维码信息。
+     *
+     * @return 包含二维码图像数据与轮询标识的 [QrCodeInfo]
+     */
     suspend fun fetchQqQrCode(): QrCodeInfo = fetchQqQrCodeImpl()
 
+    /**
+     * 轮询 QQ 扫码登录状态。
+     *
+     * @param qrsig 二维码轮询签名标识
+     * @return 当前扫码结果 [PollResult]
+     */
     suspend fun pollQqQrStatus(qrsig: String): PollResult = pollQqQrStatusImpl(qrsig)
 
+    /**
+     * 使用 OAuth 登录获得的 Cookie 交换音乐业务 `musicKey`。
+     *
+     * @param cookies 登录态 Cookie 可变映射表（交换成功后会同步写回）
+     * @return 交换是否成功
+     */
     suspend fun exchangeOAuthForMusicKey(cookies: MutableMap<String, String>): Boolean = exchangeOAuthForMusicKeyImpl(cookies)
 
+    /**
+     * 使用已有 `musicId` 与 `musicKey` 续签刷新音乐凭据。
+     *
+     * @param musicId 用户音乐 ID
+     * @param musicKey 当前持有的音乐 Key
+     * @return 续签是否成功
+     */
     suspend fun refreshByExistingMusicKey(
         musicId: String,
         musicKey: String,
     ): Boolean = refreshByExistingMusicKeyImpl(musicId, musicKey)
 
+    /**
+     * 使用 QQ 登录态 Token 续签音乐凭据。
+     *
+     * @param openid QQ OpenID
+     * @param accessToken QQ AccessToken
+     * @param refreshToken QQ RefreshToken（可选）
+     * @param musicId 已有音乐 ID（可选）
+     * @param musicKey 已有音乐 Key（可选）
+     * @return 续签是否成功
+     */
     suspend fun refreshQQLoginToken(
         openid: String,
         accessToken: String,
@@ -57,10 +91,30 @@ class LoginApiService(
         musicKey: String = "",
     ): Boolean = refreshQQLoginTokenImpl(openid, accessToken, refreshToken, musicId, musicKey)
 
+    /**
+     * 获取微信扫码登录二维码信息。
+     *
+     * @return 包含二维码数据与 UUID 的 [QrCodeInfo]
+     */
     suspend fun fetchWeChatQrCode(): QrCodeInfo = fetchWeChatQrCodeImpl()
 
+    /**
+     * 轮询微信扫码登录状态。
+     *
+     * @param uuid 微信二维码会话 UUID
+     * @return 当前扫码结果 [PollResult]
+     */
     suspend fun pollWeChatQrStatus(uuid: String): PollResult = pollWeChatQrStatusImpl(uuid)
 
+    /**
+     * 使用微信登录态凭据续签音乐 Key。
+     *
+     * @param musicId 用户音乐 ID
+     * @param musicKey 当前持有的音乐 Key
+     * @param refreshToken 微信 RefreshToken
+     * @param openid 微信 OpenID（可选）
+     * @return 续签是否成功
+     */
     suspend fun refreshWeChatLoginToken(
         musicId: String,
         musicKey: String,
@@ -68,14 +122,42 @@ class LoginApiService(
         openid: String = "",
     ): Boolean = refreshWeChatLoginTokenImpl(musicId, musicKey, refreshToken, openid)
 
+    /**
+     * 获取官方 App 通道扫码登录二维码信息。
+     *
+     * @return 包含二维码数据与会话标识的 [QrCodeInfo]
+     */
     suspend fun fetchOfficialAppQrCode(): QrCodeInfo = fetchOfficialAppQrCodeImpl()
 
+    /**
+     * 轮询官方 App 通道扫码登录状态。
+     *
+     * @param identifier 会话唯一标识
+     * @return 当前扫码结果 [PollResult]
+     */
     fun pollOfficialAppQrStatus(identifier: String): PollResult = pollOfficialAppQrStatusImpl(identifier)
 
+    /**
+     * 取消并清理官方 App 通道的扫码登录会话。
+     *
+     * @param identifier 会话唯一标识
+     */
     fun cancelOfficialAppSession(identifier: String) {
         cancelOfficialAppSessionImpl(identifier)
     }
 
+    /**
+     * 续签官方 App 通道登录 Token。
+     *
+     * @param musicId 用户音乐 ID
+     * @param refreshToken 刷新令牌
+     * @param refreshKey 刷新密钥
+     * @param musicKey 当前音乐 Key
+     * @param loginType 登录类型编码
+     * @param openid 关联 OpenID（可选）
+     * @param accessToken 关联 AccessToken（可选）
+     * @return 续签是否成功
+     */
     suspend fun refreshOfficialAppToken(
         musicId: String,
         refreshToken: String,
@@ -95,13 +177,33 @@ class LoginApiService(
             accessToken = accessToken,
         )
 
+    /**
+     * 刷新独立的播放凭据实例。
+     *
+     * @param creds 待刷新的 [PlaybackCredentials]
+     * @return 刷新后的凭据；失败或不支持续签时返回 `null`
+     */
     suspend fun refreshPlaybackCredentials(creds: PlaybackCredentials): PlaybackCredentials? = refreshPlaybackCredentialsImpl(creds)
 
+    /**
+     * 发送手机短信验证码。
+     *
+     * @param phone 手机号
+     * @param countryCode 国际区号，默认 `86`
+     * @return 发送结果 [PhoneAuthCodeResult]
+     */
     suspend fun sendPhoneAuthCode(
         phone: String,
         countryCode: Int = 86,
     ): PhoneAuthCodeResult = sendPhoneAuthCodeImpl(phone, countryCode)
 
+    /**
+     * 使用手机短信验证码完成登录。
+     *
+     * @param phone 手机号
+     * @param authCode 短信验证码
+     * @return 登录结果 [PhoneLoginResult]
+     */
     suspend fun loginWithPhoneAuthCode(
         phone: String,
         authCode: String,

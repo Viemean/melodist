@@ -90,11 +90,19 @@ object PlaybackCredentialsManager {
     val hasCustomCredentials: Boolean
         get() = _credentialsFlow.value != null
 
+    /**
+     * 设置并激活独立播放凭据，同时刷新有效会员等级流。
+     *
+     * @param creds 独立播放凭据；传入 `null` 等价于清除
+     */
     fun setCredentials(creds: PlaybackCredentials?) {
         _credentialsFlow.value = creds
         updateEffectiveVipTier()
     }
 
+    /**
+     * 清除当前独立播放凭据，回退至主账号会话。
+     */
     fun clearCredentials() {
         _credentialsFlow.value = null
         updateEffectiveVipTier()
@@ -547,8 +555,18 @@ object PlaybackCredentialsManager {
         return baos.toByteArray()
     }
 
+    /**
+     * 将当前独立播放凭据序列化为 JSON 字符串。
+     *
+     * @return 序列化后的 JSON；未设置独立凭据时返回 `null`
+     */
     fun toJson(): String? = _credentialsFlow.value?.let { jsonHelper.encodeToString(it) }
 
+    /**
+     * 从 JSON 字符串反序列化并恢复独立播放凭据；格式无效或为空时自动清空。
+     *
+     * @param jsonStr 凭据 JSON 文本
+     */
     fun fromJson(jsonStr: String?) {
         if (jsonStr.isNullOrBlank()) {
             clearCredentials()

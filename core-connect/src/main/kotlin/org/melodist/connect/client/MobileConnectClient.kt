@@ -119,6 +119,12 @@ class MobileConnectClient(
     private val _lyricsSyncFlow = MutableSharedFlow<org.melodist.connect.model.LyricsSyncPayload>(extraBufferCapacity = 16)
     val lyricsSyncFlow: SharedFlow<org.melodist.connect.model.LyricsSyncPayload> = _lyricsSyncFlow.asSharedFlow()
 
+    /**
+     * 连接到目标 TV 端 Connect 服务；若存在旧连接或重连任务则先清理并建立新 WebSocket 会话。
+     *
+     * @param targetDevice 目标设备信息（含主机、端口与信任令牌）
+     * @param pinCode 首次配对所需的 PIN 码（已配对设备可为空）
+     */
     fun connect(
         targetDevice: ConnectDevice,
         pinCode: String = "",
@@ -269,6 +275,9 @@ class MobileConnectClient(
         activeSocket = null
     }
 
+    /**
+     * 主动断开当前连接，发送下线通知并取消自动重连与心跳任务。
+     */
     fun disconnect() {
         isManualDisconnect = true
         wasPairedSuccessfully = false
@@ -296,18 +305,39 @@ class MobileConnectClient(
         _queueState.value = null
     }
 
+    /**
+     * 向服务端请求同步当前播放器状态。
+     */
     fun requestPlayerState() {
         sendAction(ConnectActions.REQ_GET_PLAYER_STATE)
     }
 
+    /**
+     * 向服务端请求同步当前播放队列状态。
+     */
     fun requestQueueState() {
         sendAction(ConnectActions.REQ_GET_QUEUE_STATE)
     }
 
+    /**
+     * 向服务端发送歌词同步负载。
+     *
+     * @param payload 歌词同步负载
+     */
     fun sendLyricsSync(payload: org.melodist.connect.model.LyricsSyncPayload) {
         sendData(ConnectActions.CMD_SYNC_LYRICS, payload)
     }
 
+    /**
+     * 指令 TV 端播放指定歌曲并可选同步队列与起始进度。
+     *
+     * @param song 目标歌曲实体
+     * @param queue 附带的播放队列（大队列建议配合 [syncQueueChunk] 分片发送）
+     * @param index 目标歌曲在队列中的索引
+     * @param startPositionMs 起播位置（毫秒）
+     * @param audioSource 可选音频流代理描述符
+     * @param qualityTier 可选目标音质档位
+     */
     fun playSong(
         song: Song,
         queue: List<Song> = emptyList(),
@@ -328,6 +358,15 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_PLAY_SONG, cmd)
     }
 
+    /**
+     * 分片同步大播放队列至 TV 端。
+     *
+     * @param syncId 本次队列同步会话 ID
+     * @param chunkIndex 当前分片序号（从 0 开始）
+     * @param totalChunks 分片总数
+     * @param songs 当前分片包含的歌曲列表
+     * @param targetMid 目标起播歌曲 MID（可选）
+     */
     fun syncQueueChunk(
         syncId: String,
         chunkIndex: Int,
@@ -346,6 +385,12 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_SYNC_QUEUE_CHUNK, cmd)
     }
 
+    /**
+     * 将歌曲插入 TV 端下一首播放。
+     *
+     * @param song 目标歌曲实体
+     * @param audioSource 可选音频流代理描述符
+     */
     fun enqueueNext(
         song: Song,
         audioSource: AudioSourceDescriptor? = null,
@@ -354,6 +399,11 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_ENQUEUE_NEXT, cmd)
     }
 
+    /**
+     * 切换 TV 端当前播放音质档位。
+     *
+     * @param tier 目标音质档位
+     */
     fun switchTier(tier: org.melodist.model.AudioQualityTier) {
         val cmd =
             org.melodist.connect.model
@@ -361,44 +411,83 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_SWITCH_TIER, cmd)
     }
 
+    /**
+     * 暂停 TV 端播放。
+     */
     fun pause() {
         sendAction(ConnectActions.CMD_PAUSE)
     }
 
+    /**
+     * 恢复 TV 端播放。
+     */
     fun resume() {
         sendAction(ConnectActions.CMD_RESUME)
     }
 
+    /**
+     * 切换 TV 端至上一首歌曲。
+     */
     fun previous() {
         sendAction(ConnectActions.CMD_PREVIOUS)
     }
 
+    /**
+     * 切换 TV 端至下一首歌曲。
+     */
     fun next() {
         sendAction(ConnectActions.CMD_NEXT)
     }
 
+    /**
+     * 跳转 TV 端播放进度。
+     *
+     * @param positionMs 目标播放位置（毫秒）
+     */
     fun seekTo(positionMs: Long) {
         val cmd = SeekCommand(positionMs = positionMs)
         sendData(ConnectActions.CMD_SEEK, cmd)
     }
 
+    /**
+     * 设置 TV 端输出音量（限制在 `0.0f..1.0f`）。
+     *
+     * @param volume 目标音量比例
+     */
     fun setVolume(volume: Float) {
         val cmd = SetVolumeCommand(volume = volume.coerceIn(0f, 1f))
         sendData(ConnectActions.CMD_SET_VOLUME, cmd)
     }
 
+    /**
+     * 触发 TV 端屏保（AOD）模式切换。
+     */
     fun triggerAod() {
         sendAction(ConnectActions.CMD_TRIGGER_AOD)
     }
 
+    /**
+     * 循环切换 TV 端播放循环模式。
+     */
     fun cycleLoopMode() {
         sendAction(ConnectActions.CMD_CYCLE_LOOP_MODE)
     }
 
+    /**
+     * 请求 TV 端打开全屏播放器界面。
+     */
     fun openPlayer() {
         sendAction(ConnectActions.CMD_OPEN_PLAYER)
     }
 
+    /**
+     * 向 TV 端同步接管手势滑动状态（用于封面跟随滑动交互）。
+     *
+     * @param state 滑动手势阶段状态
+     * @param fraction 当前滑动进度比例
+     * @param targetFraction 目标滑动进度比例
+     * @param durationMs 过渡动画时长（毫秒）
+     */
     fun sendGestureSwipe(
         state: org.melodist.connect.model.GestureSwipeState,
         fraction: Float = 0f,
@@ -415,6 +504,13 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_GESTURE_SWIPE, payload)
     }
 
+    /**
+     * 同步收藏/取消收藏指令至 TV 端。
+     *
+     * @param song 目标歌曲实体（可选）
+     * @param songMid 目标歌曲 MID（为空时尝试从 [song] 读取）
+     * @param isFavorite 目标收藏状态
+     */
     fun toggleFavorite(
         song: Song? = null,
         songMid: String = "",
@@ -430,6 +526,12 @@ class MobileConnectClient(
         sendData(ConnectActions.CMD_TOGGLE_FAVORITE, cmd)
     }
 
+    /**
+     * 同步移动端歌词滚动位置至 TV 端。
+     *
+     * @param lineIndex 目标歌词行索引
+     * @param isUserScrolling 是否为用户主动拖拽滚动
+     */
     fun syncLyricsScroll(
         lineIndex: Int,
         isUserScrolling: Boolean,

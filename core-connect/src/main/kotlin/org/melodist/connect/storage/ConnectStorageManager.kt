@@ -44,6 +44,12 @@ class ConnectStorageManager(
             }
         }
 
+    /**
+     * 获取或首次生成本机 Connect 设备描述信息（含持久化设备 ID、名称与令牌）。
+     *
+     * @param fallbackHost 当本机地址未设置时使用的兜底主机地址
+     * @return 本机 [ConnectDevice] 描述对象
+     */
     fun getOrCreateLocalDevice(fallbackHost: String = ""): ConnectDevice {
         var id = prefs.getString(KEY_LOCAL_DEVICE_ID, null)
         if (id.isNullOrBlank()) {
@@ -77,13 +83,32 @@ class ConnectStorageManager(
         )
     }
 
+    /**
+     * 检查指定设备 ID 是否已存在于已配对信任列表中。
+     *
+     * @param deviceId 目标设备 ID
+     * @return 已配对返回 `true`，否则返回 `false`
+     */
     fun isDevicePaired(deviceId: String): Boolean = _pairedDevicesFlow.value.any { it.id == deviceId }
 
+    /**
+     * 检查指定鉴权令牌是否属于任一已配对设备。
+     *
+     * @param token 设备鉴权令牌
+     * @return 令牌有效且受信任返回 `true`
+     */
     fun isTokenTrusted(token: String): Boolean {
         if (token.isBlank()) return false
         return _pairedDevicesFlow.value.any { it.token == token }
     }
 
+    /**
+     * 校验设备 ID 与其鉴权令牌是否成对匹配。
+     *
+     * @param deviceId 目标设备 ID
+     * @param token 待校验令牌
+     * @return 匹配且有效返回 `true`
+     */
     fun isDeviceTokenValid(
         deviceId: String,
         token: String,
@@ -92,6 +117,11 @@ class ConnectStorageManager(
         return _pairedDevicesFlow.value.any { it.id == deviceId && it.token == token }
     }
 
+    /**
+     * 保存或更新已配对设备信息并持久化，按设备 ID 或同地址端口去重。
+     *
+     * @param device 已配对的 [ConnectDevice]
+     */
     fun savePairedDevice(device: ConnectDevice) {
         val current = _pairedDevicesFlow.value.toMutableList()
         current.removeAll { isSameEndpoint(it, device) }
@@ -108,26 +138,49 @@ class ConnectStorageManager(
         return false
     }
 
+    /**
+     * 从已配对设备列表中移除指定设备并持久化。
+     *
+     * @param deviceId 待移除设备 ID
+     */
     fun removePairedDevice(deviceId: String) {
         val current = _pairedDevicesFlow.value.toMutableList()
         current.removeAll { it.id == deviceId }
         persistDevices(current)
     }
 
+    /**
+     * 清空所有已配对设备记录。
+     */
     fun clearAllPairedDevices() {
         persistDevices(emptyList())
     }
 
+    /**
+     * 持久化并广播本地静音状态开关。
+     *
+     * @param enabled 是否开启本地静音
+     */
     fun setLocalMute(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_LOCAL_MUTE, enabled).apply()
         _localMuteFlow.value = enabled
     }
 
+    /**
+     * 持久化并更新 TV 离线代理开关状态。
+     *
+     * @param enabled 是否开启 TV 离线代理
+     */
     fun setTvOfflineProxy(enabled: Boolean) {
         prefs.edit().putBoolean(KEY_TV_OFFLINE_PROXY, enabled).apply()
         _tvOfflineProxyFlow.value = enabled
     }
 
+    /**
+     * 持久化并更新当前远程控制模式。
+     *
+     * @param mode 目标控制模式
+     */
     fun setRemoteControlMode(mode: org.melodist.connect.model.RemoteControlMode) {
         prefs.edit().putString(KEY_REMOTE_CONTROL_MODE, mode.name).apply()
         _remoteControlModeFlow.value = mode
@@ -167,6 +220,11 @@ class ConnectStorageManager(
         _pairedDevicesFlow.value = devices
     }
 
+    /**
+     * 读取最近一次成功连接的设备；若无记录则回退至配对列表最后一项。
+     *
+     * @return 最近连接的 [ConnectDevice]，无可用记录时返回 `null`
+     */
     fun getLastConnectedDevice(): ConnectDevice? {
         val raw = prefs.getString(KEY_LAST_CONNECTED_DEVICE, null)
         if (!raw.isNullOrBlank()) {
@@ -179,6 +237,11 @@ class ConnectStorageManager(
         return _pairedDevicesFlow.value.lastOrNull()
     }
 
+    /**
+     * 记录最近一次成功连接的设备。
+     *
+     * @param device 目标 [ConnectDevice]
+     */
     fun setLastConnectedDevice(device: ConnectDevice) {
         val raw = json.encodeToString(device)
         prefs.edit().putString(KEY_LAST_CONNECTED_DEVICE, raw).apply()
