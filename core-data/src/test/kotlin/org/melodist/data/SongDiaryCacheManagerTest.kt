@@ -1,12 +1,12 @@
 package org.melodist.data
 
 import kotlinx.coroutines.runBlocking
-import org.melodist.api.UserProfile
-import org.melodist.api.UserSession
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.melodist.api.UserProfile
+import org.melodist.api.UserSession
 import org.melodist.model.SongDiaryData
 import org.melodist.model.SongListenRecordItem
 import org.melodist.model.SongListenRecordsPage
@@ -62,21 +62,22 @@ class SongDiaryCacheManagerTest {
     }
 
     @Test
-    fun testDiaryCacheUsesCurrentAccount() = runBlocking {
-        val originalProfile = UserSession.profile
-        try {
-            val first = SongDiaryData(songMid = "test_mid", title = "Account A")
-            val second = SongDiaryData(songMid = "test_mid", title = "Account B")
-            SongDiaryCacheManager.diaryCache.put("account_a:test_mid", first)
-            SongDiaryCacheManager.diaryCache.put("account_b:test_mid", second)
-            UserSession.profile = UserProfile(uin = "account_a", musicKey = "test_key")
-            assertEquals(first, SongDiaryCacheManager.getSongDiary("test_mid"))
-            UserSession.profile = UserProfile(uin = "account_b", musicKey = "test_key")
-            assertEquals(second, SongDiaryCacheManager.getSongDiary("test_mid"))
-        } finally {
-            UserSession.profile = originalProfile
+    fun testDiaryCacheUsesCurrentAccount() =
+        runBlocking {
+            val originalProfile = UserSession.profile
+            try {
+                val first = SongDiaryData(songMid = "test_mid", title = "Account A")
+                val second = SongDiaryData(songMid = "test_mid", title = "Account B")
+                SongDiaryCacheManager.diaryCache.put("account_a:test_mid", first)
+                SongDiaryCacheManager.diaryCache.put("account_b:test_mid", second)
+                UserSession.profile = UserProfile(uin = "account_a", musicKey = "test_key")
+                assertEquals(first, SongDiaryCacheManager.getSongDiary("test_mid"))
+                UserSession.profile = UserProfile(uin = "account_b", musicKey = "test_key")
+                assertEquals(second, SongDiaryCacheManager.getSongDiary("test_mid"))
+            } finally {
+                UserSession.profile = originalProfile
+            }
         }
-    }
 
     @Test
     fun testClearRemovesAllEntries() {

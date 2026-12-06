@@ -4,8 +4,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.getAlbumDetail
-import org.melodist.api.getArtistDetail
 import org.melodist.api.getArtistAlbumList
+import org.melodist.api.getArtistDetail
 import org.melodist.api.getArtistSongList
 import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.Album

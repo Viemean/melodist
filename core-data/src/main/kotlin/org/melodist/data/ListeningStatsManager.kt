@@ -88,7 +88,9 @@ object ListeningStatsManager {
     private val calendarPrefetchScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var continuousDaysFetchTimeMs: Long = 0L
     private var aiSummaryFetchTimeMs: Long = 0L
-    private val aiSummaryInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val aiSummaryInFlight =
+        java.util.concurrent.atomic
+            .AtomicBoolean(false)
     private const val AI_SUMMARY_TTL_MS = 60 * 60 * 1000L
 
     private val cache = ConcurrentHashMap<String, ListeningReportData>()
@@ -125,10 +127,15 @@ object ListeningStatsManager {
         applyOptimisticUpdateIfApplicable(todayStr)
     }
 
-    private fun accountCacheKey(period: ListeningReportPeriod, date: String?): String {
-        val accountKey = java.security.MessageDigest.getInstance("SHA-256")
-            .digest(UserSession.profile.uin.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
+    private fun accountCacheKey(
+        period: ListeningReportPeriod,
+        date: String?,
+    ): String {
+        val accountKey =
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(UserSession.profile.uin.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it.toInt() and 0xff) }
         return "${accountKey}_${period.typeCode}_${date ?: "latest"}"
     }
 
@@ -641,8 +648,7 @@ object ListeningStatsManager {
         }
     }
 
-    private fun currentYearMonthStr(): String =
-        LocalDate.now(zoneUtc8).format(DateTimeFormatter.ofPattern("yyyyMM"))
+    private fun currentYearMonthStr(): String = LocalDate.now(zoneUtc8).format(DateTimeFormatter.ofPattern("yyyyMM"))
 
     private fun accountPrefix(): String =
         java.security.MessageDigest

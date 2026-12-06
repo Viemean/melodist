@@ -10,6 +10,7 @@ import kotlinx.serialization.json.put
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.getAlbumSongs
+import org.melodist.api.getArtistSongList
 import org.melodist.api.getDailyRecommendSongs
 import org.melodist.api.getGuessRecommendSongs
 import org.melodist.api.getMillionRecommendSongs
@@ -17,7 +18,6 @@ import org.melodist.api.getPlaylistSongs
 import org.melodist.api.getRecentAlbums
 import org.melodist.api.getRecentPlaylists
 import org.melodist.api.getRecentSongs
-import org.melodist.api.getArtistSongList
 import org.melodist.api.getSongBySongId
 import org.melodist.api.resolveSongId
 import org.melodist.api.search

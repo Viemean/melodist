@@ -71,9 +71,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import org.melodist.mobile.ui.acr.AcrMobileUiState
 import org.melodist.mobile.ui.acr.AcrPillBar
 import org.melodist.mobile.ui.acr.AcrResultCard
-import org.melodist.mobile.ui.acr.AcrMobileUiState
 import org.melodist.mobile.ui.connect.RemoteControlMobileScreen
 import org.melodist.mobile.ui.discover.DiscoverScreen
 import org.melodist.mobile.ui.download.DownloadMobileScreen

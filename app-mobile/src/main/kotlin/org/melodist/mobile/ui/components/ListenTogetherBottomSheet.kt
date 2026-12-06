@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Headphones
@@ -23,6 +24,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
+import org.melodist.api.sendPrivateMessage
+import org.melodist.model.MessageRelationUser
 import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
 
@@ -52,6 +57,10 @@ fun ListenTogetherBottomSheet(
 
     var isCreatingRoom by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
+    var showFriendPickerSheet by remember { mutableStateOf(false) }
+    var pendingSendTarget by remember { mutableStateOf<MessageRelationUser?>(null) }
+    var isSendingInvite by remember { mutableStateOf(false) }
+    val apiService = remember { MusicApiService() }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,
@@ -321,7 +330,95 @@ fun ListenTogetherBottomSheet(
                     Text("输入链接")
                 }
             }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            FilledTonalButton(
+                onClick = { showFriendPickerSheet = true },
+                enabled = !isCreatingRoom && !isSendingInvite,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("发送给好友")
+            }
         }
+    }
+
+    if (showFriendPickerSheet) {
+        RelationUserPickerSheet(
+            title = "发送一起听给好友",
+            apiService = apiService,
+            onDismiss = { showFriendPickerSheet = false },
+            onSelectUser = { user ->
+                showFriendPickerSheet = false
+                pendingSendTarget = user
+            },
+        )
+    }
+
+    pendingSendTarget?.let { targetUser ->
+        val displayNick = targetUser.nick.ifBlank { "该好友" }
+        AlertDialog(
+            onDismissRequest = {
+                if (!isSendingInvite) {
+                    pendingSendTarget = null
+                }
+            },
+            title = { Text("发送一起听邀请") },
+            text = { Text("确认将《${song.name}》的一起听邀请发送给「$displayNick」吗？") },
+            confirmButton = {
+                TextButton(
+                    enabled = !isSendingInvite,
+                    onClick = {
+                        coroutineScope.launch {
+                            isSendingInvite = true
+                            try {
+                                val room =
+                                    currentRoom
+                                        ?: ListenTogetherManager.startRoom(song).getOrElse { err ->
+                                            Toast.makeText(context, "创建房间失败: ${err.message}", Toast.LENGTH_SHORT).show()
+                                            return@launch
+                                        }
+                                val profile = UserSession.profile
+                                val senderNick = profile.nick.ifBlank { "好友" }
+                                val ok =
+                                    apiService.sendPrivateMessage(
+                                        userId = targetUser.encryptUin,
+                                        title = "快来跟我一起听《${song.name}》",
+                                        content = "${senderNick}正在等你",
+                                        picUrl = profile.effectiveAvatarUrl.ifBlank { song.coverUrl },
+                                        url = room.shareUrl,
+                                    )
+                                if (ok) {
+                                    Toast.makeText(context, "已发送给 $displayNick", Toast.LENGTH_SHORT).show()
+                                    pendingSendTarget = null
+                                } else {
+                                    Toast.makeText(context, "发送失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                                }
+                            } finally {
+                                isSendingInvite = false
+                            }
+                        }
+                    },
+                ) {
+                    Text(if (isSendingInvite) "发送中..." else "确认发送")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isSendingInvite,
+                    onClick = { pendingSendTarget = null },
+                ) {
+                    Text("取消")
+                }
+            },
+        )
     }
 
     var isResolvingUrl by remember { mutableStateOf(false) }
