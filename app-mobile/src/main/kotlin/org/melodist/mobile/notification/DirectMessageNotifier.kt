@@ -53,6 +53,7 @@ import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
 import org.melodist.model.MessageSession
 import org.melodist.model.MessageUser
 import org.melodist.model.PrivateMessageItem
+import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackManager
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
@@ -68,6 +69,15 @@ private data class PollSchedule(
 data class PendingDirectChatTarget(
     val sessionId: String,
     val userId: String,
+)
+
+data class IncomingListenTogetherInvite(
+    val id: String,
+    val songName: String,
+    val senderNick: String,
+    val coverUrl: String,
+    val shareUrl: String,
+    val receivedAtMs: Long = System.currentTimeMillis(),
 )
 
 object DirectMessageNotifier {
@@ -122,6 +132,10 @@ object DirectMessageNotifier {
     private val replyBoostRemaining = MutableStateFlow(0)
     private val _pendingOpenChat = MutableStateFlow<PendingDirectChatTarget?>(null)
     val pendingOpenChat: StateFlow<PendingDirectChatTarget?> = _pendingOpenChat.asStateFlow()
+
+    private val _incomingListenTogetherInvite = MutableStateFlow<IncomingListenTogetherInvite?>(null)
+    val incomingListenTogetherInvite: StateFlow<IncomingListenTogetherInvite?> =
+        _incomingListenTogetherInvite.asStateFlow()
 
     fun init(context: Context) {
         if (isInitialized) return
@@ -211,6 +225,12 @@ object DirectMessageNotifier {
     fun consumePendingOpenChat(target: PendingDirectChatTarget) {
         if (_pendingOpenChat.value == target) {
             _pendingOpenChat.value = null
+        }
+    }
+
+    fun dismissIncomingListenTogetherInvite(invite: IncomingListenTogetherInvite) {
+        if (_incomingListenTogetherInvite.value == invite) {
+            _incomingListenTogetherInvite.value = null
         }
     }
 
@@ -358,6 +378,14 @@ object DirectMessageNotifier {
             if (isFromSelf(latest, session.user, selfProfile)) continue
             hasNewIncoming = true
             if (isCurrentlyViewingSession(session)) continue
+
+            val foregroundInvite = extractForegroundListenTogetherInvite(session, latest)
+            if (foregroundInvite != null && AppLifecycleManager.isForeground.value) {
+                if (!isAlreadyInSameRoom(foregroundInvite.shareUrl)) {
+                    _incomingListenTogetherInvite.value = foregroundInvite
+                }
+                continue
+            }
 
             showDirectMessageNotification(ctx, session, latest)
         }
@@ -572,6 +600,55 @@ object DirectMessageNotifier {
                 description = "仅推送真人私信与一起听房间邀请"
             }
         manager.createNotificationChannel(channel)
+    }
+
+    private val listenTogetherTitleSongRegex = Regex("《([^》]+)》")
+
+    private fun extractForegroundListenTogetherInvite(
+        session: MessageSession,
+        latest: PrivateMessageItem,
+    ): IncomingListenTogetherInvite? {
+        val md = latest.metaData
+        val actionTarget =
+            QqMusicLinkNavigator.extractActionableTarget(
+                md?.url,
+                md?.content,
+                latest.tips,
+            )
+        val actionLabel =
+            QqMusicLinkNavigator.resolveActionLabel(
+                rawTarget = actionTarget,
+                bizType = md?.bizType ?: 0,
+                bizId = md?.bizId.orEmpty(),
+                picUrl = md?.picUrl.orEmpty(),
+            )
+        if (actionLabel != "加入一起听" || actionTarget.isNullOrBlank()) return null
+
+        val peerNick = session.user?.nick?.ifBlank { "好友" } ?: "好友"
+        val rawTitle = md?.title.orEmpty()
+        val songName =
+            listenTogetherTitleSongRegex
+                .find(rawTitle)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+                ?: rawTitle.ifBlank { "一起听房间" }
+        val coverUrl = md?.picUrl?.takeIf { it.isNotBlank() } ?: session.user?.avatarUrl.orEmpty()
+        val inviteId = "${sessionKeyOf(session)}_${messageMarker(latest)}"
+        return IncomingListenTogetherInvite(
+            id = inviteId,
+            songName = songName,
+            senderNick = peerNick,
+            coverUrl = coverUrl,
+            shareUrl = actionTarget,
+        )
+    }
+
+    private fun isAlreadyInSameRoom(shareUrl: String): Boolean {
+        val currentRoom = ListenTogetherManager.currentRoom.value ?: return false
+        if (currentRoom.showId.isBlank()) return false
+        return shareUrl.contains(currentRoom.showId, ignoreCase = true)
     }
 
     private fun isHumanDirectSession(session: MessageSession): Boolean {

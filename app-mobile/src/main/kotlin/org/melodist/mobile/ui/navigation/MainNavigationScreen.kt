@@ -316,6 +316,101 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     // 是否正在挂载无 UI 识别控制器
     var isAcrControllerActive by remember { mutableStateOf(false) }
 
+    val incomingListenTogetherInvite by org.melodist.mobile.notification.DirectMessageNotifier.incomingListenTogetherInvite
+        .collectAsState()
+    var showListenTogetherPill by remember { mutableStateOf(false) }
+    var showListenTogetherCard by remember { mutableStateOf(false) }
+    var isListenTogetherCardInteracting by remember { mutableStateOf(false) }
+    var revealedInviteId by remember { mutableStateOf<String?>(null) }
+
+    val isAtHomeForInvite =
+        screenStack.isEmpty() && !showSettingsScreen && !isFullPlayerExpanded && !isSearching
+    val isAcrOccupyingPill =
+        isAcrControllerActive || acrUiState !is AcrMobileUiState.Idle || acrSuccessData != null
+
+    // 仅在主页（或返回主页后）两段式自然弹出：先展开胶囊，再柔和展开卡片
+    LaunchedEffect(incomingListenTogetherInvite?.id, isAtHomeForInvite, isAcrOccupyingPill) {
+        val invite = incomingListenTogetherInvite
+        if (invite == null) {
+            showListenTogetherPill = false
+            showListenTogetherCard = false
+            isListenTogetherCardInteracting = false
+            revealedInviteId = null
+            return@LaunchedEffect
+        }
+        val isExpired = System.currentTimeMillis() - invite.receivedAtMs > 10 * 60 * 1000L
+        if (isExpired) {
+            org.melodist.mobile.notification.DirectMessageNotifier
+                .dismissIncomingListenTogetherInvite(invite)
+            return@LaunchedEffect
+        }
+        if (isAtHomeForInvite && !isAcrOccupyingPill && revealedInviteId != invite.id) {
+            delay(250L)
+            showListenTogetherPill = true
+            delay(150L)
+            showListenTogetherCard = true
+            revealedInviteId = invite.id
+        }
+    }
+
+    // 卡片展开后 12 秒自动收起，顶部保留封面+提示胶囊
+    LaunchedEffect(showListenTogetherCard, incomingListenTogetherInvite?.id, isListenTogetherCardInteracting) {
+        if (showListenTogetherCard && incomingListenTogetherInvite != null && !isListenTogetherCardInteracting) {
+            delay(12000L)
+            showListenTogetherCard = false
+        }
+    }
+
+    var lastPreparedInviteId by remember { mutableStateOf<String?>(null) }
+
+    val prepareJoinListenTogetherInvite: () -> Unit = {
+        val invite = incomingListenTogetherInvite
+        if (invite != null && lastPreparedInviteId != invite.id) {
+            lastPreparedInviteId = invite.id
+            coroutineScope.launch {
+                QqMusicLinkNavigator.openLink(
+                    rawInput = invite.shareUrl,
+                    context = context,
+                    apiService = MusicApiService(),
+                    callbacks = QqMusicLinkCallbacks(),
+                )
+            }
+        }
+    }
+
+    val joinListenTogetherInvite: () -> Unit = {
+        val invite = incomingListenTogetherInvite
+        if (invite != null) {
+            showListenTogetherCard = false
+            showListenTogetherPill = false
+            org.melodist.mobile.notification.DirectMessageNotifier
+                .dismissIncomingListenTogetherInvite(invite)
+            if (lastPreparedInviteId != invite.id) {
+                lastPreparedInviteId = invite.id
+                coroutineScope.launch {
+                    QqMusicLinkNavigator.openLink(
+                        rawInput = invite.shareUrl,
+                        context = context,
+                        apiService = MusicApiService(),
+                        callbacks = QqMusicLinkCallbacks(onOpenPlayer = { isFullPlayerExpanded = true }),
+                    )
+                }
+            } else {
+                isFullPlayerExpanded = true
+            }
+        }
+    }
+    val closeListenTogetherInvite: () -> Unit = {
+        val invite = incomingListenTogetherInvite
+        showListenTogetherCard = false
+        showListenTogetherPill = false
+        isListenTogetherCardInteracting = false
+        if (invite != null) {
+            org.melodist.mobile.notification.DirectMessageNotifier
+                .dismissIncomingListenTogetherInvite(invite)
+        }
+    }
+
     val pendingDirectChat by org.melodist.mobile.notification.DirectMessageNotifier.pendingOpenChat
         .collectAsState()
     LaunchedEffect(pendingDirectChat) {
@@ -720,6 +815,14 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                 onCollapseAcrCard = { showAcrResultCard = false },
                                 onAcrCardInteractionChange = { isAcrCardInteracting = it },
                                 showAcrResultCard = showAcrResultCard,
+                                listenTogetherInvite = incomingListenTogetherInvite,
+                                showListenTogetherPill = showListenTogetherPill,
+                                showListenTogetherCard = showListenTogetherCard,
+                                onJoinListenTogether = joinListenTogetherInvite,
+                                onPrepareJoinListenTogether = prepareJoinListenTogetherInvite,
+                                onCloseListenTogether = closeListenTogetherInvite,
+                                onCollapseListenTogetherCard = { showListenTogetherCard = false },
+                                onListenTogetherCardInteractionChange = { isListenTogetherCardInteracting = it },
                                 pagerState = pagerState,
                                 chipScrollState = chipScrollState,
                                 coroutineScope = coroutineScope,
@@ -854,6 +957,14 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                     onCollapseAcrCard = { showAcrResultCard = false },
                                     onAcrCardInteractionChange = { isAcrCardInteracting = it },
                                     showAcrResultCard = showAcrResultCard,
+                                    listenTogetherInvite = incomingListenTogetherInvite,
+                                    showListenTogetherPill = showListenTogetherPill,
+                                    showListenTogetherCard = showListenTogetherCard,
+                                    onJoinListenTogether = joinListenTogetherInvite,
+                                    onPrepareJoinListenTogether = prepareJoinListenTogetherInvite,
+                                    onCloseListenTogether = closeListenTogetherInvite,
+                                    onCollapseListenTogetherCard = { showListenTogetherCard = false },
+                                    onListenTogetherCardInteractionChange = { isListenTogetherCardInteracting = it },
                                     pagerState = pagerState,
                                     chipScrollState = chipScrollState,
                                     coroutineScope = coroutineScope,

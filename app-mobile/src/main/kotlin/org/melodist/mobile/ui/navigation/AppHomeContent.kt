@@ -118,6 +118,14 @@ internal fun AppHomeContent(
     onCollapseAcrCard: () -> Unit,
     onAcrCardInteractionChange: (Boolean) -> Unit,
     showAcrResultCard: Boolean,
+    listenTogetherInvite: org.melodist.mobile.notification.IncomingListenTogetherInvite? = null,
+    showListenTogetherPill: Boolean = false,
+    showListenTogetherCard: Boolean = false,
+    onJoinListenTogether: () -> Unit = {},
+    onPrepareJoinListenTogether: () -> Unit = {},
+    onCloseListenTogether: () -> Unit = {},
+    onCollapseListenTogetherCard: () -> Unit = {},
+    onListenTogetherCardInteractionChange: (Boolean) -> Unit = {},
     pagerState: PagerState,
     chipScrollState: ScrollState,
     coroutineScope: CoroutineScope,
@@ -199,6 +207,13 @@ internal fun AppHomeContent(
                 ) + fadeOut(animationSpec = AppMotion.containerExitSpec()),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                val isAcrActive =
+                    acrUiState is AcrMobileUiState.Listening ||
+                        acrSuccessData != null
+                val isListenTogetherPillActive =
+                    !isAcrActive && showListenTogetherPill && listenTogetherInvite != null
+                val isTopPillActive = isAcrActive || isListenTogetherPillActive
+
                 Row(
                     modifier =
                         Modifier
@@ -207,17 +222,13 @@ internal fun AppHomeContent(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    val isAcrActive =
-                        acrUiState is AcrMobileUiState.Listening ||
-                            acrSuccessData != null
-
                     AnimatedContent(
-                        targetState = isAcrActive,
+                        targetState = isTopPillActive,
                         transitionSpec = { fadeIn(AppMotion.containerEnterSpec()) togetherWith fadeOut(AppMotion.containerExitSpec()) },
                         label = "search_bar_morph",
-                        modifier = if (isAcrActive) Modifier else Modifier.weight(1f),
-                    ) { acrActive ->
-                        if (acrActive) {
+                        modifier = if (isTopPillActive) Modifier else Modifier.weight(1f),
+                    ) { pillActive ->
+                        if (pillActive) {
                             Surface(
                                 onClick = onSearchClick,
                                 shape = CircleShape,
@@ -273,47 +284,69 @@ internal fun AppHomeContent(
                         }
                     }
 
+                    val topPillMode =
+                        when {
+                            isAcrActive -> 1
+                            isListenTogetherPillActive -> 2
+                            else -> 0
+                        }
                     AnimatedContent(
-                        targetState = isAcrActive,
+                        targetState = topPillMode,
                         transitionSpec = { fadeIn(AppMotion.containerEnterSpec()) togetherWith fadeOut(AppMotion.containerExitSpec()) },
                         label = "acr_button_morph",
-                        modifier = if (isAcrActive) Modifier.weight(1f) else Modifier,
-                    ) { acrActive ->
-                        if (acrActive) {
-                            val pillUiState =
-                                if (acrSuccessData != null) {
-                                    AcrMobileUiState.Success(
-                                        song = acrSuccessData.song,
-                                        offsetSeconds = acrSuccessData.offsetSeconds,
-                                        anchorRealtimeMs = acrSuccessData.anchorRealtimeMs,
-                                    )
-                                } else {
-                                    acrUiState
-                                }
-                            AcrPillBar(
-                                uiState = pillUiState,
-                                onCancel = onCancelAcr,
-                                onExpand = onExpandAcr,
-                                onClose = onCloseAcr,
-                                showBriefSuccess = showAcrResultCard,
-                                briefSuccessText = acrSuccessData?.durationText ?: "识别成功",
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                        } else {
-                            FilledTonalIconButton(
-                                onClick = onActivateAcr,
-                                modifier = Modifier.size(44.dp),
-                                colors =
-                                    IconButtonDefaults.filledTonalIconButtonColors(
-                                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                        contentColor = MaterialTheme.colorScheme.primary,
-                                    ),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.GraphicEq,
-                                    contentDescription = "听歌识曲",
-                                    modifier = Modifier.size(22.dp),
+                        modifier = if (isTopPillActive) Modifier.weight(1f) else Modifier,
+                    ) { pillMode ->
+                        when (pillMode) {
+                            1 -> {
+                                val pillUiState =
+                                    if (acrSuccessData != null) {
+                                        AcrMobileUiState.Success(
+                                            song = acrSuccessData.song,
+                                            offsetSeconds = acrSuccessData.offsetSeconds,
+                                            anchorRealtimeMs = acrSuccessData.anchorRealtimeMs,
+                                        )
+                                    } else {
+                                        acrUiState
+                                    }
+                                AcrPillBar(
+                                    uiState = pillUiState,
+                                    onCancel = onCancelAcr,
+                                    onExpand = onExpandAcr,
+                                    onClose = onCloseAcr,
+                                    showBriefSuccess = showAcrResultCard,
+                                    briefSuccessText = acrSuccessData?.durationText ?: "识别成功",
+                                    modifier = Modifier.fillMaxWidth(),
                                 )
+                            }
+
+                            2 -> {
+                                listenTogetherInvite?.let { invite ->
+                                    org.melodist.mobile.ui.components.ListenTogetherInvitePillBar(
+                                        invite = invite,
+                                        showBriefInvite = showListenTogetherCard,
+                                        onJoin = onJoinListenTogether,
+                                        onClose = onCloseListenTogether,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                FilledTonalIconButton(
+                                    onClick = onActivateAcr,
+                                    modifier = Modifier.size(44.dp),
+                                    colors =
+                                        IconButtonDefaults.filledTonalIconButtonColors(
+                                            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                            contentColor = MaterialTheme.colorScheme.primary,
+                                        ),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = "听歌识曲",
+                                        modifier = Modifier.size(22.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -384,6 +417,33 @@ internal fun AppHomeContent(
                                 )
                             },
                             modifier = Modifier.padding(bottom = 6.dp),
+                        )
+                    }
+                }
+
+                // 一起听邀请结果卡片（复用首页顶部槽位，柔和垂直展开）
+                AnimatedVisibility(
+                    visible = isListenTogetherPillActive && showListenTogetherCard,
+                    enter =
+                        expandVertically(
+                            expandFrom = Alignment.Top,
+                            animationSpec = AppMotion.containerEnterSpec(),
+                        ) + fadeIn(AppMotion.pageFadeInSpec()),
+                    exit =
+                        shrinkVertically(
+                            shrinkTowards = Alignment.Top,
+                            animationSpec = AppMotion.containerExitSpec(),
+                        ) + fadeOut(AppMotion.pageFadeOutSpec()),
+                ) {
+                    listenTogetherInvite?.let { invite ->
+                        org.melodist.mobile.ui.components.ListenTogetherInviteBanner(
+                            invite = invite,
+                            onJoin = onJoinListenTogether,
+                            onPrepareJoin = onPrepareJoinListenTogether,
+                            onCompleteDragJoin = onCloseListenTogether,
+                            onDismiss = onCollapseListenTogetherCard,
+                            onInteractionChange = onListenTogetherCardInteractionChange,
+                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
                         )
                     }
                 }
