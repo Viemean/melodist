@@ -1548,6 +1548,7 @@ object PlaybackManager {
      */
     fun seekTo(positionMs: Long) {
         if (playbackInterceptor?.onInterceptSeekTo(positionMs) == true) return
+        ensureEngineReady()
         exoPlayer?.seekTo(positionMs)
         _currentPositionMs.value = positionMs
         savePlaybackProgress(positionMs)
@@ -1864,6 +1865,7 @@ object PlaybackManager {
         if (playbackInterceptor?.onInterceptPlayNext() == true) {
             return
         }
+        ensureEngineReady()
         queueManager.playNext()
     }
 
@@ -1874,6 +1876,7 @@ object PlaybackManager {
         if (playbackInterceptor?.onInterceptPlayPrevious() == true) {
             return
         }
+        ensureEngineReady()
         queueManager.playPrevious()
     }
 
