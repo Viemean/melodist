@@ -1,0 +1,1699 @@
+package org.melodist.mobile.ui.settings
+
+import android.widget.Toast
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
+import org.melodist.api.getFansList
+import org.melodist.api.getPrivateMessages
+import org.melodist.api.sendPrivateMessage
+import org.melodist.data.MessageCenterCacheManager
+import org.melodist.data.MessageInteractCategory
+import org.melodist.mobile.ui.components.InAppWebViewScreen
+import org.melodist.mobile.ui.components.RelationUserPickerSheet
+import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
+import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
+import org.melodist.model.MessageSession
+import org.melodist.model.MessageUser
+import org.melodist.model.NewSongFeedItem
+import org.melodist.model.NoticeMessageItem
+import org.melodist.model.PrivateMessageItem
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+
+private enum class MessageCenterTab(
+    val label: String,
+) {
+    DIRECT("私信"),
+    NEW_SONG("新歌"),
+    INTERACT("互动"),
+    OFFICIAL("通知"),
+}
+
+private enum class InteractFilter(
+    val label: String,
+    val category: MessageInteractCategory,
+) {
+    COMMENT("评论", MessageInteractCategory.COMMENT),
+    AT_ME("@我", MessageInteractCategory.AT_ME),
+    PRAISE("赞", MessageInteractCategory.PRAISE),
+    COLLECT("收藏", MessageInteractCategory.COLLECT),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MessageCenterScreen(
+    onBack: () -> Unit,
+    isBackHandlerEnabled: Boolean = true,
+    linkCallbacks: QqMusicLinkCallbacks = QqMusicLinkCallbacks(),
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val apiService = remember { MusicApiService() }
+    val cacheState by MessageCenterCacheManager.stateFlow.collectAsState()
+
+    val pagerState = rememberPagerState(initialPage = 0, pageCount = { MessageCenterTab.entries.size })
+    val selectedTab = MessageCenterTab.entries[pagerState.currentPage]
+    var selectedSession by remember { mutableStateOf<MessageSession?>(null) }
+    var renderedSession by remember { mutableStateOf<MessageSession?>(null) }
+    if (selectedSession != null) {
+        renderedSession = selectedSession
+    }
+    val sessionBackAnimatable = remember { Animatable(0f) }
+    var isSessionPredictiveBackCommit by remember { mutableStateOf(false) }
+
+    var webViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var renderedWebViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
+    if (webViewTarget != null) {
+        renderedWebViewTarget = webViewTarget
+    }
+    val webViewBackAnimatable = remember { Animatable(0f) }
+    var isWebViewPredictiveBackCommit by remember { mutableStateOf(false) }
+    var interactFilter by remember { mutableStateOf(InteractFilter.COMMENT) }
+    var showStartChatSheet by remember { mutableStateOf(false) }
+    var pendingDeleteSession by remember { mutableStateOf<MessageSession?>(null) }
+    var pendingDeleteNotice by remember { mutableStateOf<Pair<MessageInteractCategory?, NoticeMessageItem>?>(null) }
+
+    LaunchedEffect(selectedSession) {
+        if (selectedSession == null && isSessionPredictiveBackCommit) {
+            isSessionPredictiveBackCommit = false
+            sessionBackAnimatable.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(webViewTarget) {
+        if (webViewTarget == null && isWebViewPredictiveBackCommit) {
+            isWebViewPredictiveBackCommit = false
+            webViewBackAnimatable.snapTo(0f)
+        }
+    }
+
+    PredictiveBackHandler(enabled = selectedSession != null && webViewTarget == null && isBackHandlerEnabled) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.42f
+                sessionBackAnimatable.snapTo(dragRatio)
+            }
+            isSessionPredictiveBackCommit = true
+            sessionBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            selectedSession = null
+            scope.launch { MessageCenterCacheManager.refreshSessions(apiService, forceRefresh = true) }
+        } catch (_: CancellationException) {
+            isSessionPredictiveBackCommit = false
+            sessionBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+        }
+    }
+
+    PredictiveBackHandler(enabled = webViewTarget != null && isBackHandlerEnabled) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.42f
+                webViewBackAnimatable.snapTo(dragRatio)
+            }
+            isWebViewPredictiveBackCommit = true
+            webViewBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            webViewTarget = null
+        } catch (_: CancellationException) {
+            isWebViewPredictiveBackCommit = false
+            webViewBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+        }
+    }
+
+    LaunchedEffect(selectedTab, interactFilter) {
+        if (!UserSession.isLoggedIn) return@LaunchedEffect
+        when (selectedTab) {
+            MessageCenterTab.NEW_SONG -> MessageCenterCacheManager.refreshNewSongs(apiService)
+            MessageCenterTab.OFFICIAL -> MessageCenterCacheManager.refreshOfficialNotices(apiService)
+            MessageCenterTab.INTERACT -> MessageCenterCacheManager.refreshInteractNotices(apiService, interactFilter.category)
+            MessageCenterTab.DIRECT -> MessageCenterCacheManager.refreshSessions(apiService)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Surface(
+            modifier = Modifier.fillMaxSize(),
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .navigationBarsPadding(),
+            ) {
+                // MD3E 顶部栏：左侧返回 + 标题，右侧胶囊色调“全部已读”按钮
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "返回",
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "消息中心",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (UserSession.isLoggedIn) {
+                        FilledTonalButton(
+                            onClick = {
+                                scope.launch {
+                                    val ok = MessageCenterCacheManager.markAllRead(apiService)
+                                    val msg = if (ok) "已全部标为已读" else "标记已读失败"
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DoneAll,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "全部已读",
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+                    }
+                }
+
+                if (!UserSession.isLoggedIn) {
+                    EmptyCenterState(text = "请先登录 QQ 音乐账号以查看消息与通知")
+                    return@Surface
+                }
+
+                // MD3E 胶囊分段选择器（单滑块跟手插值，与 HorizontalPager 双向联动）
+                ExpressiveTabSelector(
+                    pagerState = pagerState,
+                    onSelectTab = { tab ->
+                        scope.launch { pagerState.animateScrollToPage(tab.ordinal) }
+                    },
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                )
+
+                HorizontalPager(
+                    state = pagerState,
+                    modifier =
+                        Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                ) { pageIndex ->
+                    val pageTab = MessageCenterTab.entries[pageIndex]
+                    val isPageRefreshing =
+                        when (pageTab) {
+                            MessageCenterTab.NEW_SONG -> cacheState.newSongLoading
+                            MessageCenterTab.OFFICIAL -> cacheState.officialLoading
+                            MessageCenterTab.INTERACT -> cacheState.interactLoading
+                            MessageCenterTab.DIRECT -> cacheState.sessionsLoading
+                        }
+
+                    PullToRefreshBox(
+                        isRefreshing = isPageRefreshing,
+                        onRefresh = {
+                            scope.launch {
+                                when (pageTab) {
+                                    MessageCenterTab.NEW_SONG -> {
+                                        MessageCenterCacheManager.refreshNewSongs(apiService, forceRefresh = true)
+                                    }
+
+                                    MessageCenterTab.OFFICIAL -> {
+                                        MessageCenterCacheManager.refreshOfficialNotices(apiService, forceRefresh = true)
+                                    }
+
+                                    MessageCenterTab.INTERACT -> {
+                                        MessageCenterCacheManager.refreshInteractNotices(
+                                            apiService,
+                                            interactFilter.category,
+                                            forceRefresh = true,
+                                        )
+                                    }
+
+                                    MessageCenterTab.DIRECT -> {
+                                        MessageCenterCacheManager.refreshSessions(apiService, forceRefresh = true)
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        when (pageTab) {
+                            MessageCenterTab.NEW_SONG -> {
+                                NewSongFeedTabContent(
+                                    items = cacheState.newSongs,
+                                    isLoading = cacheState.newSongLoading,
+                                    isLoadingMore = cacheState.newSongLoadingMore,
+                                    hasMore = cacheState.newSongHasMore,
+                                    onAlbumClick = { albumMid, albumName ->
+                                        linkCallbacks.onOpenAlbum(albumMid, albumName)
+                                    },
+                                    onArtistClick = { artistMid, artistName ->
+                                        linkCallbacks.onOpenArtist(artistMid, artistName)
+                                    },
+                                    onLoadMore = {
+                                        scope.launch { MessageCenterCacheManager.loadMoreNewSongs(apiService) }
+                                    },
+                                )
+                            }
+
+                            MessageCenterTab.OFFICIAL -> {
+                                NoticeMessageList(
+                                    items = cacheState.officialNotices,
+                                    isLoading = cacheState.officialLoading,
+                                    emptyText = "暂无官方通知",
+                                    apiService = apiService,
+                                    linkCallbacks = linkCallbacks,
+                                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                                    onLongClickNotice = { item ->
+                                        if (item.id.isNotBlank()) {
+                                            pendingDeleteNotice = null to item
+                                        }
+                                    },
+                                    alwaysExpand = true,
+                                )
+                            }
+
+                            MessageCenterTab.INTERACT -> {
+                                InteractNoticeTabContent(
+                                    selectedFilter = interactFilter,
+                                    onSelectFilter = { interactFilter = it },
+                                    items = cacheState.interactNotices[interactFilter.category].orEmpty(),
+                                    isLoading = cacheState.interactLoading,
+                                    apiService = apiService,
+                                    linkCallbacks = linkCallbacks,
+                                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                                    onLongClickNotice =
+                                        if (interactFilter.category == MessageInteractCategory.COMMENT) {
+                                            { item ->
+                                                if (item.id.isNotBlank()) {
+                                                    pendingDeleteNotice = interactFilter.category to item
+                                                }
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                )
+                            }
+
+                            MessageCenterTab.DIRECT -> {
+                                DirectSessionTabContent(
+                                    sessions = cacheState.sessions,
+                                    isLoading = cacheState.sessionsLoading,
+                                    onSessionClick = { selectedSession = it },
+                                    onSessionLongClick = { pendingDeleteSession = it },
+                                    onStartNewChat = { showStartChatSheet = true },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(
+            visible = selectedSession != null,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit =
+                if (isSessionPredictiveBackCommit) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(targetOffsetX = { it })
+                },
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = sessionBackAnimatable.value
+                        if (progress > 0f) {
+                            translationX = size.width * progress
+                        }
+                    },
+        ) {
+            val activeSession = renderedSession
+            if (activeSession != null) {
+                PrivateSessionDetailScreen(
+                    session = activeSession,
+                    apiService = apiService,
+                    linkCallbacks = linkCallbacks,
+                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                    onBack = {
+                        selectedSession = null
+                        scope.launch { MessageCenterCacheManager.refreshSessions(apiService, forceRefresh = true) }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = webViewTarget != null,
+            enter = slideInHorizontally(initialOffsetX = { it }),
+            exit =
+                if (isWebViewPredictiveBackCommit) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(targetOffsetX = { it })
+                },
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = webViewBackAnimatable.value
+                        if (progress > 0f) {
+                            translationX = size.width * progress
+                        }
+                    },
+        ) {
+            val activeTarget = renderedWebViewTarget
+            if (activeTarget != null) {
+                InAppWebViewScreen(
+                    url = activeTarget.first,
+                    initialTitle = activeTarget.second,
+                    onClose = { webViewTarget = null },
+                    onInterceptQqMusicLink = { interceptedUrl ->
+                        webViewTarget = null
+                        scope.launch {
+                            QqMusicLinkNavigator.openLink(
+                                rawInput = interceptedUrl,
+                                context = context,
+                                apiService = apiService,
+                                callbacks = linkCallbacks,
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        pendingDeleteSession?.let { sessionToDelete ->
+            val nick = sessionToDelete.user?.nick?.ifBlank { "该会话" } ?: "该会话"
+            AlertDialog(
+                onDismissRequest = { pendingDeleteSession = null },
+                title = { Text("删除会话") },
+                text = { Text("删除后与「$nick」的聊天记录不可恢复，确认是否删除？") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteSession = null
+                            scope.launch {
+                                val ok = MessageCenterCacheManager.deleteSession(apiService, sessionToDelete)
+                                Toast
+                                    .makeText(
+                                        context,
+                                        if (ok) "已删除会话" else "删除失败，请稍后重试",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                            }
+                        },
+                    ) {
+                        Text("确认删除", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteSession = null }) {
+                        Text("取消")
+                    }
+                },
+            )
+        }
+
+        pendingDeleteNotice?.let { (category, noticeToDelete) ->
+            AlertDialog(
+                onDismissRequest = { pendingDeleteNotice = null },
+                title = { Text("删除消息") },
+                text = { Text("删除后该条消息将不可恢复，确认是否删除？") },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteNotice = null
+                            scope.launch {
+                                val ok =
+                                    if (category == null) {
+                                        MessageCenterCacheManager.deleteOfficialNotice(apiService, noticeToDelete)
+                                    } else {
+                                        MessageCenterCacheManager.deleteInteractNotice(apiService, category, noticeToDelete)
+                                    }
+                                Toast
+                                    .makeText(
+                                        context,
+                                        if (ok) "已删除消息" else "删除失败，请稍后重试",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                            }
+                        },
+                    ) {
+                        Text("确认删除", color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { pendingDeleteNotice = null }) {
+                        Text("取消")
+                    }
+                },
+            )
+        }
+
+        if (showStartChatSheet) {
+            RelationUserPickerSheet(
+                title = "发起私信",
+                apiService = apiService,
+                onDismiss = { showStartChatSheet = false },
+                onSelectUser = { relationUser ->
+                    showStartChatSheet = false
+                    val existing =
+                        cacheState.sessions.firstOrNull { session ->
+                            session.user?.encryptUin == relationUser.encryptUin ||
+                                session.user?.uin == relationUser.encryptUin
+                        }
+                    selectedSession =
+                        existing
+                            ?: MessageSession(
+                                sessionId = "",
+                                user =
+                                    MessageUser(
+                                        uin = relationUser.encryptUin,
+                                        encryptUin = relationUser.encryptUin,
+                                        nick = relationUser.nick,
+                                        avatarUrl = relationUser.avatarUrl,
+                                        isConcern = if (relationUser.isFollow) 1 else 0,
+                                    ),
+                            )
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpressiveTabSelector(
+    pagerState: PagerState,
+    onSelectTab: (MessageCenterTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val tabs = MessageCenterTab.entries
+    val selectedContentColor = MaterialTheme.colorScheme.onPrimary
+    val unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Surface(
+        modifier = modifier.height(44.dp),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+    ) {
+        BoxWithConstraints(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(4.dp),
+        ) {
+            val spacing = 4.dp
+            val totalSpacing = spacing * (tabs.size - 1)
+            val tabWidth = (maxWidth - totalSpacing) / tabs.size
+            val exactPage = (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, (tabs.size - 1).toFloat())
+            val indicatorOffset = (tabWidth + spacing) * exactPage
+
+            Box(
+                modifier =
+                    Modifier
+                        .offset(x = indicatorOffset)
+                        .width(tabWidth)
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MaterialTheme.colorScheme.primary),
+            )
+
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(spacing),
+            ) {
+                tabs.forEachIndexed { index, tab ->
+                    val selectionFraction = (1f - abs(exactPage - index)).coerceIn(0f, 1f)
+                    val textColor = lerp(unselectedContentColor, selectedContentColor, selectionFraction)
+                    Box(
+                        modifier =
+                            Modifier
+                                .weight(1f)
+                                .fillMaxSize()
+                                .clip(RoundedCornerShape(18.dp))
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                ) { onSelectTab(tab) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selectionFraction > 0.5f) FontWeight.Bold else FontWeight.Medium,
+                            color = textColor,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NewSongFeedTabContent(
+    items: List<NewSongFeedItem>,
+    isLoading: Boolean,
+    isLoadingMore: Boolean,
+    hasMore: Boolean,
+    onAlbumClick: (albumMid: String, albumName: String) -> Unit,
+    onArtistClick: (artistMid: String, artistName: String) -> Unit,
+    onLoadMore: () -> Unit,
+) {
+    when {
+        isLoading && items.isEmpty() -> {
+            LoadingCenterState()
+        }
+
+        items.isEmpty() -> {
+            EmptyCenterState(text = "暂无关注歌手的新歌动态")
+        }
+
+        else -> {
+            val groups =
+                remember(items) {
+                    items
+                        .groupBy { it.singerMid.ifBlank { it.singerName.ifBlank { "未知歌手" } } }
+                        .entries
+                        .map { (key, list) -> key to list.sortedByDescending { it.timeSec } }
+                }
+            val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+            val showAllMap = remember { mutableStateMapOf<String, Boolean>() }
+
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                itemsIndexed(groups, key = { index, (key, _) -> "singer_${index}_$key" }) { groupIndex, (groupKey, groupItems) ->
+                    val firstItem = groupItems.first()
+                    val isExpanded = expandedMap[groupKey] ?: (groupIndex == 0)
+                    val showAll = showAllMap[groupKey] == true
+                    val visibleItems =
+                        if (showAll || groupItems.size <= 6) {
+                            groupItems
+                        } else {
+                            groupItems.take(6)
+                        }
+                    val chevronRotation by animateFloatAsState(
+                        targetValue = if (isExpanded) 180f else 0f,
+                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                        label = "chevronRotation",
+                    )
+
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column {
+                            Row(
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable { expandedMap[groupKey] = !isExpanded }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(
+                                    modifier =
+                                        Modifier
+                                            .clip(CircleShape)
+                                            .then(
+                                                if (firstItem.singerMid.isNotBlank()) {
+                                                    Modifier.clickable {
+                                                        onArtistClick(
+                                                            firstItem.singerMid,
+                                                            firstItem.singerName.ifBlank { "歌手详情" },
+                                                        )
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                ) {
+                                    AvatarImage(
+                                        url = firstItem.singerAvatarUrl,
+                                        size = 42.dp,
+                                        fallbackIcon = Icons.Rounded.Person,
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = firstItem.singerName.ifBlank { "关注歌手" },
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.secondaryContainer,
+                                        ) {
+                                            Text(
+                                                text = "${groupItems.size} 条",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = "最新 ${formatMessageTime(firstItem.timeSec)}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandMore,
+                                    contentDescription = if (isExpanded) "收起" else "展开",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier =
+                                        Modifier
+                                            .size(24.dp)
+                                            .graphicsLayer { rotationZ = chevronRotation },
+                                )
+                            }
+
+                            AnimatedVisibility(
+                                visible = isExpanded,
+                                enter =
+                                    expandVertically(
+                                        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+                                    ) + fadeIn(animationSpec = tween(durationMillis = 150)),
+                                exit =
+                                    shrinkVertically(
+                                        animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing),
+                                    ) + fadeOut(animationSpec = tween(durationMillis = 110)),
+                            ) {
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    visibleItems.forEach { item ->
+                                        val resolvedAlbumMid = resolveNewSongAlbumMid(item)
+                                        Row(
+                                            modifier =
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(12.dp))
+                                                    .then(
+                                                        if (resolvedAlbumMid.isNotBlank()) {
+                                                            Modifier.clickable {
+                                                                onAlbumClick(resolvedAlbumMid, item.albumTitle.ifBlank { "专辑详情" })
+                                                            }
+                                                        } else {
+                                                            Modifier
+                                                        },
+                                                    ).padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Box(
+                                                modifier =
+                                                    Modifier
+                                                        .size(50.dp)
+                                                        .clip(RoundedCornerShape(12.dp))
+                                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                if (item.albumCoverUrl.isNotBlank()) {
+                                                    AsyncImage(
+                                                        model = item.albumCoverUrl,
+                                                        contentDescription = item.albumTitle,
+                                                        contentScale = ContentScale.Crop,
+                                                        modifier = Modifier.fillMaxSize(),
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Rounded.Album,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(12.dp))
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = item.albumTitle.ifBlank { "新歌发布" },
+                                                    style = MaterialTheme.typography.bodyLarge,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                val meta =
+                                                    buildString {
+                                                        if (item.trackCount > 0) append("共 ${item.trackCount} 首 · ")
+                                                        append(formatMessageTime(item.timeSec))
+                                                    }
+                                                Text(
+                                                    text = meta,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (groupItems.size > 6) {
+                                        Box(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            TextButton(
+                                                onClick = { showAllMap[groupKey] = !showAll },
+                                            ) {
+                                                Text(
+                                                    text =
+                                                        if (showAll) {
+                                                            "收起部分动态"
+                                                        } else {
+                                                            "查看其余 ${groupItems.size - 6} 条"
+                                                        },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (hasMore) {
+                    item(key = "new_song_load_more") {
+                        LaunchedEffect(items.size) {
+                            onLoadMore()
+                        }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (isLoadingMore) {
+                                CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                            } else {
+                                TextButton(onClick = onLoadMore) {
+                                    Text("加载更多")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun InteractNoticeTabContent(
+    selectedFilter: InteractFilter,
+    onSelectFilter: (InteractFilter) -> Unit,
+    items: List<NoticeMessageItem>,
+    isLoading: Boolean,
+    apiService: MusicApiService,
+    linkCallbacks: QqMusicLinkCallbacks,
+    onOpenWebPage: (url: String, title: String) -> Unit,
+    onLongClickNotice: ((NoticeMessageItem) -> Unit)? = null,
+) {
+    Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            InteractFilter.entries.forEach { filter ->
+                val selected = selectedFilter == filter
+                val bgColor by animateColorAsState(
+                    targetValue =
+                        if (selected) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                        },
+                    label = "interactFilterBg",
+                )
+                val textColor by animateColorAsState(
+                    targetValue =
+                        if (selected) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    label = "interactFilterText",
+                )
+                Surface(
+                    shape = CircleShape,
+                    color = bgColor,
+                    modifier =
+                        Modifier
+                            .clip(CircleShape)
+                            .clickable { onSelectFilter(filter) },
+                ) {
+                    Text(
+                        text = filter.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = textColor,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                    )
+                }
+            }
+        }
+        NoticeMessageList(
+            items = items,
+            isLoading = isLoading,
+            emptyText = "暂无${selectedFilter.label}消息",
+            apiService = apiService,
+            linkCallbacks = linkCallbacks,
+            onOpenWebPage = onOpenWebPage,
+            onLongClickNotice = onLongClickNotice,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun NoticeMessageList(
+    items: List<NoticeMessageItem>,
+    isLoading: Boolean,
+    emptyText: String,
+    apiService: MusicApiService,
+    linkCallbacks: QqMusicLinkCallbacks,
+    onOpenWebPage: (url: String, title: String) -> Unit,
+    onLongClickNotice: ((NoticeMessageItem) -> Unit)? = null,
+    alwaysExpand: Boolean = false,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    when {
+        isLoading && items.isEmpty() -> {
+            LoadingCenterState()
+        }
+
+        items.isEmpty() -> {
+            EmptyCenterState(text = emptyText)
+        }
+
+        else -> {
+            val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
+            LazyColumn(
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(items, key = { index, item -> "${index}_${item.id}_${item.seq}_${item.timeSec}" }) { index, item ->
+                    val itemKey = "${index}_${item.id}_${item.seq}_${item.timeSec}"
+                    val isExpanded = alwaysExpand || expandedMap[itemKey] == true
+                    var hasOverflow by remember(itemKey, item.text) { mutableStateOf(false) }
+                    val actionLabel = remember(item) { QqMusicLinkNavigator.resolveNoticeActionLabel(item) }
+                    val openNoticeAction: () -> Unit = {
+                        scope.launch {
+                            QqMusicLinkNavigator.openNotice(
+                                item = item,
+                                context = context,
+                                apiService = apiService,
+                                callbacks = linkCallbacks,
+                                fallbackToBrowser = { url ->
+                                    onOpenWebPage(url, item.title.ifBlank { item.user?.nick.orEmpty() })
+                                },
+                            )
+                        }
+                    }
+                    val onCardClick: (() -> Unit)? =
+                        when {
+                            !alwaysExpand && (hasOverflow || isExpanded) -> {
+                                { expandedMap[itemKey] = !isExpanded }
+                            }
+
+                            actionLabel != null -> {
+                                openNoticeAction
+                            }
+
+                            else -> {
+                                null
+                            }
+                        }
+                    val onCardLongClick: (() -> Unit)? =
+                        if (onLongClickNotice != null && item.id.isNotBlank()) {
+                            { onLongClickNotice(item) }
+                        } else {
+                            null
+                        }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(20.dp))
+                                .then(
+                                    if (onCardClick != null || onCardLongClick != null) {
+                                        Modifier.combinedClickable(
+                                            onClick = { onCardClick?.invoke() },
+                                            onLongClick = onCardLongClick,
+                                        )
+                                    } else {
+                                        Modifier
+                                    },
+                                ),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            AvatarImage(
+                                url = item.user?.avatarUrl?.takeIf { it.isNotBlank() } ?: item.picUrl,
+                                size = 42.dp,
+                                fallbackIcon = Icons.Rounded.Notifications,
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text =
+                                            item.user?.nick?.takeIf { it.isNotBlank() }
+                                                ?: item.title.ifBlank { "系统消息" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = formatMessageTime(item.timeSec),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                if (item.title.isNotBlank() && item.user?.nick?.isNotBlank() == true) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = item.title,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (item.text.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+                                        overflow = TextOverflow.Ellipsis,
+                                        onTextLayout = { result ->
+                                            if (!alwaysExpand && !isExpanded) {
+                                                hasOverflow = result.hasVisualOverflow
+                                            }
+                                        },
+                                    )
+                                }
+                                val showExpandAction = !alwaysExpand && (hasOverflow || isExpanded)
+                                val showJumpAction = actionLabel != null && (showExpandAction || alwaysExpand)
+                                if (showExpandAction || showJumpAction) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        if (showExpandAction) {
+                                            Text(
+                                                text = if (isExpanded) "收起" else "展开",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier =
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { expandedMap[itemKey] = !isExpanded }
+                                                        .padding(vertical = 2.dp),
+                                            )
+                                        }
+                                        if (showJumpAction) {
+                                            Text(
+                                                text = actionLabel.orEmpty(),
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier =
+                                                    Modifier
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .clickable { openNoticeAction() }
+                                                        .padding(vertical = 2.dp),
+                                            )
+                                        }
+                                    }
+                                }
+                                if (item.repliedContent.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                                        modifier = Modifier.fillMaxWidth(),
+                                    ) {
+                                        Text(
+                                            text = item.repliedContent,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = if (isExpanded) Int.MAX_VALUE else 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun DirectSessionTabContent(
+    sessions: List<MessageSession>,
+    isLoading: Boolean,
+    onSessionClick: (MessageSession) -> Unit,
+    onSessionLongClick: (MessageSession) -> Unit,
+    onStartNewChat: () -> Unit,
+) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            isLoading && sessions.isEmpty() -> {
+                LoadingCenterState()
+            }
+
+            sessions.isEmpty() -> {
+                EmptyCenterState(text = "暂无私信会话")
+            }
+
+            else -> {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(sessions, key = { index, session -> "${index}_${session.sessionId}" }) { _, session ->
+                        val latest = session.latestMessage
+                        val preview =
+                            latest?.metaData?.content?.takeIf { it.isNotBlank() }
+                                ?: latest?.metaData?.title?.takeIf { it.isNotBlank() }
+                                ?: latest?.tips.orEmpty()
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .combinedClickable(
+                                        onClick = { onSessionClick(session) },
+                                        onLongClick = { onSessionLongClick(session) },
+                                    ),
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AvatarImage(
+                                    url = session.user?.avatarUrl.orEmpty(),
+                                    size = 46.dp,
+                                    fallbackIcon = Icons.Rounded.Person,
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = session.user?.nick?.ifBlank { "未知用户" } ?: "未知用户",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Text(
+                                            text = formatMessageTime(session.sortTimeSec),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            text = preview.ifBlank { "点击查看消息" },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        if (session.unreadCount > 0) {
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Badge(
+                                                containerColor = MaterialTheme.colorScheme.primary,
+                                                contentColor = MaterialTheme.colorScheme.onPrimary,
+                                            ) {
+                                                Text(text = session.unreadCount.coerceAtMost(99).toString())
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        FloatingActionButton(
+            onClick = onStartNewChat,
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            modifier =
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
+                    .padding(end = 20.dp, bottom = 20.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = "发起私信",
+            )
+        }
+    }
+}
+
+@Composable
+private fun PrivateSessionDetailScreen(
+    session: MessageSession,
+    apiService: MusicApiService,
+    linkCallbacks: QqMusicLinkCallbacks,
+    onOpenWebPage: (url: String, title: String) -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var messages by remember { mutableStateOf<List<PrivateMessageItem>>(emptyList()) }
+    var isLoading by remember { mutableStateOf(true) }
+    var inputText by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+
+    val listState = rememberLazyListState()
+    val reversedMessages = remember(messages) { messages.asReversed() }
+    val targetUin = session.user?.let { it.uin.ifBlank { it.encryptUin } }.orEmpty()
+    var resolvedUser by remember(session.sessionId, targetUin) { mutableStateOf(session.user) }
+    var isMutualFollow by remember(session.sessionId, targetUin) { mutableStateOf(false) }
+
+    LaunchedEffect(session.sessionId, targetUin) {
+        isLoading = true
+        val page = apiService.getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
+        messages = page.messages.sortedBy { it.timeSec }
+        page.sessionUser?.let { resolvedUser = it }
+        isLoading = false
+
+        val currentUser = resolvedUser
+        val encUin = currentUser?.encryptUin.orEmpty()
+        if (currentUser?.isConcern == 1 && encUin.isNotBlank()) {
+            val fans = apiService.getFansList(from = 0, size = 50).users
+            isMutualFollow = fans.any { it.encryptUin == encUin }
+        }
+    }
+
+    val followBadgeText =
+        when {
+            resolvedUser == null -> null
+            resolvedUser?.userType == 21 -> null
+            isMutualFollow -> "互关"
+            resolvedUser?.isConcern == 1 -> "已关注"
+            else -> "未关注"
+        }
+
+    Surface(
+        modifier = modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+        ) {
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                    )
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                AvatarImage(
+                    url = session.user?.avatarUrl.orEmpty(),
+                    size = 34.dp,
+                    fallbackIcon = Icons.Rounded.Person,
+                )
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = resolvedUser?.nick?.ifBlank { "会话详情" } ?: "会话详情",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                if (followBadgeText != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    val isFollowed = isMutualFollow || resolvedUser?.isConcern == 1
+                    Surface(
+                        shape = CircleShape,
+                        color =
+                            if (isFollowed) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
+                            } else {
+                                MaterialTheme.colorScheme.secondaryContainer
+                            },
+                    ) {
+                        Text(
+                            text = followBadgeText,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Medium,
+                            color =
+                                if (isFollowed) {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                } else {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                },
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        )
+                    }
+                }
+            }
+
+            Box(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+            ) {
+                when {
+                    isLoading && messages.isEmpty() -> {
+                        LoadingCenterState()
+                    }
+
+                    messages.isEmpty() -> {
+                        EmptyCenterState(text = "暂无聊天记录")
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            state = listState,
+                            reverseLayout = true,
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
+                        ) {
+                            itemsIndexed(reversedMessages, key = { index, msg -> "${index}_${msg.id}_${msg.sequence}_${msg.timeSec}" }) { _, msg ->
+                                val md = msg.metaData
+                                val actionTarget =
+                                    remember(msg) {
+                                        QqMusicLinkNavigator.extractActionableTarget(
+                                            md?.url,
+                                            md?.content,
+                                            msg.tips,
+                                        )
+                                    }
+                                val actionLabel =
+                                    remember(msg, actionTarget) {
+                                        QqMusicLinkNavigator.resolveActionLabel(
+                                            rawTarget = actionTarget,
+                                            bizType = md?.bizType ?: 0,
+                                            bizId = md?.bizId.orEmpty(),
+                                            picUrl = md?.picUrl.orEmpty(),
+                                        )
+                                    }
+                                val bodyText =
+                                    md?.content?.takeIf { it.isNotBlank() }
+                                        ?: msg.tips.ifBlank { "[暂不支持的消息类型: ${msg.msgType}]" }
+                                Surface(
+                                    shape = RoundedCornerShape(20.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .then(
+                                                if (actionLabel != null) {
+                                                    Modifier.clickable {
+                                                        scope.launch {
+                                                            QqMusicLinkNavigator.openLink(
+                                                                rawInput = actionTarget,
+                                                                context = context,
+                                                                apiService = apiService,
+                                                                callbacks = linkCallbacks,
+                                                                bizType = md?.bizType ?: 0,
+                                                                bizId = md?.bizId.orEmpty(),
+                                                                picUrl = md?.picUrl.orEmpty(),
+                                                                fallbackToBrowser = { url ->
+                                                                    onOpenWebPage(url, md?.title.orEmpty().ifBlank { session.user?.nick.orEmpty() })
+                                                                },
+                                                            )
+                                                        }
+                                                    }
+                                                } else {
+                                                    Modifier
+                                                },
+                                            ),
+                                ) {
+                                    Column(modifier = Modifier.padding(14.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = msg.fromUser?.nick?.ifBlank { session.user?.nick.orEmpty() } ?: "",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                modifier = Modifier.weight(1f),
+                                            )
+                                            Text(
+                                                text = formatMessageTime(msg.timeSec),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                if (!md?.title.isNullOrBlank()) {
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = md.title,
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        fontWeight = FontWeight.SemiBold,
+                                                    )
+                                                }
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Text(
+                                                    text = bodyText,
+                                                    style = MaterialTheme.typography.bodyMedium,
+                                                )
+                                                if (actionLabel != null) {
+                                                    Spacer(modifier = Modifier.height(6.dp))
+                                                    Text(
+                                                        text = actionLabel,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MaterialTheme.colorScheme.primary,
+                                                    )
+                                                }
+                                            }
+                                            if (!md?.picUrl.isNullOrBlank()) {
+                                                Spacer(modifier = Modifier.width(12.dp))
+                                                AsyncImage(
+                                                    model = md.picUrl,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier =
+                                                        Modifier
+                                                            .size(52.dp)
+                                                            .clip(RoundedCornerShape(12.dp)),
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (targetUin.isNotBlank()) {
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = inputText,
+                        onValueChange = { inputText = it },
+                        placeholder = { Text("发送私信…") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        shape = RoundedCornerShape(28.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    FilledTonalIconButton(
+                        enabled = inputText.isNotBlank() && !isSending,
+                        onClick = {
+                            val textToSend = inputText.trim()
+                            if (textToSend.isEmpty()) return@FilledTonalIconButton
+                            isSending = true
+                            scope.launch {
+                                val lastMsg = messages.lastOrNull()
+                                val ok =
+                                    apiService.sendPrivateMessage(
+                                        userId = targetUin,
+                                        content = textToSend,
+                                        sessionId = session.sessionId,
+                                        lastId = lastMsg?.id.orEmpty(),
+                                        lastMsgSeq = lastMsg?.sequence ?: 0L,
+                                    )
+                                if (ok) {
+                                    inputText = ""
+                                    messages =
+                                        apiService
+                                            .getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
+                                            .messages
+                                            .sortedBy { it.timeSec }
+                                    if (messages.isNotEmpty()) {
+                                        listState.animateScrollToItem(0)
+                                    }
+                                } else {
+                                    Toast.makeText(context, "发送失败", Toast.LENGTH_SHORT).show()
+                                }
+                                isSending = false
+                            }
+                        },
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Send,
+                            contentDescription = "发送",
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AvatarImage(
+    url: String,
+    size: androidx.compose.ui.unit.Dp,
+    fallbackIcon: androidx.compose.ui.graphics.vector.ImageVector,
+) {
+    Box(
+        modifier =
+            Modifier
+                .size(size)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (url.isNotBlank()) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Icon(
+                imageVector = fallbackIcon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(size * 0.55f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LoadingCenterState() {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        CircularProgressIndicator()
+    }
+}
+
+@Composable
+private fun EmptyCenterState(text: String) {
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private val NEW_SONG_ALBUM_MID_REGEX = Regex("T002R[^/]*M000([A-Za-z0-9]+)")
+
+private fun resolveNewSongAlbumMid(item: NewSongFeedItem): String =
+    item.albumMid.ifBlank {
+        NEW_SONG_ALBUM_MID_REGEX
+            .find(item.albumCoverUrl)
+            ?.groupValues
+            ?.getOrNull(1)
+            .orEmpty()
+    }
+
+private fun formatMessageTime(timeSec: Long): String {
+    if (timeSec <= 0L) return ""
+    val formatter = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
+    return formatter.format(Date(timeSec * 1000L))
+}

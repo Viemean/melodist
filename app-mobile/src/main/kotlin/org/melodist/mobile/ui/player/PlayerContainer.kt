@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -71,6 +72,9 @@ fun PlayerContainer(
     modifier: Modifier = Modifier,
     isFullPlayerExpanded: Boolean? = null,
     onFullPlayerExpandChange: ((Boolean) -> Unit)? = null,
+    onFullPlayerSheetVisibleChange: ((Boolean) -> Unit)? = null,
+    containerColor: Color = MaterialTheme.colorScheme.background,
+    hideBackdropContent: Boolean = false,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var internalExpanded by remember { mutableStateOf(false) }
@@ -147,6 +151,10 @@ fun PlayerContainer(
                 SheetExpandDirection.BottomToTop -> effectiveExpanded || sheetOffsetY.value < screenHeightPx - 10f
                 SheetExpandDirection.TopToBottom -> effectiveExpanded || sheetOffsetY.value > -screenHeightPx + 10f
             }
+
+        LaunchedEffect(isBackEnabled) {
+            onFullPlayerSheetVisibleChange?.invoke(isBackEnabled)
+        }
 
         PredictiveBackHandler(enabled = isBackEnabled) { progressFlow ->
             try {
@@ -234,6 +242,7 @@ fun PlayerContainer(
 
         CompositionLocalProvider(LocalTopSheetDragController provides topSheetDragController) {
             Scaffold(
+                containerColor = containerColor,
                 contentWindowInsets = WindowInsets(0, 0, 0, 0),
                 bottomBar = {
                     if (isMiniPlayerVisible) {
@@ -325,7 +334,12 @@ fun PlayerContainer(
                         }
                     }
                 },
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = if (hideBackdropContent) 0f else 1f
+                        },
             ) { innerPadding ->
                 content(innerPadding)
             }

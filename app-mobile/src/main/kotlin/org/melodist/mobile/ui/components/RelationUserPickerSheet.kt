@@ -1,0 +1,304 @@
+package org.melodist.mobile.ui.components
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.launch
+import org.melodist.api.MusicApiService
+import org.melodist.api.getFansList
+import org.melodist.api.getFollowUserList
+import org.melodist.api.getFriendList
+import org.melodist.model.MessageRelationUser
+
+private enum class RelationPickerTab(
+    val label: String,
+) {
+    FRIENDS("好友"),
+    FOLLOWING("关注"),
+    FANS("粉丝"),
+}
+
+/**
+ * 好友 / 关注 / 粉丝选择底部弹窗（复用于消息中心发起私信与一起听发送邀请）。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RelationUserPickerSheet(
+    title: String,
+    apiService: MusicApiService,
+    onDismiss: () -> Unit,
+    onSelectUser: (MessageRelationUser) -> Unit,
+) {
+    val sheetState =
+        rememberBottomSheetState(
+            initialValue = SheetValue.Hidden,
+            enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
+        )
+    val scope = rememberCoroutineScope()
+    var selectedTab by remember { mutableStateOf(RelationPickerTab.FRIENDS) }
+    val usersMap = remember { mutableStateMapOf<RelationPickerTab, List<MessageRelationUser>>() }
+    val hasMoreMap = remember { mutableStateMapOf<RelationPickerTab, Boolean>() }
+    val pageMap = remember { mutableStateMapOf<RelationPickerTab, Int>() }
+    val loadingMap = remember { mutableStateMapOf<RelationPickerTab, Boolean>() }
+
+    suspend fun loadPage(
+        tab: RelationPickerTab,
+        reset: Boolean,
+    ) {
+        if (loadingMap[tab] == true) return
+        val currentList = if (reset) emptyList() else usersMap[tab].orEmpty()
+        val nextPage = if (reset) 0 else (pageMap[tab] ?: 0)
+        loadingMap[tab] = true
+        try {
+            val result =
+                when (tab) {
+                    RelationPickerTab.FRIENDS -> {
+                        apiService.getFriendList(page = nextPage, pageSize = 30)
+                    }
+
+                    RelationPickerTab.FOLLOWING -> {
+                        apiService.getFollowUserList(from = currentList.size, size = 30)
+                    }
+
+                    RelationPickerTab.FANS -> {
+                        apiService.getFansList(from = currentList.size, size = 30)
+                    }
+                }
+            usersMap[tab] = (currentList + result.users).distinctBy { it.encryptUin }
+            hasMoreMap[tab] = result.hasMore && result.users.isNotEmpty()
+            pageMap[tab] = nextPage + 1
+        } finally {
+            loadingMap[tab] = false
+        }
+    }
+
+    LaunchedEffect(selectedTab) {
+        if (!usersMap.containsKey(selectedTab)) {
+            loadPage(selectedTab, reset = true)
+        }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            )
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                RelationPickerTab.entries.forEach { tab ->
+                    val selected = selectedTab == tab
+                    val bgColor by animateColorAsState(
+                        targetValue =
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                            },
+                        label = "relationPickerBg",
+                    )
+                    val textColor by animateColorAsState(
+                        targetValue =
+                            if (selected) {
+                                MaterialTheme.colorScheme.onPrimary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        label = "relationPickerText",
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = bgColor,
+                        modifier =
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable { selectedTab = tab },
+                    ) {
+                        Text(
+                            text = tab.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                            color = textColor,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        )
+                    }
+                }
+            }
+
+            val currentUsers = usersMap[selectedTab].orEmpty()
+            val isLoading = loadingMap[selectedTab] == true
+            val hasMore = hasMoreMap[selectedTab] == true
+
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .height(380.dp),
+            ) {
+                when {
+                    isLoading && currentUsers.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator()
+                        }
+                    }
+
+                    currentUsers.isEmpty() -> {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            Text(
+                                text = "暂无${selectedTab.label}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            itemsIndexed(currentUsers, key = { index, user -> "${selectedTab.name}_${index}_${user.encryptUin}" }) { _, user ->
+                                Surface(
+                                    shape = RoundedCornerShape(16.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .clickable { onSelectUser(user) },
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .size(40.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (user.avatarUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = user.avatarUrl,
+                                                    contentDescription = null,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Person,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.size(22.dp),
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Text(
+                                            text = user.nick.ifBlank { "未知用户" },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                            if (hasMore) {
+                                item(key = "relation_load_more_${selectedTab.name}") {
+                                    LaunchedEffect(currentUsers.size, selectedTab) {
+                                        loadPage(selectedTab, reset = false)
+                                    }
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isLoading) {
+                                            CircularProgressIndicator(modifier = Modifier.size(22.dp))
+                                        } else {
+                                            TextButton(
+                                                onClick = {
+                                                    scope.launch { loadPage(selectedTab, reset = false) }
+                                                },
+                                            ) {
+                                                Text("加载更多")
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

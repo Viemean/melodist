@@ -92,6 +92,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,11 +103,11 @@ import org.melodist.api.refreshCurrentUserProfile
 import org.melodist.data.update.UpdateChecker
 import org.melodist.data.update.UpdateResult
 import org.melodist.mobile.BuildConfig
+import org.melodist.mobile.ui.acr.AcrMobileUiState
+import org.melodist.mobile.ui.acr.AcrMobileViewModel
 import org.melodist.mobile.ui.acr.AcrPillBar
 import org.melodist.mobile.ui.acr.AcrRecognitionController
 import org.melodist.mobile.ui.acr.AcrResultCard
-import org.melodist.mobile.ui.acr.AcrMobileUiState
-import org.melodist.mobile.ui.acr.AcrMobileViewModel
 import org.melodist.mobile.ui.album.AlbumDetailScreen
 import org.melodist.mobile.ui.album.FavoriteAlbumsScreen
 import org.melodist.mobile.ui.artist.ArtistDetailScreen
@@ -153,6 +154,9 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     val saveableStateHolder = rememberSaveableStateHolder()
     val screenStack = remember { mutableStateListOf<ScreenDestination>() }
     var isSearching by remember { mutableStateOf(false) }
+    var restoreMessageCenterDepth by remember { mutableStateOf<Int?>(null) }
+    var isPageBackActive by remember { mutableStateOf(false) }
+    var pendingReturnToMessageCenter by remember { mutableStateOf(false) }
 
     fun cleanupDestinationState(destination: ScreenDestination) {
         when (destination) {
@@ -231,12 +235,18 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
 
                 override fun navigateBack(): Boolean =
                     if (screenStack.isNotEmpty()) {
-                        val poppedIndex = screenStack.size - 1
-                        val popped = screenStack.removeAt(poppedIndex)
-                        val baseDepth = if (isSearching) 1 else 0
-                        saveableStateHolder.removeState("screen_detail_${baseDepth + poppedIndex + 1}_$popped")
-                        cleanupDestinationState(popped)
-                        true
+                        val targetDepth = restoreMessageCenterDepth
+                        if (targetDepth != null && screenStack.size == targetDepth + 1 && !isPageBackActive) {
+                            pendingReturnToMessageCenter = true
+                            true
+                        } else {
+                            val poppedIndex = screenStack.size - 1
+                            val popped = screenStack.removeAt(poppedIndex)
+                            val baseDepth = if (isSearching) 1 else 0
+                            saveableStateHolder.removeState("screen_detail_${baseDepth + poppedIndex + 1}_$popped")
+                            cleanupDestinationState(popped)
+                            true
+                        }
                     } else if (isSearching) {
                         isSearching = false
                         true
@@ -259,8 +269,17 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
 
     var showLoginDialog by remember { mutableStateOf(false) }
     var isFullPlayerExpanded by remember { mutableStateOf(false) }
+    var isFullPlayerSheetVisible by remember { mutableStateOf(false) }
     var showSettingsScreen by remember { mutableStateOf(false) }
+    var showMessageCenter by remember { mutableStateOf(false) }
     var newVersionDialogResult by remember { mutableStateOf<UpdateResult.NewVersion?>(null) }
+
+    LaunchedEffect(screenStack.size, restoreMessageCenterDepth) {
+        val targetDepth = restoreMessageCenterDepth
+        if (targetDepth != null && screenStack.size <= targetDepth) {
+            restoreMessageCenterDepth = null
+        }
+    }
 
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -305,6 +324,8 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             .consume(action)
         // 使用不会随 pendingShortcut 置空而取消的 coroutineScope 执行异步加载与播放
         coroutineScope.launch {
+            restoreMessageCenterDepth = null
+            showMessageCenter = false
             showSettingsScreen = false
             when (action) {
                 org.melodist.mobile.AppShortcutAction.RECOGNIZE -> {
@@ -448,11 +469,24 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     }
 
     val pageBackAnimatable = remember { Animatable(0f) }
-    var isPageBackActive by remember { mutableStateOf(false) }
     var isPredictiveBackCommit by remember { mutableStateOf(false) }
     var backSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val settingsBackAnimatable = remember { Animatable(0f) }
     var isSettingsPredictiveBackCommit by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pendingReturnToMessageCenter) {
+        if (!pendingReturnToMessageCenter) return@LaunchedEffect
+        try {
+            isPageBackActive = true
+            isPredictiveBackCommit = true
+            pageBackAnimatable.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            navController.navigateBack()
+        } finally {
+            pageBackAnimatable.snapTo(0f)
+            isPageBackActive = false
+            pendingReturnToMessageCenter = false
+        }
+    }
 
     LaunchedEffect(showSettingsScreen) {
         if (!showSettingsScreen && isSettingsPredictiveBackCommit) {
@@ -461,7 +495,24 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    PredictiveBackHandler(enabled = showSettingsScreen) { progressFlow ->
+    val isMessageCenterUnderDetail =
+        showSettingsScreen &&
+            showMessageCenter &&
+            restoreMessageCenterDepth != null &&
+            screenStack.size > restoreMessageCenterDepth!!
+    val isFullPlayerActive = isFullPlayerExpanded || isFullPlayerSheetVisible
+    val isPlayerContainerOnTop = isMessageCenterUnderDetail || isFullPlayerActive
+    val hidePlayerBackdrop =
+        showSettingsScreen &&
+            showMessageCenter &&
+            !isMessageCenterUnderDetail &&
+            isFullPlayerActive
+    val isReturningToMessageCenter =
+        isPageBackActive &&
+            isMessageCenterUnderDetail &&
+            screenStack.size == restoreMessageCenterDepth!! + 1
+
+    PredictiveBackHandler(enabled = showSettingsScreen && !isPlayerContainerOnTop) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
                 val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.38f
@@ -481,7 +532,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             acrUiState !is AcrMobileUiState.Idle ||
             acrSuccessData != null
 
-    BackHandler(enabled = !showSettingsScreen && isAcrActiveOrVisible) {
+    BackHandler(enabled = (!showSettingsScreen || isMessageCenterUnderDetail) && isAcrActiveOrVisible) {
         isAcrControllerActive = false
         acrSuccessData = null
         showAcrResultCard = false
@@ -490,7 +541,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     }
 
     PredictiveBackHandler(
-        enabled = !showSettingsScreen && !isAcrActiveOrVisible && (screenStack.isNotEmpty() || isSearching),
+        enabled = (!showSettingsScreen || isMessageCenterUnderDetail) && !isAcrActiveOrVisible && (screenStack.isNotEmpty() || isSearching),
     ) { progressFlow ->
         try {
             isPageBackActive = true
@@ -562,13 +613,29 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     CompositionLocalProvider(LocalAppNavigation provides navController) {
         Box(modifier = modifier.fillMaxSize()) {
             PlayerContainer(
-                modifier = Modifier.fillMaxSize(),
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .zIndex(if (isPlayerContainerOnTop) 1f else 0f)
+                        .graphicsLayer {
+                            val progress = pageBackAnimatable.value
+                            if (isReturningToMessageCenter && progress > 0f) {
+                                translationX = size.width * progress
+                                val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                                shape = RoundedCornerShape((cornerFactor * 24).dp)
+                                clip = true
+                                shadowElevation = (cornerFactor * 16).dp.toPx()
+                            }
+                        },
                 isFullPlayerExpanded = isFullPlayerExpanded,
                 onFullPlayerExpandChange = { isFullPlayerExpanded = it },
+                onFullPlayerSheetVisibleChange = { isFullPlayerSheetVisible = it },
+                containerColor = if (isReturningToMessageCenter) Color.Transparent else MaterialTheme.colorScheme.background,
+                hideBackdropContent = hidePlayerBackdrop,
             ) { innerPadding ->
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 预测返回手势底层预览
-                    if (isPageBackActive && previousScreen != null) {
+                    // 预测返回手势底层预览（返回消息中心时直接透出底层存活的消息中心，不渲染主页）
+                    if (isPageBackActive && previousScreen != null && !isReturningToMessageCenter) {
                         val progress = pageBackAnimatable.value
                         Box(
                             modifier =
@@ -657,14 +724,14 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                         }
                     }
 
-                    // 顶层页面跟随手势向右视差滑开
+                    // 顶层页面跟随手势向右视差滑开（返回消息中心时由外层 PlayerContainer 整体承载滑动）
                     Box(
                         modifier =
                             Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
                                     val progress = pageBackAnimatable.value
-                                    if (isPageBackActive && progress > 0f) {
+                                    if (isPageBackActive && !isReturningToMessageCenter && progress > 0f) {
                                         translationX = size.width * progress
                                         val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
                                         shape = RoundedCornerShape((cornerFactor * 24).dp)
@@ -834,17 +901,57 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 modifier =
                     Modifier
                         .fillMaxSize()
+                        .zIndex(if (isPlayerContainerOnTop) 0f else 1f)
                         .graphicsLayer {
-                            val progress = settingsBackAnimatable.value
-                            if (progress > 0f) {
-                                translationY = size.height * progress
+                            val settingsProgress = settingsBackAnimatable.value
+                            if (settingsProgress > 0f) {
+                                translationY = size.height * settingsProgress
+                            }
+                            if (isReturningToMessageCenter) {
+                                val backProgress = pageBackAnimatable.value
+                                translationX = -size.width * 0.28f * (1f - backProgress)
                             }
                         },
             ) {
-                SettingsMobileScreen(
-                    onBack = { showSettingsScreen = false },
-                    onOpenLogin = { showLoginDialog = true },
-                )
+                Box(modifier = Modifier.fillMaxSize()) {
+                    SettingsMobileScreen(
+                        onBack = {
+                            restoreMessageCenterDepth = null
+                            showMessageCenter = false
+                            showSettingsScreen = false
+                        },
+                        onOpenLogin = { showLoginDialog = true },
+                        showMessageCenter = showMessageCenter,
+                        onShowMessageCenterChange = { showMessageCenter = it },
+                        isBackHandlerEnabled = !isPlayerContainerOnTop,
+                        linkCallbacks =
+                            QqMusicLinkCallbacks(
+                                onOpenPlaylist = { playlist ->
+                                    restoreMessageCenterDepth = screenStack.size
+                                    navController.navigateToPlaylist(playlist)
+                                },
+                                onOpenAlbum = { albumMid, albumName ->
+                                    restoreMessageCenterDepth = screenStack.size
+                                    navController.navigateToAlbum(albumMid, albumName)
+                                },
+                                onOpenArtist = { artistMid, artistName ->
+                                    restoreMessageCenterDepth = screenStack.size
+                                    navController.navigateToArtist(artistMid, artistName)
+                                },
+                                onOpenPlayer = {
+                                    isFullPlayerExpanded = true
+                                },
+                            ),
+                    )
+                    if (isReturningToMessageCenter && pageBackAnimatable.value < 1f) {
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxSize()
+                                    .background(Color.Black.copy(alpha = 0.22f * (1f - pageBackAnimatable.value))),
+                        )
+                    }
+                }
             }
         }
     }
