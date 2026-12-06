@@ -687,29 +687,68 @@ object PlaybackManager {
         }
     }
 
+    private var cachedProfile: PlaybackProfile? = null
+    private var deferredEngineInitJob: Job? = null
+
     /**
      * 初始化播放管理器单例运行环境，绑定缓存配额提供者并恢复历史持久化状态。
      *
      * @param context 应用程序上下文
+     * @param deferEngineInit 为 true 时延后音频缓存、ExoPlayer 与 PlaybackService 初始化至首帧后，避免冷启动阻塞主线程
      */
-    fun init(context: Context) {
+    fun init(
+        context: Context,
+        deferEngineInit: Boolean = false,
+    ) {
+        val appCtx = context.applicationContext
         if (appContext == null) {
-            appContext = context.applicationContext
-            val profile = PlaybackProfile.detect(context)
-            MediaCacheManager.init(context, profile)
+            appContext = appCtx
+            val profile = PlaybackProfile.detect(appCtx)
+            cachedProfile = profile
             org.melodist.data.AppSettingsManager.mediaCacheSizeProvider = { MediaCacheManager.getCacheSizeBytes() }
             org.melodist.data.AppSettingsManager.mediaQuotaProvider = { MediaCacheManager.activeCacheQuotaBytes }
             org.melodist.data.AppSettingsManager.cachedTrackCountProvider = { MediaCacheManager.getCachedKeyCount() }
             org.melodist.data.AppSettingsManager.mediaCacheClearAction = { MediaCacheManager.clearAllCache() }
             DownloadManager.cacheExporter = MediaCacheManager
-            LyricCacheManager.init(context)
-            LocalLyricAutoMatcher.init(context)
+            LyricCacheManager.init(appCtx)
+            LocalLyricAutoMatcher.init(appCtx)
             restorePlaybackState()
             if (UserSession.isLoggedIn) {
                 syncFavoriteSongsAsync()
             }
+            if (!deferEngineInit) {
+                MediaCacheManager.init(appCtx, profile)
+            } else {
+                scheduleDeferredEngineInit(appCtx, profile)
+            }
         }
-        val appCtx = appContext ?: context.applicationContext
+        if (deferEngineInit) {
+            return
+        }
+        ensureEngineReady(appCtx)
+    }
+
+    private fun scheduleDeferredEngineInit(
+        appCtx: Context,
+        profile: PlaybackProfile,
+    ) {
+        if (deferredEngineInitJob?.isActive == true) return
+        deferredEngineInitJob =
+            scope.launch {
+                delay(450L)
+                withContext(Dispatchers.IO) {
+                    MediaCacheManager.init(appCtx, profile)
+                }
+                withContext(Dispatchers.Main.immediate) {
+                    ensureEngineReady(appCtx)
+                }
+            }
+    }
+
+    private fun ensureEngineReady(context: Context? = appContext) {
+        val appCtx = context?.applicationContext ?: appContext ?: return
+        val profile = cachedProfile ?: PlaybackProfile.detect(appCtx).also { cachedProfile = it }
+        MediaCacheManager.init(appCtx, profile)
         usbRouter.register(appCtx)
         org.melodist.data.AppSettingsManager.onUsbBitPerfectChangedListener = { enabled ->
             val usbAudio =
@@ -727,14 +766,14 @@ object PlaybackManager {
             }
         }
         if (exoPlayer == null) {
-            playerPipeline.buildExoPlayer(context)
+            playerPipeline.buildExoPlayer(appCtx)
             _isPlaying.value = false
             progressTracker.start()
         } else {
             updateUsbExclusiveRouting()
         }
         startLoudnessObserver()
-        startPlaybackService(context)
+        startPlaybackService(appCtx)
     }
 
     private var loudnessObserverJob: Job? = null
@@ -1050,6 +1089,7 @@ object PlaybackManager {
         seekToMs: Long = 0L,
         isQueueAdvance: Boolean = false,
     ) {
+        ensureEngineReady()
         val isLocalOrWebDav = isLocalOrWebDavSong(song)
         if (ListenTogetherManager.isInRoom && isLocalOrWebDav) {
             notifyUser("请退出一起听后再播放哦")
@@ -1334,6 +1374,7 @@ object PlaybackManager {
      */
     fun togglePlayPause() {
         if (playbackInterceptor?.onInterceptTogglePlayPause() == true) return
+        ensureEngineReady()
         val player = exoPlayer ?: return
         val currSong = _currentSong.value
 
@@ -1374,6 +1415,7 @@ object PlaybackManager {
     fun play() {
         retryJob?.cancel()
         if (playbackInterceptor?.onInterceptResume() == true) return
+        ensureEngineReady()
         val currSong = _currentSong.value
         if (currSong != null && ListenTogetherManager.isInRoom && isLocalOrWebDavSong(currSong)) {
             notifyUser("请退出一起听后再播放哦")
@@ -1428,6 +1470,7 @@ object PlaybackManager {
             notifyUser("请退出一起听后再播放哦")
             return
         }
+        ensureEngineReady()
         lastCustomStreamArgs = Triple(song, streamUrl, headers)
         stopSilentKeepAlive()
         exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF

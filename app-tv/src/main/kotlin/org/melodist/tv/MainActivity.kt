@@ -227,7 +227,7 @@ class MainActivity : ComponentActivity() {
             }
         registerReceiver(screenPowerReceiver, filter)
         UserSessionManager.init(this)
-        PlaybackManager.init(this)
+        PlaybackManager.init(this, deferEngineInit = true)
         org.melodist.data.DailyRecommendCacheManager
             .init(this)
         org.melodist.data.MillionRecommendCacheManager
