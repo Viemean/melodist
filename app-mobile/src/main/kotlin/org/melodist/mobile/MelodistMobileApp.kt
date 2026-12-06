@@ -63,6 +63,8 @@ class MelodistMobileApp :
             .init(this)
         org.melodist.mobile.widget.MelodistWidgetUpdater
             .init(this)
+        org.melodist.mobile.notification.DirectMessageNotifier
+            .init(this)
         try {
             if (packageName == "com.tencent.qqmusic") {
                 val serviceIntent =

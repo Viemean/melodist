@@ -392,10 +392,12 @@ fun ListenTogetherBottomSheet(
                                         userId = targetUser.encryptUin,
                                         title = "快来跟我一起听《${song.name}》",
                                         content = "${senderNick}正在等你",
-                                        picUrl = profile.effectiveAvatarUrl.ifBlank { song.coverUrl },
+                                        picUrl = song.coverUrl.ifBlank { profile.effectiveAvatarUrl },
                                         url = room.shareUrl,
                                     )
                                 if (ok) {
+                                    org.melodist.mobile.notification.DirectMessageNotifier
+                                        .onUserReplied()
                                     Toast.makeText(context, "已发送给 $displayNick", Toast.LENGTH_SHORT).show()
                                     pendingSendTarget = null
                                 } else {

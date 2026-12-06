@@ -231,12 +231,64 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIncomingIntent(intent: android.content.Intent?) {
         if (intent == null) return
+        if (handleDirectMessageNotificationIntent(intent)) return
         if (AppShortcuts.handleIntent(intent)) return
         org.melodist.playback.usb.UsbAudioPermissionHelper
             .handleIntent(this, intent)
         if (handleExternalAudioIntent(intent)) return
         handleListenTogetherIntent(intent)
     }
+
+    private fun handleDirectMessageNotificationIntent(intent: android.content.Intent): Boolean =
+        when (intent.action) {
+            org.melodist.mobile.notification.DirectMessageNotifier.ACTION_OPEN_DIRECT_CHAT -> {
+                val sessionId =
+                    intent
+                        .getStringExtra(org.melodist.mobile.notification.DirectMessageNotifier.EXTRA_SESSION_ID)
+                        .orEmpty()
+                val userId =
+                    intent
+                        .getStringExtra(org.melodist.mobile.notification.DirectMessageNotifier.EXTRA_USER_ID)
+                        .orEmpty()
+                org.melodist.mobile.notification.DirectMessageNotifier
+                    .requestOpenChat(sessionId = sessionId, userId = userId)
+                true
+            }
+
+            org.melodist.mobile.notification.DirectMessageNotifier.ACTION_JOIN_LISTEN_TOGETHER -> {
+                val notificationId =
+                    intent.getIntExtra(
+                        org.melodist.mobile.notification.DirectMessageNotifier.EXTRA_NOTIFICATION_ID,
+                        0,
+                    )
+                if (notificationId != 0) {
+                    androidx.core.app.NotificationManagerCompat
+                        .from(this)
+                        .cancel(notificationId)
+                }
+                val targetUrl =
+                    intent
+                        .getStringExtra(org.melodist.mobile.notification.DirectMessageNotifier.EXTRA_LISTEN_TOGETHER_URL)
+                        .orEmpty()
+                if (targetUrl.isNotBlank()) {
+                    lifecycleScope.launch(Dispatchers.Main) {
+                        val navigator = org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
+                        val callbacks = org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks()
+                        navigator.openLink(
+                            rawInput = targetUrl,
+                            context = this@MainActivity,
+                            apiService = org.melodist.api.MusicApiService(),
+                            callbacks = callbacks,
+                        )
+                    }
+                }
+                true
+            }
+
+            else -> {
+                false
+            }
+        }
 
     private fun handleExternalAudioIntent(intent: android.content.Intent): Boolean {
         if (intent.action != android.content.Intent.ACTION_VIEW) return false

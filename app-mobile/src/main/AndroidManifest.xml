@@ -156,6 +156,15 @@
             </intent-filter>
         </service>
 
+        <service
+            android:name="org.melodist.mobile.notification.DirectMessagePollJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <receiver
+            android:name="org.melodist.mobile.notification.DirectMessageReplyReceiver"
+            android:exported="false" />
+
         <receiver
             android:name="org.melodist.mobile.widget.MelodistWidgetProvider"
             android:exported="true"

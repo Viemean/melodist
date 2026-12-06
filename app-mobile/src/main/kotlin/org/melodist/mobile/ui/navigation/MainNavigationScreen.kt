@@ -316,6 +316,17 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     // 是否正在挂载无 UI 识别控制器
     var isAcrControllerActive by remember { mutableStateOf(false) }
 
+    val pendingDirectChat by org.melodist.mobile.notification.DirectMessageNotifier.pendingOpenChat
+        .collectAsState()
+    LaunchedEffect(pendingDirectChat) {
+        if (pendingDirectChat != null) {
+            isFullPlayerExpanded = false
+            restoreMessageCenterDepth = null
+            showSettingsScreen = true
+            showMessageCenter = true
+        }
+    }
+
     val pendingShortcut by org.melodist.mobile.AppShortcuts.pendingActionFlow
         .collectAsState()
     LaunchedEffect(pendingShortcut) {

@@ -368,14 +368,23 @@ object MessageCenterCacheManager {
             try {
                 val page = apiService.getMessageSessions(size = 30)
                 val realSessions = page.sessions.filterNot { it.isVirtualEntry }
-                persistCache(
-                    cacheData.copy(
-                        accountUin = uin,
-                        sessions = realSessions,
-                        unreadCount = page.unreadCount,
-                        sessionsFetchTimeMs = System.currentTimeMillis(),
-                    ),
-                )
+                val fetchedAt = System.currentTimeMillis()
+                val hasChanged =
+                    cacheData.accountUin != uin ||
+                        cacheData.unreadCount != page.unreadCount ||
+                        cacheData.sessions != realSessions
+                if (hasChanged) {
+                    persistCache(
+                        cacheData.copy(
+                            accountUin = uin,
+                            sessions = realSessions,
+                            unreadCount = page.unreadCount,
+                            sessionsFetchTimeMs = fetchedAt,
+                        ),
+                    )
+                } else {
+                    cacheData = cacheData.copy(sessionsFetchTimeMs = fetchedAt)
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {

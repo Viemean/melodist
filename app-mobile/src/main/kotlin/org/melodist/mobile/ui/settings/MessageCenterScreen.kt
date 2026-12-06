@@ -79,6 +79,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -101,6 +102,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
@@ -108,8 +110,10 @@ import org.melodist.api.UserSession
 import org.melodist.api.getFansList
 import org.melodist.api.getPrivateMessages
 import org.melodist.api.sendPrivateMessage
+import org.melodist.data.AppLifecycleManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.data.MessageInteractCategory
+import org.melodist.mobile.notification.DirectMessageNotifier
 import org.melodist.mobile.ui.components.InAppWebViewScreen
 import org.melodist.mobile.ui.components.RelationUserPickerSheet
 import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
@@ -250,6 +254,31 @@ fun MessageCenterScreen(
             MessageCenterTab.INTERACT -> MessageCenterCacheManager.refreshInteractNotices(apiService, interactFilter.category)
             MessageCenterTab.DIRECT -> MessageCenterCacheManager.refreshSessions(apiService)
         }
+    }
+
+    val pendingOpenChat by DirectMessageNotifier.pendingOpenChat.collectAsState()
+    LaunchedEffect(pendingOpenChat, cacheState.sessions) {
+        val target = pendingOpenChat ?: return@LaunchedEffect
+        if (!UserSession.isLoggedIn) return@LaunchedEffect
+        if (pagerState.currentPage != MessageCenterTab.DIRECT.ordinal) {
+            pagerState.scrollToPage(MessageCenterTab.DIRECT.ordinal)
+        }
+        val matched =
+            cacheState.sessions.firstOrNull { s ->
+                (target.sessionId.isNotBlank() && s.sessionId == target.sessionId) ||
+                    (
+                        target.userId.isNotBlank() &&
+                            (s.user?.uin == target.userId || s.user?.encryptUin == target.userId)
+                    )
+            }
+        val resolvedTarget =
+            matched
+                ?: MessageSession(
+                    sessionId = target.sessionId,
+                    user = MessageUser(uin = target.userId, encryptUin = target.userId),
+                )
+        DirectMessageNotifier.consumePendingOpenChat(target)
+        openSession(resolvedTarget)
     }
 
     Box(modifier = modifier.fillMaxSize()) {
@@ -1370,11 +1399,22 @@ private fun PrivateSessionDetailScreen(
     var resolvedUser by remember(session.sessionId, targetUin) { mutableStateOf(session.user) }
     var isMutualFollow by remember(session.sessionId, targetUin) { mutableStateOf(false) }
 
+    DisposableEffect(session.sessionId, targetUin) {
+        DirectMessageNotifier.setActiveChat(sessionId = session.sessionId, userId = targetUin)
+        onDispose {
+            DirectMessageNotifier.setActiveChat(sessionId = null, userId = null)
+        }
+    }
+
     LaunchedEffect(session.sessionId, targetUin) {
         isLoading = true
         val page = apiService.getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
         messages = page.messages.sortedBy { it.timeSec }
         page.sessionUser?.let { resolvedUser = it }
+        messages.lastOrNull()?.let { latest ->
+            val marker = if (latest.sequence > 0L) latest.sequence else normalizeEpochMillis(latest.timeSec)
+            DirectMessageNotifier.recordKnownSessionMarker(session.sessionId.ifBlank { targetUin }, marker)
+        }
         isLoading = false
 
         val currentUser = resolvedUser
@@ -1382,6 +1422,23 @@ private fun PrivateSessionDetailScreen(
         if (currentUser?.isConcern == 1 && encUin.isNotBlank()) {
             val fans = apiService.getFansList(from = 0, size = 50).users
             isMutualFollow = fans.any { it.encryptUin == encUin }
+        }
+
+        // 停留在私聊页时按 8 秒间隔静默轮询新消息
+        while (true) {
+            delay(ACTIVE_CHAT_POLL_INTERVAL_MS)
+            if (!AppLifecycleManager.isForeground.value) continue
+            val refreshed = apiService.getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
+            val sorted = refreshed.messages.sortedBy { it.timeSec }
+            if (sorted.isNotEmpty() &&
+                (sorted.size != messages.size || sorted.lastOrNull()?.sequence != messages.lastOrNull()?.sequence)
+            ) {
+                messages = sorted
+                sorted.lastOrNull()?.let { latest ->
+                    val marker = if (latest.sequence > 0L) latest.sequence else normalizeEpochMillis(latest.timeSec)
+                    DirectMessageNotifier.recordKnownSessionMarker(session.sessionId.ifBlank { targetUin }, marker)
+                }
+            }
         }
     }
 
@@ -1550,6 +1607,7 @@ private fun PrivateSessionDetailScreen(
                                 )
                             if (ok) {
                                 onMessageSent()
+                                DirectMessageNotifier.onUserReplied()
                                 inputState.clearText()
                                 messages =
                                     apiService
@@ -1577,6 +1635,7 @@ private fun PrivateSessionDetailScreen(
 }
 
 private const val CHAT_TIME_GROUP_INTERVAL_SEC = 300L
+private const val ACTIVE_CHAT_POLL_INTERVAL_MS = 6_000L
 
 @Composable
 private fun ChatMessageBubbleItem(
