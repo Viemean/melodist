@@ -52,11 +52,9 @@ object DeviceAudioCapability {
                         val count = Integer.bitCount(pos)
                         if (count > maxChannelCount) maxChannelCount = count
                     }
-                    // 覆盖无本地解码器但通过 HDMI 等输出设备支持 E-AC-3 (JOC) 源码直通的场景
+                    // 覆盖无本地解码器但通过 HDMI 等输出设备支持 E-AC-3 JOC (Dolby Atmos) 源码直通的场景
                     for (encoding in dev.encodings) {
-                        if (encoding == AudioFormat.ENCODING_E_AC3 ||
-                            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && encoding == AudioFormat.ENCODING_E_AC3_JOC)
-                        ) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && encoding == AudioFormat.ENCODING_E_AC3_JOC) {
                             supportsDolby = true
                         }
                     }
@@ -65,14 +63,14 @@ object DeviceAudioCapability {
                 supportsSurround71 = maxChannelCount >= 8
             }
 
-            // 探测系统 MediaCodec 是否支持 E-AC-3 (JOC) / DTS 音频解码器
+            // 探测系统 MediaCodec 是否支持 E-AC-3 JOC (Dolby Atmos) / DTS 音频解码器
             val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
             val codecInfos = codecList.codecInfos
             for (info in codecInfos) {
                 if (info.isEncoder) continue
                 for (mime in info.supportedTypes) {
                     val m = mime.lowercase()
-                    if (m == "audio/eac3" || m == "audio/eac3-joc") {
+                    if (m == "audio/eac3-joc") {
                         supportsDolby = true
                     }
                     if (isTelevision && (m == "audio/vnd.dts" || m == "audio/vnd.dts.hd" || m == "audio/vnd.dts.uhd")) {
