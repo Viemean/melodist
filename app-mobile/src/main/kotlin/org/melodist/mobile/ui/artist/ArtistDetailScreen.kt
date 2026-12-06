@@ -365,9 +365,9 @@ fun ArtistDetailScreen(
     }
 
     val displayName = artistDetail?.name ?: artistName.ifBlank { "歌手详情" }
-    val avatarUrl =
+    val avatarCandidates =
         remember(artistMid) {
-            MusicApiService.getArtistAvatarUrl(artistMid)
+            MusicApiService.getArtistAvatarCandidates(artistMid)
         }
     val rawAvatarCandidates =
         remember(artistMid) {
@@ -670,7 +670,7 @@ fun ArtistDetailScreen(
                         if (isLoadingSongs && songs.isEmpty()) {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 ArtistHeader(
-                                    avatarUrl = avatarUrl,
+                                    avatarCandidates = avatarCandidates,
                                     displayName = displayName,
                                     totalSongs = effectiveDisplaySongs,
                                     songCount = songs.size,
@@ -718,7 +718,7 @@ fun ArtistDetailScreen(
                                 headerItems = {
                                     item(key = "artist_header") {
                                         ArtistHeader(
-                                            avatarUrl = avatarUrl,
+                                            avatarCandidates = avatarCandidates,
                                             displayName = displayName,
                                             totalSongs = effectiveDisplaySongs,
                                             songCount = songs.size,
@@ -765,7 +765,7 @@ fun ArtistDetailScreen(
                         if (isLoadingAlbums && albums.isEmpty()) {
                             Column(modifier = Modifier.fillMaxSize()) {
                                 ArtistHeader(
-                                    avatarUrl = avatarUrl,
+                                    avatarCandidates = avatarCandidates,
                                     displayName = displayName,
                                     totalSongs = effectiveDisplaySongs,
                                     songCount = songs.size,
@@ -805,7 +805,7 @@ fun ArtistDetailScreen(
                             ) {
                                 item(key = "artist_header") {
                                     ArtistHeader(
-                                        avatarUrl = avatarUrl,
+                                        avatarCandidates = avatarCandidates,
                                         displayName = displayName,
                                         totalSongs = effectiveDisplaySongs,
                                         songCount = songs.size,

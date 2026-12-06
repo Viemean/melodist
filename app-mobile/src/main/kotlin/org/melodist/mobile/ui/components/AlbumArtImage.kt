@@ -163,7 +163,7 @@ fun AlbumArtImage(
                     currentMemoryCacheKey = state.result.memoryCacheKey
                 },
                 onError = {
-                    if (candidateIndex + 1 < candidateList.size) {
+                    if (candidateIndex < candidateList.size) {
                         candidateIndex++
                     }
                 },

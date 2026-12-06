@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +24,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -69,33 +73,39 @@ fun ArtistSelectDialog(
                                 }.padding(horizontal = 8.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        val avatarUrl =
+                        val avatarCandidates =
                             remember(artist.mid, artist.avatarUrl) {
                                 if (artist.mid.isNotBlank()) {
-                                    MusicApiService.getArtistAvatarUrl(artist.mid)
+                                    MusicApiService.getArtistAvatarCandidates(artist.mid)
+                                } else if (artist.avatarUrl.isNotBlank()) {
+                                    listOf(artist.avatarUrl)
                                 } else {
-                                    artist.avatarUrl
+                                    emptyList()
                                 }
                             }
-                        if (avatarUrl.isNotBlank()) {
-                            AsyncImage(
-                                model = avatarUrl,
-                                contentDescription = artist.name,
-                                contentScale = ContentScale.Crop,
-                                modifier =
-                                    Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape),
-                            )
-                        } else {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(40.dp)
-                                        .clip(CircleShape)
-                                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                contentAlignment = Alignment.Center,
-                            ) {
+                        var candidateIndex by remember(avatarCandidates) { mutableIntStateOf(0) }
+                        val currentAvatarUrl = avatarCandidates.getOrNull(candidateIndex)
+                        Box(
+                            modifier =
+                                Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (currentAvatarUrl != null) {
+                                AsyncImage(
+                                    model = currentAvatarUrl,
+                                    contentDescription = artist.name,
+                                    contentScale = ContentScale.Crop,
+                                    onError = {
+                                        if (candidateIndex < avatarCandidates.size) {
+                                            candidateIndex++
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            } else {
                                 Icon(
                                     imageVector = Icons.Rounded.Person,
                                     contentDescription = null,
