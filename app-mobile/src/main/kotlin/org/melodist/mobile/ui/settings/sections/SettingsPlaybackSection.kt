@@ -137,7 +137,6 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.GraphicEq,
                 title = "USB DAC音量控制",
-                subtitle = "开启后可使用手机音量键调节输出到 DAC 的音量",
                 checked = settings.enableUsbVolumeControl,
                 enabled = settings.enableUsbBitPerfect,
                 onCheckedChange = {
@@ -148,7 +147,7 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.GraphicEq,
                 title = "响度均衡",
-                subtitle = "自动平衡不同曲目间的音量差异，USB独占无法生效",
+                subtitle = "USB 独占输出时不生效",
                 checked = settings.enableLoudnessNormalization,
                 onCheckedChange = {
                     AppSettingsManager.setEnableLoudnessNormalization(it)
@@ -276,7 +275,7 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.MusicNote,
                 title = "实况歌词",
-                subtitle = "显示Android16实况歌词",
+                subtitle = if (supportsLiveUpdate) null else "需 Android 16+",
                 checked = supportsLiveUpdate && settings.enableLiveUpdateLyrics,
                 enabled = supportsLiveUpdate,
                 onCheckedChange = { AppSettingsManager.setEnableLiveUpdateLyrics(it) },
@@ -285,7 +284,6 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.Translate,
                 title = "歌词翻译",
-                subtitle = "显示中文翻译",
                 checked = settings.showBilingualLyrics,
                 onCheckedChange = { AppSettingsManager.setShowBilingualTranslation(it) },
             )
@@ -294,7 +292,7 @@ fun SettingsPlaybackSection(
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Translate,
                     title = "实况仅显示翻译",
-                    subtitle = "这还会影响发送到岛上的歌词",
+                    subtitle = "同时作用于超级岛",
                     checked = settings.islandLyricTransOnly,
                     onCheckedChange = { AppSettingsManager.setIslandLyricTransOnly(it) },
                 )
@@ -303,7 +301,7 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.Sync,
                 title = "自动匹配歌词",
-                subtitle = "为不完整歌词的本地和 WebDAV 音乐匹配歌词",
+                subtitle = "仅对本地与 WebDAV 生效",
                 checked = settings.enableAutoMatchLyrics,
                 onCheckedChange = { AppSettingsManager.updateAutoMatchLyrics(it) },
             )
@@ -312,7 +310,6 @@ fun SettingsPlaybackSection(
                 SettingsSwitchRow(
                     icon = Icons.Rounded.MusicNote,
                     title = "忽略内嵌歌词",
-                    subtitle = "优先使用匹配的歌词而不是内嵌歌词",
                     checked = settings.ignoreEmbeddedLyrics,
                     onCheckedChange = { AppSettingsManager.updateIgnoreEmbeddedLyrics(it) },
                 )
@@ -321,7 +318,6 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.StayCurrentPortrait,
                 title = "歌词界面阻止熄屏",
-                subtitle = "浏览歌词时保持屏幕常亮",
                 checked = settings.keepScreenOnOnLyrics,
                 onCheckedChange = { AppSettingsManager.setKeepScreenOnOnLyrics(it) },
             )

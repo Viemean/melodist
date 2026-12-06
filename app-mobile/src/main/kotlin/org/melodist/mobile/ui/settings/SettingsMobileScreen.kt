@@ -166,9 +166,9 @@ fun SettingsMobileScreen(
                 item {
                     val messageSubtitle =
                         when {
-                            !isLoggedIn -> "登录后查看新歌动态、通知与私信"
-                            unreadMessageCount > 0 -> "有 $unreadMessageCount 条未读消息"
-                            else -> "新歌动态、官方通知、互动与私信"
+                            !isLoggedIn -> "未登录"
+                            unreadMessageCount > 0 -> "$unreadMessageCount 条未读消息"
+                            else -> null
                         }
                     SettingsGroupCard {
                         SettingsClickableRow(

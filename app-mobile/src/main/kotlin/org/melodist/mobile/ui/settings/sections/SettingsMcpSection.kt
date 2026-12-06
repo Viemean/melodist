@@ -77,12 +77,7 @@ fun SettingsMcpSection(
                 SettingsClickableRow(
                     icon = Icons.Rounded.Link,
                     title = "MCP 连接地址",
-                    subtitle =
-                        if (isRunning) {
-                            "$fullUrl\n(点击查看连接配置指南)"
-                        } else {
-                            "服务未运行"
-                        },
+                    subtitle = if (isRunning) fullUrl else "未运行",
                     onClick = {
                         if (isRunning) {
                             showConnectionGuideDialog = true
@@ -97,9 +92,9 @@ fun SettingsMcpSection(
                     title = "鉴权 Token",
                     subtitle =
                         if (settings.mcpAuthToken.isNotBlank()) {
-                            "••••••••${settings.mcpAuthToken.takeLast(4)} (点击重新生成)"
+                            "••••••••${settings.mcpAuthToken.takeLast(4)}"
                         } else {
-                            "未设置 (点击生成)"
+                            "未设置"
                         },
                     onClick = {
                         showRegenerateTokenDialog = true
@@ -109,7 +104,7 @@ fun SettingsMcpSection(
                 SettingsSwitchRow(
                     icon = Icons.Rounded.DeleteForever,
                     title = "允许删除内容",
-                    subtitle = "开启后允许通过MCP服务取消收藏歌曲",
+                    subtitle = "允许通过 MCP 取消收藏歌曲",
                     checked = settings.mcpAllowDelete,
                     onCheckedChange = { AppSettingsManager.setMcpAllowDelete(it) },
                 )

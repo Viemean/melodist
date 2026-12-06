@@ -88,12 +88,7 @@ fun SettingsAppearanceSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.ColorLens,
                 title = "动态取色 (Material You)",
-                subtitle =
-                    if (isDynamicColorSupported) {
-                        "根据系统壁纸自动提取应用主题色"
-                    } else {
-                        "系统版本过低（需 Android 12+）"
-                    },
+                subtitle = if (isDynamicColorSupported) null else "需 Android 12+",
                 checked = isDynamicColorActive,
                 onCheckedChange = { AppSettingsManager.setDynamicColor(it) },
                 enabled = isDynamicColorSupported,
@@ -123,12 +118,7 @@ fun SettingsAppearanceSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.Contrast,
                 title = "AMOLED 纯黑背景",
-                subtitle =
-                    if (isCurrentDark) {
-                        "深色模式下将背景设置为纯黑，适合 OLED 屏幕"
-                    } else {
-                        "当前处于浅色模式，切换至深色后生效"
-                    },
+                subtitle = if (isCurrentDark) null else "深色模式下生效",
                 checked = settings.amoledDark,
                 onCheckedChange = { AppSettingsManager.setAmoledDark(it) },
             )

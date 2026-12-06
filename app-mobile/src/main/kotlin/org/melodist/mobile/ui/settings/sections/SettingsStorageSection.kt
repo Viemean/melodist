@@ -86,7 +86,6 @@ fun SettingsStorageSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.Translate,
                 title = "保存歌词翻译",
-                subtitle = "开启后内嵌和 LRC 会保存翻译",
                 checked = settings.saveLyricTranslation,
                 onCheckedChange = { AppSettingsManager.setSaveLyricTranslation(it) },
             )
