@@ -82,7 +82,7 @@ class MelodistTvApp :
                 }.build()
 
         val isLowRam = isLowPerformanceTv(context)
-        val memoryPercent = if (isLowRam) 0.15 else 0.25
+        val memoryPercent = if (isLowRam) 0.10 else 0.15
         val tvIoDispatcher = Dispatchers.IO.limitedParallelism(4)
 
         return ImageLoader

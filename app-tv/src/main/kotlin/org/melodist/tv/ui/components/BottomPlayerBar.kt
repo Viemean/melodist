@@ -45,6 +45,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.toMonetContainer
@@ -532,8 +534,11 @@ private fun PlayerProgressBar(
     val progressInteractionSource = remember { MutableInteractionSource() }
     val isProgressFocused by progressInteractionSource.collectIsFocusedAsState()
 
-    val progressMs by org.melodist.playback.PlaybackManager.currentPositionMs
-        .collectAsState()
+    val progressMs by remember {
+        org.melodist.playback.PlaybackManager.currentPositionMs
+            .map { (it / 500L) * 500L }
+            .distinctUntilChanged()
+    }.collectAsState(initial = org.melodist.playback.PlaybackManager.currentPositionMs.value)
     val progressFraction =
         if (durationMs > 0) {
             (progressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)

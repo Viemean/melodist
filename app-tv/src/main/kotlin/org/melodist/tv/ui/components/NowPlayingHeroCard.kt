@@ -33,6 +33,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.tv.ui.theme.MelodistColors
@@ -503,8 +505,11 @@ private fun HeroProgressBar(
     accentColor: Color = MelodistColors.AccentGreen,
     modifier: Modifier = Modifier,
 ) {
-    val progressMs by org.melodist.playback.PlaybackManager.currentPositionMs
-        .collectAsState()
+    val progressMs by remember {
+        org.melodist.playback.PlaybackManager.currentPositionMs
+            .map { (it / 500L) * 500L }
+            .distinctUntilChanged()
+    }.collectAsState(initial = org.melodist.playback.PlaybackManager.currentPositionMs.value)
     val progressFraction =
         if (durationMs > 0) {
             (progressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
@@ -534,12 +539,14 @@ private fun HeroProgressText(
     durationMs: Long,
     modifier: Modifier = Modifier,
 ) {
-    val progressMs by org.melodist.playback.PlaybackManager.currentPositionMs
-        .collectAsState()
+    val progressSec by remember {
+        org.melodist.playback.PlaybackManager.currentPositionMs
+            .map { (it / 1000L).coerceAtLeast(0L) }
+            .distinctUntilChanged()
+    }.collectAsState(initial = (org.melodist.playback.PlaybackManager.currentPositionMs.value / 1000L).coerceAtLeast(0L))
     val currentFormatted =
-        remember(progressMs / 1000) {
-            val totalSec = (progressMs / 1000).coerceAtLeast(0)
-            "%02d:%02d".format(totalSec / 60, totalSec % 60)
+        remember(progressSec) {
+            "%02d:%02d".format(progressSec / 60, progressSec % 60)
         }
     val totalFormatted =
         remember(durationMs / 1000) {

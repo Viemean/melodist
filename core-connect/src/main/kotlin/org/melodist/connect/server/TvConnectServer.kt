@@ -325,7 +325,7 @@ class TvConnectServer(
 
     private inner class InternalWebSocketServer(
         address: InetSocketAddress,
-    ) : WebSocketServer(address) {
+    ) : WebSocketServer(address, 2) {
         override fun onOpen(
             conn: WebSocket,
             handshake: ClientHandshake,
