@@ -176,6 +176,7 @@ data class AppSettings(
     // TV 端 DLNA DMR 接收
     val enableTvDlnaRenderer: Boolean = true,
     val tvRemoteMaxVolumePercent: Int = 50,
+    val enableBackgroundMessageNotification: Boolean = true,
 ) {
     // 向后兼容旧字段引用
     val enableAtmosPassthrough: Boolean get() = enableAudioPassthrough
@@ -237,6 +238,7 @@ object AppSettingsManager {
     private const val KEY_MCP_SERVER_PORT = "mcp_server_port"
     private const val KEY_ENABLE_TV_DLNA_RENDERER = "enable_tv_dlna_renderer"
     private const val KEY_TV_REMOTE_MAX_VOLUME_PERCENT = "tv_remote_max_volume_percent"
+    private const val KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION = "enable_background_message_notification"
 
     private var prefs: SharedPreferences? = null
     private var appContext: Context? = null
@@ -346,6 +348,7 @@ object AppSettingsManager {
         val mcpPort = p.getInt(KEY_MCP_SERVER_PORT, 8090)
         val enableTvDlna = p.getBoolean(KEY_ENABLE_TV_DLNA_RENDERER, true)
         val tvRemoteMaxVol = p.getInt(KEY_TV_REMOTE_MAX_VOLUME_PERCENT, 50).coerceIn(10, 100)
+        val enableBgMsgNotification = p.getBoolean(KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION, true)
 
         _settings.value =
             AppSettings(
@@ -384,6 +387,7 @@ object AppSettingsManager {
                 mcpServerPort = mcpPort,
                 enableTvDlnaRenderer = enableTvDlna,
                 tvRemoteMaxVolumePercent = tvRemoteMaxVol,
+                enableBackgroundMessageNotification = enableBgMsgNotification,
             )
     }
 
@@ -449,6 +453,11 @@ object AppSettingsManager {
         _settings.value = _settings.value.copy(enableUsbBitPerfect = enable)
         prefs?.edit()?.putBoolean(KEY_USB_BIT_PERFECT, enable)?.apply()
         onUsbBitPerfectChangedListener?.invoke(enable)
+    }
+
+    fun setEnableBackgroundMessageNotification(enable: Boolean) {
+        _settings.value = _settings.value.copy(enableBackgroundMessageNotification = enable)
+        prefs?.edit()?.putBoolean(KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION, enable)?.apply()
     }
 
     fun setEnableUsbVolumeControl(enable: Boolean) {

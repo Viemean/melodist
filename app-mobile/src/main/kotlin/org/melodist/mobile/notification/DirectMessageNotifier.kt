@@ -40,11 +40,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
 import org.melodist.api.UserSession
 import org.melodist.data.AppLifecycleManager
+import org.melodist.data.AppSettingsManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.mobile.MainActivity
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
@@ -59,6 +61,7 @@ private data class PollSchedule(
     val accountUin: String,
     val intervalMs: Long,
     val isLoggedIn: Boolean,
+    val allowBackgroundPoll: Boolean,
     val delayFirstPoll: Boolean,
 )
 
@@ -133,28 +136,34 @@ object DirectMessageNotifier {
                 PlaybackManager.isPlaying,
                 UserSession.profileFlow,
                 replyBoostRemaining,
-            ) { isForeground, isPlaying, profile, boostRemaining ->
+                AppSettingsManager.settings.map { it.enableBackgroundMessageNotification }.distinctUntilChanged(),
+            ) { isForeground, isPlaying, profile, boostRemaining, allowBackground ->
                 val activeUin = profile.uin.ifBlank { profile.encryptedUin }
-                val isBoost = activeUin.isNotBlank() && boostRemaining > 0
+                val isBoost = activeUin.isNotBlank() && boostRemaining > 0 && (isForeground || allowBackground)
                 val intervalMs =
                     when {
                         activeUin.isBlank() -> 0L
                         isBoost -> REPLY_BOOST_POLL_INTERVAL_MS
                         isForeground -> FOREGROUND_POLL_INTERVAL_MS
-                        isPlaying -> PLAYING_BACKGROUND_POLL_INTERVAL_MS
+                        allowBackground && isPlaying -> PLAYING_BACKGROUND_POLL_INTERVAL_MS
                         else -> 0L
                     }
                 PollSchedule(
                     accountUin = activeUin,
                     intervalMs = intervalMs,
                     isLoggedIn = activeUin.isNotBlank(),
+                    allowBackgroundPoll = allowBackground,
                     delayFirstPoll = isBoost,
                 )
             }.distinctUntilChanged()
                 .collect { schedule ->
                     if (schedule.isLoggedIn) {
                         ensureMarkersLoadedFromDisk(app, schedule.accountUin)
-                        scheduleBackgroundJob(app)
+                        if (schedule.allowBackgroundPoll) {
+                            scheduleBackgroundJob(app)
+                        } else {
+                            cancelBackgroundJob(app)
+                        }
                     } else {
                         knownMarkers.clear()
                         baselineInitializedForUin = ""
@@ -224,6 +233,7 @@ object DirectMessageNotifier {
     }
 
     suspend fun pollOnceFromBackgroundJob(context: Context) {
+        if (!AppSettingsManager.settings.value.enableBackgroundMessageNotification) return
         val app = context.applicationContext
         if (appContext == null) {
             appContext = app

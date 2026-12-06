@@ -25,6 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -176,6 +177,15 @@ fun SettingsMobileScreen(
                             title = "消息中心",
                             subtitle = messageSubtitle,
                             onClick = { onShowMessageCenterChange(true) },
+                        )
+                        SettingsSwitchRow(
+                            icon = Icons.Rounded.NotificationsActive,
+                            title = "后台通知",
+                            subtitle = "关闭后后台不再拉取通知",
+                            checked = settings.enableBackgroundMessageNotification,
+                            onCheckedChange = {
+                                AppSettingsManager.setEnableBackgroundMessageNotification(it)
+                            },
                         )
                     }
                 }
