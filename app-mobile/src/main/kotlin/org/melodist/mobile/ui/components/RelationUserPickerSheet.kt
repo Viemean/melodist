@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
 import org.melodist.api.getFansList
 import org.melodist.api.getFollowUserList
 import org.melodist.api.getFriendList
@@ -61,6 +61,43 @@ private enum class RelationPickerTab(
     FRIENDS("好友"),
     FOLLOWING("关注"),
     FANS("粉丝"),
+}
+
+private data class RelationTabCacheEntry(
+    val users: List<MessageRelationUser>,
+    val hasMore: Boolean,
+    val nextPage: Int,
+    val fetchedAtMs: Long,
+)
+
+private object RelationUserPickerCache {
+    private const val CACHE_TTL_MS = 5 * 60 * 1000L
+
+    @Volatile
+    private var accountKey: String = ""
+
+    private val entries = mutableMapOf<RelationPickerTab, RelationTabCacheEntry>()
+
+    @Synchronized
+    fun ensureAccount(currentAccount: String) {
+        if (accountKey != currentAccount) {
+            accountKey = currentAccount
+            entries.clear()
+        }
+    }
+
+    @Synchronized
+    fun get(tab: RelationPickerTab): RelationTabCacheEntry? = entries[tab]
+
+    @Synchronized
+    fun put(
+        tab: RelationPickerTab,
+        entry: RelationTabCacheEntry,
+    ) {
+        entries[tab] = entry
+    }
+
+    fun isStale(entry: RelationTabCacheEntry): Boolean = System.currentTimeMillis() - entry.fetchedAtMs >= CACHE_TTL_MS
 }
 
 /**
@@ -80,10 +117,34 @@ fun RelationUserPickerSheet(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
     val scope = rememberCoroutineScope()
+    val currentAccount = remember { UserSession.profile.let { it.uin.ifBlank { it.encryptedUin } } }
+    remember(currentAccount) { RelationUserPickerCache.ensureAccount(currentAccount) }
+
     var selectedTab by remember { mutableStateOf(RelationPickerTab.FRIENDS) }
-    val usersMap = remember { mutableStateMapOf<RelationPickerTab, List<MessageRelationUser>>() }
-    val hasMoreMap = remember { mutableStateMapOf<RelationPickerTab, Boolean>() }
-    val pageMap = remember { mutableStateMapOf<RelationPickerTab, Int>() }
+    val usersMap =
+        remember(currentAccount) {
+            mutableStateMapOf<RelationPickerTab, List<MessageRelationUser>>().apply {
+                RelationPickerTab.entries.forEach { tab ->
+                    RelationUserPickerCache.get(tab)?.let { put(tab, it.users) }
+                }
+            }
+        }
+    val hasMoreMap =
+        remember(currentAccount) {
+            mutableStateMapOf<RelationPickerTab, Boolean>().apply {
+                RelationPickerTab.entries.forEach { tab ->
+                    RelationUserPickerCache.get(tab)?.let { put(tab, it.hasMore) }
+                }
+            }
+        }
+    val pageMap =
+        remember(currentAccount) {
+            mutableStateMapOf<RelationPickerTab, Int>().apply {
+                RelationPickerTab.entries.forEach { tab ->
+                    RelationUserPickerCache.get(tab)?.let { put(tab, it.nextPage) }
+                }
+            }
+        }
     val loadingMap = remember { mutableStateMapOf<RelationPickerTab, Boolean>() }
 
     suspend fun loadPage(
@@ -109,17 +170,40 @@ fun RelationUserPickerSheet(
                         apiService.getFansList(from = currentList.size, size = 30)
                     }
                 }
-            usersMap[tab] = (currentList + result.users).distinctBy { it.encryptUin }
-            hasMoreMap[tab] = result.hasMore && result.users.isNotEmpty()
-            pageMap[tab] = nextPage + 1
+            val mergedUsers = (currentList + result.users).distinctBy { it.encryptUin }
+            val hasMore = result.hasMore && result.users.isNotEmpty()
+            val updatedNextPage = nextPage + 1
+            usersMap[tab] = mergedUsers
+            hasMoreMap[tab] = hasMore
+            pageMap[tab] = updatedNextPage
+            RelationUserPickerCache.put(
+                tab = tab,
+                entry =
+                    RelationTabCacheEntry(
+                        users = mergedUsers,
+                        hasMore = hasMore,
+                        nextPage = updatedNextPage,
+                        fetchedAtMs = System.currentTimeMillis(),
+                    ),
+            )
         } finally {
             loadingMap[tab] = false
         }
     }
 
     LaunchedEffect(selectedTab) {
-        if (!usersMap.containsKey(selectedTab)) {
+        val cached = RelationUserPickerCache.get(selectedTab)
+        if (cached == null) {
             loadPage(selectedTab, reset = true)
+        } else {
+            if (!usersMap.containsKey(selectedTab)) {
+                usersMap[selectedTab] = cached.users
+                hasMoreMap[selectedTab] = cached.hasMore
+                pageMap[selectedTab] = cached.nextPage
+            }
+            if (RelationUserPickerCache.isStale(cached)) {
+                loadPage(selectedTab, reset = true)
+            }
         }
     }
 
@@ -131,8 +215,8 @@ fun RelationUserPickerSheet(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
+                    .fillMaxHeight(0.8f)
+                    .navigationBarsPadding(),
         ) {
             Text(
                 text = title,
@@ -194,7 +278,7 @@ fun RelationUserPickerSheet(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .height(380.dp),
+                        .weight(1f),
             ) {
                 when {
                     isLoading && currentUsers.isEmpty() -> {
@@ -216,56 +300,66 @@ fun RelationUserPickerSheet(
                     else -> {
                         LazyColumn(
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(top = 2.dp, bottom = 20.dp),
                         ) {
-                            itemsIndexed(currentUsers, key = { index, user -> "${selectedTab.name}_${index}_${user.encryptUin}" }) { _, user ->
-                                Surface(
-                                    shape = RoundedCornerShape(16.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            itemsIndexed(
+                                currentUsers,
+                                key = { index, user -> "${selectedTab.name}_${index}_${user.encryptUin}" },
+                            ) { _, user ->
+                                Row(
                                     modifier =
                                         Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(16.dp))
-                                            .clickable { onSelectUser(user) },
+                                            .clickable { onSelectUser(user) }
+                                            .padding(horizontal = 20.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                                        contentAlignment = Alignment.Center,
                                     ) {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .size(40.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (user.avatarUrl.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = user.avatarUrl,
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Person,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                    modifier = Modifier.size(22.dp),
-                                                )
-                                            }
+                                        if (user.avatarUrl.isNotBlank()) {
+                                            AsyncImage(
+                                                model = user.avatarUrl,
+                                                contentDescription = null,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Person,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(22.dp),
+                                            )
                                         }
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = user.nick.ifBlank { "未知用户" },
-                                            style = MaterialTheme.typography.bodyLarge,
-                                            fontWeight = FontWeight.Medium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f),
-                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Text(
+                                        text = user.nick.ifBlank { "未知用户" },
+                                        style = MaterialTheme.typography.bodyLarge,
+                                        fontWeight = FontWeight.Medium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    if (selectedTab == RelationPickerTab.FANS && user.isFollow) {
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                        ) {
+                                            Text(
+                                                text = "互关",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
                                     }
                                 }
                             }
