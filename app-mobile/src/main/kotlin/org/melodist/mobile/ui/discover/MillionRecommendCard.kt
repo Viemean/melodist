@@ -31,6 +31,7 @@ private const val PHASE_OFFSET_MS = 10_000L // 与猜你喜欢对半错峰 10 �
 @Composable
 fun MillionRecommendCard(
     onRequireLogin: () -> Unit,
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val navController = LocalAppNavigation.current
@@ -54,8 +55,8 @@ fun MillionRecommendCard(
     }
 
     // 15 秒无序轮播，配置 4 秒初始错峰相位
-    LaunchedEffect(isForeground, pool50) {
-        if (!isForeground || pool50.size <= 1) return@LaunchedEffect
+    LaunchedEffect(isForeground, isPageVisible, pool50) {
+        if (!isForeground || !isPageVisible || pool50.size <= 1) return@LaunchedEffect
         delay(PHASE_OFFSET_MS)
         while (isActive) {
             delay(ROTATION_INTERVAL_MS)

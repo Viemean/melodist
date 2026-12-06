@@ -179,6 +179,10 @@ fun ArtistDetailScreen(
 ) {
     val navController = LocalAppNavigation.current
     val context = LocalContext.current
+    remember(context) {
+        FavoriteArtistsManager.init(context)
+        true
+    }
     val apiService = remember { MusicApiService() }
     val scope = rememberCoroutineScope()
 

@@ -26,7 +26,10 @@ import org.melodist.playback.PlaybackManager
 private const val ROTATION_INTERVAL_MS = 20_000L
 
 @Composable
-fun GuessRecommendCard(modifier: Modifier = Modifier) {
+fun GuessRecommendCard(
+    isPageVisible: Boolean = true,
+    modifier: Modifier = Modifier,
+) {
     val scope = rememberCoroutineScope()
     val guessSongs by GuessRecommendCacheManager.songsFlow.collectAsState()
     val isPlaying by PlaybackManager.isPlaying.collectAsState()
@@ -43,8 +46,8 @@ fun GuessRecommendCard(modifier: Modifier = Modifier) {
         }
     }
 
-    LaunchedEffect(isRadioMode, isForeground, guessSongs) {
-        if (isRadioMode || !isForeground || guessSongs.size <= 1) return@LaunchedEffect
+    LaunchedEffect(isRadioMode, isForeground, isPageVisible, guessSongs) {
+        if (isRadioMode || !isForeground || !isPageVisible || guessSongs.size <= 1) return@LaunchedEffect
         while (isActive) {
             delay(ROTATION_INTERVAL_MS)
             rotationState.advance()

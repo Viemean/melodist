@@ -20,6 +20,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
 import android.util.TypedValue
 import android.view.View
@@ -252,7 +253,51 @@ object MelodistWidgetUpdater {
     @Volatile
     private var lastWidgetProgressKey: String? = null
 
+    @Volatile
+    private var cachedStandardWidgetPresent: Boolean = false
+
+    @Volatile
+    private var lastStandardWidgetCheckElapsedMs: Long = 0L
+
+    @Volatile
+    private var cachedOriginWidgetInstalled: Boolean = false
+
+    @Volatile
+    private var lastOriginWidgetCheckElapsedMs: Long = 0L
+
+    private const val STANDARD_WIDGET_CACHE_TTL_MS = 10_000L
+    private const val ORIGIN_WIDGET_CACHE_TTL_MS = 30_000L
+
     private var coverLoadJob: Job? = null
+
+    fun invalidateWidgetPresenceCache() {
+        lastStandardWidgetCheckElapsedMs = 0L
+        lastOriginWidgetCheckElapsedMs = 0L
+    }
+
+    private fun hasStandardWidgetCached(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastStandardWidgetCheckElapsedMs > 0L && now - lastStandardWidgetCheckElapsedMs < STANDARD_WIDGET_CACHE_TTL_MS) {
+            return cachedStandardWidgetPresent
+        }
+        val manager = AppWidgetManager.getInstance(context)
+        val provider = ComponentName(context, MelodistWidgetProvider::class.java)
+        val present = manager.getAppWidgetIds(provider).isNotEmpty()
+        cachedStandardWidgetPresent = present
+        lastStandardWidgetCheckElapsedMs = now
+        return present
+    }
+
+    private fun isOriginWidgetInstalledCached(context: Context): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        if (lastOriginWidgetCheckElapsedMs > 0L && now - lastOriginWidgetCheckElapsedMs < ORIGIN_WIDGET_CACHE_TTL_MS) {
+            return cachedOriginWidgetInstalled
+        }
+        val installed = isOriginWidgetInstalled(context)
+        cachedOriginWidgetInstalled = installed
+        lastOriginWidgetCheckElapsedMs = now
+        return installed
+    }
 
     fun init(context: Context) {
         if (initialized) return
@@ -273,13 +318,20 @@ object MelodistWidgetUpdater {
         scope.launch {
             combine(
                 PlaybackManager.lyrics,
-                PlaybackManager.currentPositionMs,
+                PlaybackManager.currentPositionMs
+                    .map { pos -> if (pos <= 0L) 0L else (pos / 250L) * 250L }
+                    .distinctUntilChanged(),
                 PlaybackManager.currentLyricOffsetMs,
                 AppSettingsManager.settings
                     .map { it.showBilingualLyrics to it.islandLyricTransOnly }
                     .distinctUntilChanged(),
             ) { lyrics, positionMs, offsetMs, flags ->
                 if (powerManager?.isInteractive == false) {
+                    return@combine
+                }
+                val hasStandardWidget = hasStandardWidgetCached(appContext)
+                val hasOriginWidget = isOriginWidgetInstalledCached(appContext)
+                if (!hasStandardWidget && !hasOriginWidget) {
                     return@combine
                 }
                 val songMid =
@@ -289,10 +341,13 @@ object MelodistWidgetUpdater {
 
                 val manager = AppWidgetManager.getInstance(appContext)
                 val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
-                val allWidgetIds = manager.getAppWidgetIds(provider)
-                val hasOriginWidget = isOriginWidgetInstalled(appContext)
-                if (allWidgetIds.isEmpty() && !hasOriginWidget) {
-                    return@combine
+                val allWidgetIds = if (hasStandardWidget) manager.getAppWidgetIds(provider) else IntArray(0)
+                if (allWidgetIds.isEmpty()) {
+                    cachedStandardWidgetPresent = false
+                    lastStandardWidgetCheckElapsedMs = SystemClock.elapsedRealtime()
+                    if (!hasOriginWidget) {
+                        return@combine
+                    }
                 }
                 val expandedIds = findWidgetIdsByLayout(appContext, R.layout.widget_melodist_player_expanded)
                 val idsToUpdate = LinkedHashSet<Int>()
@@ -407,6 +462,16 @@ object MelodistWidgetUpdater {
         val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
         val targetIds = appWidgetIds ?: manager.getAppWidgetIds(provider)
         val hasOriginWidget = isOriginWidgetInstalled(appContext)
+        val now = SystemClock.elapsedRealtime()
+        if (appWidgetIds == null) {
+            cachedStandardWidgetPresent = targetIds.isNotEmpty()
+            lastStandardWidgetCheckElapsedMs = now
+        } else if (targetIds.isNotEmpty()) {
+            cachedStandardWidgetPresent = true
+            lastStandardWidgetCheckElapsedMs = now
+        }
+        cachedOriginWidgetInstalled = hasOriginWidget
+        lastOriginWidgetCheckElapsedMs = now
         if (targetIds.isEmpty() && !hasOriginWidget) return
 
         val currentSong = PlaybackManager.currentSong.value

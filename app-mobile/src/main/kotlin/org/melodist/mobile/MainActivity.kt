@@ -29,7 +29,6 @@ import org.melodist.data.DailyRecommendCacheManager
 import org.melodist.data.FavoriteArtistsManager
 import org.melodist.data.LocalMusicManager
 import org.melodist.data.UserLibraryCacheManager
-import org.melodist.data.UserSessionManager
 import org.melodist.data.WebDavManager
 import org.melodist.data.download.DownloadManager
 import org.melodist.mobile.ui.navigation.MainNavigationScreen
@@ -72,7 +71,6 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch(Dispatchers.Default) {
             DeviceAudioCapability.init(applicationContext)
         }
-        UserSessionManager.init(this)
         val appContext = applicationContext
         DailyRecommendCacheManager.init(this) { urls ->
             kotlinx.coroutines
@@ -101,12 +99,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
         }
-        org.melodist.data.AppSettingsManager
-            .init(this)
-        org.melodist.mobile.usb.UsbAttachComponentManager.setEnabled(
-            this,
-            org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect,
-        )
         UserLibraryCacheManager.init(this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -115,29 +107,53 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        PlaybackManager.init(this)
-        FavoriteArtistsManager.init(this)
-        WebDavManager.init(this)
-        LocalMusicManager.init(this)
-        DownloadManager.init(this)
         org.melodist.data.GuessRecommendCacheManager
             .init()
         org.melodist.data.GuessRecommendCacheManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
         org.melodist.data.RecommendFeedCacheManager
             .init(this)
-        org.melodist.data.MessageCenterCacheManager
-            .init(this)
         org.melodist.data.MillionRecommendCacheManager
             .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this)
-        org.melodist.data.SearchKeywordHistoryManager
-            .init(this)
-        org.melodist.mobile.connect.MobileConnectManager
-            .init(this)
-        org.melodist.mobile.mcp.McpServerManager
-            .init(this)
-        AppShortcuts.registerShortcuts(this)
+
+        val restoredMid =
+            PlaybackManager.currentSong.value
+                ?.songMid
+                .orEmpty()
+        if (restoredMid.startsWith("webdav_")) {
+            lifecycleScope.launch(Dispatchers.IO) { WebDavManager.init(appContext) }
+        } else if (restoredMid.startsWith("local_")) {
+            lifecycleScope.launch(Dispatchers.IO) { LocalMusicManager.init(appContext) }
+        }
+
+        lifecycleScope.launch(Dispatchers.IO) {
+            kotlinx.coroutines.delay(350)
+            org.melodist.mobile.usb.UsbAttachComponentManager.setEnabled(
+                appContext,
+                org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect,
+            )
+            AppShortcuts.registerShortcuts(appContext)
+        }
+
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(500)
+            withContext(Dispatchers.IO) {
+                FavoriteArtistsManager.init(appContext)
+                org.melodist.data.SearchKeywordHistoryManager
+                    .init(appContext)
+                WebDavManager.init(appContext)
+                LocalMusicManager.init(appContext)
+                DownloadManager.init(appContext)
+                org.melodist.data.MessageCenterCacheManager
+                    .init(appContext)
+            }
+            kotlinx.coroutines.delay(300)
+            org.melodist.mobile.connect.MobileConnectManager
+                .init(appContext)
+            org.melodist.mobile.mcp.McpServerManager
+                .init(appContext)
+        }
 
         if (UserSession.isLoggedIn) {
             lifecycleScope.launch(Dispatchers.IO) {

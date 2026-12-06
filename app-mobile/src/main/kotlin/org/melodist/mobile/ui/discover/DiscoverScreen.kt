@@ -48,6 +48,7 @@ fun DiscoverScreen(
     contentPadding: PaddingValues,
     onRequireLogin: () -> Unit,
     onOpenPlayer: () -> Unit = {},
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -115,11 +116,15 @@ fun DiscoverScreen(
                             firstKey = "hero_guess_card",
                             secondKey = "hero_million_card",
                             firstCard = { cardModifier ->
-                                GuessRecommendCard(modifier = cardModifier)
+                                GuessRecommendCard(
+                                    isPageVisible = isPageVisible,
+                                    modifier = cardModifier,
+                                )
                             },
                             secondCard = { cardModifier ->
                                 MillionRecommendCard(
                                     onRequireLogin = onRequireLogin,
+                                    isPageVisible = isPageVisible,
                                     modifier = cardModifier,
                                 )
                             },

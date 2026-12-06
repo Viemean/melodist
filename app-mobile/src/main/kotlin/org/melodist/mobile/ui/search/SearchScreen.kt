@@ -240,6 +240,12 @@ fun SearchScreen(
     val preloadedUserPlaylists = searchState.preloadedUserPlaylists
 
     val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
+    val searchContext = LocalContext.current
+    remember(searchContext) {
+        FavoriteArtistsManager.init(searchContext)
+        SearchKeywordHistoryManager.init(searchContext)
+        true
+    }
     val followedArtistMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
     var selectedPlaylistForAction by remember { mutableStateOf<Playlist?>(null) }
     var selectedAlbumForAction by remember { mutableStateOf<Album?>(null) }

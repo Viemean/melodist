@@ -29,6 +29,7 @@ private const val SONG_ROTATION_INTERVAL_MS = 20_000L
 fun FavoriteMusicCard(
     totalCount: Int,
     onCardClick: () -> Unit,
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val favoriteSongs by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()
@@ -43,8 +44,8 @@ fun FavoriteMusicCard(
         }
     }
 
-    LaunchedEffect(isForeground, favoriteSongs) {
-        if (!isForeground || favoriteSongs.size <= 1) return@LaunchedEffect
+    LaunchedEffect(isForeground, isPageVisible, favoriteSongs) {
+        if (!isForeground || !isPageVisible || favoriteSongs.size <= 1) return@LaunchedEffect
         while (isActive) {
             delay(SONG_ROTATION_INTERVAL_MS)
             rotationState.advance()

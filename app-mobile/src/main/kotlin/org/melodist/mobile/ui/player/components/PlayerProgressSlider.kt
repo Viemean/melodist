@@ -32,6 +32,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.melodist.playback.PlaybackManager
 
 /**
@@ -46,7 +48,6 @@ fun PlayerProgressSlider(
     modifier: Modifier = Modifier,
     textColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    val sliderPositionMs by PlaybackManager.currentPositionMs.collectAsState()
     val isFromCache by PlaybackManager.isCurrentTrackFromCache.collectAsState()
     val fileCacheFraction by PlaybackManager.fileCacheFraction.collectAsState()
     var isDraggingSlider by remember { mutableStateOf(false) }
@@ -54,18 +55,21 @@ fun PlayerProgressSlider(
     val interactionSource = remember { MutableInteractionSource() }
 
     val durationSafe = durationMs.coerceAtLeast(1L)
-    val currentPosSafe =
-        if (isDraggingSlider) {
-            (draggingSliderValue * durationSafe).toLong()
-        } else {
-            sliderPositionMs.coerceIn(0L, durationSafe)
-        }
-    val progressFraction = (currentPosSafe.toFloat() / durationSafe).coerceIn(0f, 1f)
-    val sliderState = remember { SliderState(progressFraction) }
-    LaunchedEffect(progressFraction) {
-        if (!isDraggingSlider) {
-            sliderState.value = progressFraction
-        }
+    val initialPosMs = PlaybackManager.currentPositionMs.value.coerceIn(0L, durationSafe)
+    val initialFraction = (initialPosMs.toFloat() / durationSafe).coerceIn(0f, 1f)
+    val sliderState = remember { SliderState(initialFraction) }
+    LaunchedEffect(durationSafe) {
+        PlaybackManager.currentPositionMs
+            .map { pos -> if (pos <= 0L) 0L else (pos / 250L) * 250L }
+            .distinctUntilChanged()
+            .collect { posMs ->
+                if (!isDraggingSlider) {
+                    val target = (posMs.coerceIn(0L, durationSafe).toFloat() / durationSafe).coerceIn(0f, 1f)
+                    if (sliderState.value != target) {
+                        sliderState.value = target
+                    }
+                }
+            }
     }
     // 磁盘缓存比例
     val actualCacheFraction = if (isFromCache) 1f else fileCacheFraction.coerceIn(0f, 1f)
@@ -81,21 +85,12 @@ fun PlayerProgressSlider(
         )
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = formatPlayerTime(currentPosSafe),
-                style = MaterialTheme.typography.bodySmall,
-                color = textColor,
-            )
-            Text(
-                text = formatPlayerTime(durationSafe),
-                style = MaterialTheme.typography.bodySmall,
-                color = textColor,
-            )
-        }
+        PlayerProgressTimeRow(
+            durationSafe = durationSafe,
+            isDraggingSlider = isDraggingSlider,
+            draggingSliderValue = draggingSliderValue,
+            textColor = textColor,
+        )
 
         Slider(
             state = sliderState,
@@ -133,8 +128,9 @@ fun PlayerProgressSlider(
                             .fillMaxWidth()
                             .height(24.dp),
                 ) {
+                    val currentFraction = (if (isDraggingSlider) draggingSliderValue else sliderState.value).coerceIn(0f, 1f)
                     val centerY = size.height / 2f
-                    val activeWidth = size.width * progressFraction
+                    val activeWidth = size.width * currentFraction
                     val cachedWidth = size.width * actualCacheFraction
 
                     // 未播放底轨
@@ -179,6 +175,43 @@ fun PlayerProgressSlider(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun PlayerProgressTimeRow(
+    durationSafe: Long,
+    isDraggingSlider: Boolean,
+    draggingSliderValue: Float,
+    textColor: Color,
+) {
+    val positionSeconds by remember {
+        PlaybackManager.currentPositionMs
+            .map { (it / 1000L).coerceAtLeast(0L) }
+            .distinctUntilChanged()
+    }.collectAsState(initial = (PlaybackManager.currentPositionMs.value / 1000L).coerceAtLeast(0L))
+
+    val currentPosSafe =
+        if (isDraggingSlider) {
+            (draggingSliderValue * durationSafe).toLong().coerceIn(0L, durationSafe)
+        } else {
+            (positionSeconds * 1000L).coerceIn(0L, durationSafe)
+        }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = formatPlayerTime(currentPosSafe),
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
+        )
+        Text(
+            text = formatPlayerTime(durationSafe),
+            style = MaterialTheme.typography.bodySmall,
+            color = textColor,
         )
     }
 }

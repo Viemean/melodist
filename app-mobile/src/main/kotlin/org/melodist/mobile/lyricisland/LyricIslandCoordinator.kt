@@ -16,11 +16,14 @@ import coil3.size.Precision
 import coil3.toBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -73,6 +76,7 @@ object LyricIslandCoordinator {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startCollecting() {
         collectJob?.cancel()
         collectJob =
@@ -85,7 +89,9 @@ object LyricIslandCoordinator {
                     ) { song, isPlaying, lyrics -> Triple(song, isPlaying, lyrics) }
                 val timingFlow =
                     combine(
-                        PlaybackManager.currentPositionMs,
+                        PlaybackManager.currentPositionMs
+                            .map { pos -> if (pos <= 0L) 0L else (pos / 200L) * 200L }
+                            .distinctUntilChanged(),
                         PlaybackManager.durationMs,
                         PlaybackManager.currentLyricOffsetMs,
                     ) { positionMs, durationMs, offsetMs -> Triple(positionMs, durationMs, offsetMs) }
@@ -99,22 +105,30 @@ object LyricIslandCoordinator {
                                 translationOnly = it.islandLyricTransOnly,
                             )
                         }.distinctUntilChanged()
-                combine(trackFlow, timingFlow, settingsFlow) { track, timing, lyricSettings ->
-                    PlaybackSnapshotInput(
-                        song = track.first,
-                        isPlaying = track.second,
-                        lyrics = track.third,
-                        positionMs = timing.first,
-                        durationMs = timing.second,
-                        offsetMs = timing.third,
-                        liveUpdateEnabled = lyricSettings.liveUpdateEnabled,
-                        hyperSuperIslandEnabled = lyricSettings.hyperSuperIslandEnabled,
-                        showBilingualLyrics = lyricSettings.showBilingualLyrics,
-                        translationOnly = lyricSettings.translationOnly,
-                    )
-                }.collect { input ->
-                    handlePlaybackUpdate(input)
-                }
+                settingsFlow
+                    .flatMapLatest { lyricSettings ->
+                        if (!lyricSettings.liveUpdateEnabled && !lyricSettings.hyperSuperIslandEnabled) {
+                            appContext?.let { dismissAll(it) }
+                            emptyFlow()
+                        } else {
+                            combine(trackFlow, timingFlow) { track, timing ->
+                                PlaybackSnapshotInput(
+                                    song = track.first,
+                                    isPlaying = track.second,
+                                    lyrics = track.third,
+                                    positionMs = timing.first,
+                                    durationMs = timing.second,
+                                    offsetMs = timing.third,
+                                    liveUpdateEnabled = lyricSettings.liveUpdateEnabled,
+                                    hyperSuperIslandEnabled = lyricSettings.hyperSuperIslandEnabled,
+                                    showBilingualLyrics = lyricSettings.showBilingualLyrics,
+                                    translationOnly = lyricSettings.translationOnly,
+                                )
+                            }
+                        }
+                    }.collect { input ->
+                        handlePlaybackUpdate(input)
+                    }
             }
     }
 

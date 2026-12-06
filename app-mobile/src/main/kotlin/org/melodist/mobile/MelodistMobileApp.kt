@@ -9,6 +9,10 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
@@ -16,6 +20,8 @@ import java.util.concurrent.TimeUnit
 class MelodistMobileApp :
     Application(),
     SingletonImageLoader.Factory {
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     override fun onCreate() {
         super.onCreate()
         org.melodist.api.ApiLogger.logger = { priority, tag, message, throwable ->
@@ -42,8 +48,10 @@ class MelodistMobileApp :
             .init(this)
         org.melodist.data.LyricCacheManager
             .init(this)
-        org.melodist.playback.AudioQualityAuditor
-            .cleanOrphanProbeFiles(this)
+        appScope.launch {
+            org.melodist.playback.AudioQualityAuditor
+                .cleanOrphanProbeFiles(this@MelodistMobileApp)
+        }
         org.melodist.data.AppSettingsManager.imageCacheClearAction = {
             try {
                 SingletonImageLoader.get(this@MelodistMobileApp).diskCache?.clear()
@@ -56,7 +64,7 @@ class MelodistMobileApp :
         org.melodist.data.UserSessionManager
             .init(this)
         org.melodist.playback.PlaybackManager
-            .init(this)
+            .init(this, deferEngineInit = true)
         org.melodist.mobile.coloros.ColorOsLyricBridge
             .init()
         org.melodist.mobile.lyricisland.LyricIslandCoordinator
@@ -109,7 +117,7 @@ class MelodistMobileApp :
             }.memoryCache {
                 MemoryCache
                     .Builder()
-                    .maxSizePercent(context, 0.25)
+                    .maxSizePercent(context, 0.15)
                     .build()
             }.diskCache {
                 DiskCache

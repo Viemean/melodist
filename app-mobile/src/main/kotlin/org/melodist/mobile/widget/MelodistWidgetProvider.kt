@@ -15,8 +15,22 @@ import org.melodist.playback.PlaybackManager
 class MelodistWidgetProvider : AppWidgetProvider() {
     override fun onEnabled(context: Context) {
         super.onEnabled(context)
+        MelodistWidgetUpdater.invalidateWidgetPresenceCache()
         MelodistWidgetUpdater.init(context)
         MelodistWidgetUpdater.updateAllWidgets(context)
+    }
+
+    override fun onDisabled(context: Context) {
+        super.onDisabled(context)
+        MelodistWidgetUpdater.invalidateWidgetPresenceCache()
+    }
+
+    override fun onDeleted(
+        context: Context,
+        appWidgetIds: IntArray,
+    ) {
+        super.onDeleted(context, appWidgetIds)
+        MelodistWidgetUpdater.invalidateWidgetPresenceCache()
     }
 
     override fun onUpdate(

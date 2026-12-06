@@ -85,6 +85,7 @@ import org.melodist.playback.PlaybackManager
 fun LibraryScreen(
     contentPadding: PaddingValues,
     onOpenPlaylist: (Playlist) -> Unit,
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -139,8 +140,13 @@ fun LibraryScreen(
             }
         }
 
-    LaunchedEffect(userProfile.uin, isLoggedIn) {
-        if (isLoggedIn) {
+    var hasBeenVisible by remember { mutableStateOf(isPageVisible) }
+    LaunchedEffect(isPageVisible) {
+        if (isPageVisible) hasBeenVisible = true
+    }
+
+    LaunchedEffect(userProfile.uin, isLoggedIn, hasBeenVisible) {
+        if (isLoggedIn && hasBeenVisible) {
             UserLibraryCacheManager.loadLibrary(apiService, forceRefresh = false)
             if (UserLibraryCacheManager.favoriteSongsFlow.value.isEmpty()) {
                 UserLibraryCacheManager.loadFavoriteSongs(apiService, forceRefresh = false)
@@ -186,6 +192,7 @@ fun LibraryScreen(
                                     )
                                 onOpenPlaylist(favPlaylist)
                             },
+                            isPageVisible = isPageVisible,
                             modifier = cardModifier,
                         )
                     },
@@ -194,6 +201,7 @@ fun LibraryScreen(
                             onCardClick = {
                                 navigation.navigateToFavoriteAlbums()
                             },
+                            isPageVisible = isPageVisible,
                             modifier = cardModifier,
                         )
                     },

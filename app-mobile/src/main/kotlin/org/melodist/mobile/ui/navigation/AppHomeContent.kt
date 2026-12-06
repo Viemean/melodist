@@ -491,12 +491,14 @@ internal fun AppHomeContent(
                     .fillMaxWidth()
                     .weight(1f),
         ) { page ->
+            val isPageVisible = pagerState.currentPage == page
             when (HomeFilter.entries[page]) {
                 HomeFilter.Discover -> {
                     DiscoverScreen(
                         contentPadding = innerPadding,
                         onRequireLogin = onOpenLogin,
                         onOpenPlayer = onOpenPlayer,
+                        isPageVisible = isPageVisible,
                     )
                 }
 
@@ -504,6 +506,7 @@ internal fun AppHomeContent(
                     LibraryScreen(
                         contentPadding = innerPadding,
                         onOpenPlaylist = { playlist -> navController.navigateToPlaylist(playlist) },
+                        isPageVisible = isPageVisible,
                     )
                 }
 

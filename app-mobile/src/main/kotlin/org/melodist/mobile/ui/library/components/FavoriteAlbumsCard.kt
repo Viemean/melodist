@@ -27,6 +27,7 @@ private const val ALBUM_PHASE_OFFSET_MS = 10_000L
 @Composable
 fun FavoriteAlbumsCard(
     onCardClick: () -> Unit,
+    isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
@@ -43,8 +44,8 @@ fun FavoriteAlbumsCard(
     }
 
     // 15 秒无序轮播定时器（错峰 4 秒，前台时执行）
-    LaunchedEffect(isForeground, favoriteAlbums) {
-        if (!isForeground || favoriteAlbums.size <= 1) return@LaunchedEffect
+    LaunchedEffect(isForeground, isPageVisible, favoriteAlbums) {
+        if (!isForeground || !isPageVisible || favoriteAlbums.size <= 1) return@LaunchedEffect
         delay(ALBUM_PHASE_OFFSET_MS)
         while (isActive) {
             delay(ALBUM_ROTATION_INTERVAL_MS)
