@@ -30,6 +30,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -65,6 +66,10 @@ fun SettingsStorageSection(
     var isCleaningCache by remember { mutableStateOf(false) }
     var showDownloadDirDialog by remember { mutableStateOf(false) }
     var showLyricSaveModeDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(context) {
+        AppSettingsManager.refreshCacheUsage(context)
+    }
 
     Column(modifier = modifier) {
         SettingsGroupTitle(title = "下载与存储")

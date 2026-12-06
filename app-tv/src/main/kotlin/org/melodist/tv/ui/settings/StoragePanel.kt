@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,12 +30,13 @@ import org.melodist.tv.ui.theme.toMonetContainer
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
 fun StoragePanel(menuRequester: FocusRequester) {
+    val context = LocalContext.current
     val cacheUsage by AppSettingsManager.cacheUsage.collectAsState()
     val scrollState = rememberScrollState()
     var statusFeedback by remember { mutableStateOf("") }
 
-    LaunchedEffect(Unit) {
-        AppSettingsManager.calculateCacheUsage()
+    LaunchedEffect(context) {
+        AppSettingsManager.refreshCacheUsage(context)
     }
 
     val surfaceColor = LocalMonetSurface.current

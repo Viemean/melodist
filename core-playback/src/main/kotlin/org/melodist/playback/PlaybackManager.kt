@@ -742,6 +742,9 @@ object PlaybackManager {
                 withContext(Dispatchers.Main.immediate) {
                     ensureEngineReady(appCtx)
                 }
+                delay(1200L)
+                org.melodist.data.AppSettingsManager
+                    .refreshCacheUsage(appCtx)
             }
     }
 
