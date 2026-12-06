@@ -166,7 +166,7 @@ fun MiniPlayerBar(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 6.dp)
+                .padding(horizontal = 16.dp, vertical = 6.dp)
                 .height(58.dp)
                 .pointerInput(Unit) {
                     detectDragGestures(

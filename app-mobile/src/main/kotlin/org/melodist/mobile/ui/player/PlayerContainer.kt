@@ -251,7 +251,7 @@ fun PlayerContainer(
                         val navBars = WindowInsets.navigationBars.asPaddingValues()
                         val layoutDir = LocalLayoutDirection.current
                         val navBottom = navBars.calculateBottomPadding()
-                        val safeBottomPadding = maxOf(navBottom, 10.dp)
+                        val safeBottomPadding = maxOf(navBottom + 6.dp, 18.dp)
 
                         Box(
                             modifier =
