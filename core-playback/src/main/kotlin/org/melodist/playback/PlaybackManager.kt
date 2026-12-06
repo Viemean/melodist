@@ -769,7 +769,7 @@ object PlaybackManager {
             }
         }
         if (exoPlayer == null) {
-            playerPipeline.buildExoPlayer(appCtx)
+            playerPipeline.getOrCreatePlayer(appCtx)
             _isPlaying.value = false
             progressTracker.start()
         } else {
