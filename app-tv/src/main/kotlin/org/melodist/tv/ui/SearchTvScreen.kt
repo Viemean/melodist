@@ -96,6 +96,11 @@ fun SearchTvScreen(
 
     var isSearching by remember { mutableStateOf(false) }
     var isLoadingMore by remember { mutableStateOf(false) }
+    val searchContext = androidx.compose.ui.platform.LocalContext.current
+    remember(searchContext) {
+        SearchKeywordHistoryManager.init(searchContext)
+        true
+    }
     var historyKeywords by remember { mutableStateOf(SearchKeywordHistoryManager.getKeywords()) }
 
     var searchJob by remember { mutableStateOf<Job?>(null) }

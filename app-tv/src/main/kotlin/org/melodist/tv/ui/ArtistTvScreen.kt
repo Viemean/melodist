@@ -80,6 +80,11 @@ fun ArtistTvScreen(
 
     var selectedSongForDialog by remember { mutableStateOf<Song?>(null) }
 
+    val artistContext = androidx.compose.ui.platform.LocalContext.current
+    remember(artistContext) {
+        FavoriteArtistsManager.init(artistContext)
+        true
+    }
     val followedMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
     val isFollowed = followedMids.contains(artistMid)
 

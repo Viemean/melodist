@@ -1,9 +1,10 @@
 package org.melodist.tv.ui.components
 
 import android.util.Log
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -94,6 +95,7 @@ object HomeCardsCache {
 fun HomeCoreTracksRow(
     cardWidth: Dp = 260.dp,
     favoriteCount: Int? = null,
+    isRowVisible: Boolean = true,
     trackFocusRequester: FocusRequester? = null,
     upFocusRequester: FocusRequester? = null,
     downFocusRequester: FocusRequester? = null,
@@ -197,21 +199,12 @@ fun HomeCoreTracksRow(
                 Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
-
-        // 最近播放：后台静默同步云端记录
-        launch {
-            try {
-                org.melodist.data.RecentPlaybackManager
-                    .syncFromCloud(force = false)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
-            }
-        }
     }
 
-    // 20 秒固定轮换定时器：各个卡片从自身的候选池中随机换到下一张（仅当池大小 > 1 时触发，无网/单项静止）
-    LaunchedEffect(favSongs.size, dailySongs.size, radarSongs.size, millionSongs.size, playlistItems.size, albumItems.size) {
+    // 30 秒轮换定时器：仅在轨道可见时错峰逐张切换，避免同帧并发解码掉帧
+    LaunchedEffect(isRowVisible, favSongs.size, dailySongs.size, radarSongs.size, millionSongs.size, playlistItems.size, albumItems.size) {
+        if (!isRowVisible) return@LaunchedEffect
+
         fun pickNextRandom(
             current: Int,
             size: Int,
@@ -228,22 +221,28 @@ fun HomeCoreTracksRow(
             delay(30_000L)
             if (!isPlayingRadar && radarSongs.size > 1) {
                 radarIndex = pickNextRandom(radarIndex, radarSongs.size)
+                delay(250L)
             }
             if (dailySongs.size > 1) {
                 dailyIndex = pickNextRandom(dailyIndex, dailySongs.size)
+                delay(250L)
             }
             if (favSongs.size > 1) {
                 favIndex = pickNextRandom(favIndex, favSongs.size)
+                delay(250L)
             }
             if (millionSongs.size > 1) {
                 millionIndex = pickNextRandom(millionIndex, millionSongs.size)
+                delay(250L)
             }
             val recentCandidates = recentSongs.take(15)
             if (recentCandidates.size > 1) {
                 recentIndex = pickNextRandom(recentIndex, recentCandidates.size)
+                delay(250L)
             }
             if (playlistItems.size > 1) {
                 playlistIndex = pickNextRandom(playlistIndex, playlistItems.size)
+                delay(250L)
             }
             if (albumItems.size > 1) {
                 albumIndex = pickNextRandom(albumIndex, albumItems.size)
@@ -385,17 +384,15 @@ fun HomeCoreTracksRow(
         )
 
         var focusedCardIndex by remember { mutableIntStateOf(initialFocusedIndex) }
-        val scrollState = rememberScrollState()
+        val rowState = rememberLazyListState()
 
-        Row(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(scrollState)
-                    .padding(start = 14.dp, end = 32.dp, top = 14.dp, bottom = 14.dp),
+        LazyRow(
+            state = rowState,
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(start = 14.dp, end = 32.dp, top = 14.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(22.dp),
         ) {
-            cardItems.forEachIndexed { index, item ->
+            itemsIndexed(cardItems, key = { _, item -> item.id }) { index, item ->
                 RotatingTrackCard(
                     item = item,
                     cardWidth = cardWidth,
@@ -417,8 +414,6 @@ fun HomeCoreTracksRow(
                                 if (downFocusRequester != null) {
                                     down = downFocusRequester
                                 }
-                                left = if (index > 0) cardRequesters[index - 1] else cardRequesters.last()
-                                right = if (index < cardItems.size - 1) cardRequesters[index + 1] else cardRequesters.first()
                             },
                     onFocusChanged = { focused ->
                         if (focused) {

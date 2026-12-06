@@ -103,6 +103,10 @@ fun HomeTvScreen(
         }
 
     val scrollState = rememberScrollState(initial = HomeFocusMemory.scrollPosition)
+    var hasFeedRowFocused by remember { mutableStateOf(HomeFocusMemory.lastTarget is HomeFocusTarget.FeedCard) }
+    val isFeedRowVisible by remember(scrollState) {
+        derivedStateOf { hasFeedRowFocused || scrollState.value > 80 }
+    }
 
     LaunchedEffect(scrollState.value) {
         if (scrollState.value > 0 || HomeFocusMemory.hasUserNavigated) {
@@ -111,9 +115,6 @@ fun HomeTvScreen(
     }
 
     LaunchedEffect(Unit) {
-        if (UserSession.isLoggedIn) {
-            PlaybackManager.syncFavoriteSongsAsync()
-        }
         if (!HomeFocusMemory.hasUserNavigated) {
             navTabRequesters.firstOrNull()?.requestFocus()
         } else {
@@ -143,6 +144,10 @@ fun HomeTvScreen(
             }
         }
     }
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    var isRadarLoading by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -204,15 +209,11 @@ fun HomeTvScreen(
                 onFavoriteClick = { PlaybackManager.toggleCurrentSongFavorite() },
             )
 
-            val context = androidx.compose.ui.platform.LocalContext.current
-            val coroutineScope = rememberCoroutineScope()
-
-            var isRadarLoading by remember { mutableStateOf(false) }
-
             // 推荐与分类轨道
             HomeCoreTracksRow(
                 cardWidth = metrics.trackCardWidth,
                 favoriteCount = favoriteCount,
+                isRowVisible = true,
                 trackFocusRequester = coreRowRequester,
                 upFocusRequester = heroCardRequester,
                 downFocusRequester = feedRowRequester,
@@ -259,11 +260,13 @@ fun HomeTvScreen(
             // 推荐轨道（包含“听 xxx 的也喜欢听”轮换与就地播放）
             org.melodist.tv.ui.components.FeedRecommendRow(
                 cardWidth = metrics.trackCardWidth,
+                isRowVisible = isFeedRowVisible,
                 rowFocusRequester = feedRowRequester,
                 upFocusRequester = coreRowRequester,
                 cardRequesters = feedCardRequesters,
                 initialFocusedIndex = initialFeedIndex,
                 onCardFocused = { index ->
+                    hasFeedRowFocused = true
                     HomeFocusMemory.lastTarget = HomeFocusTarget.FeedCard(index)
                     HomeFocusMemory.lastFeedIndex = index
                     HomeFocusMemory.hasUserNavigated = true

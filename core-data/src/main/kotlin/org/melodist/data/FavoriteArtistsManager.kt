@@ -27,6 +27,7 @@ object FavoriteArtistsManager {
     val followedArtistMids: StateFlow<Set<String>> = _followedArtistMids.asStateFlow()
 
     fun init(context: Context) {
+        if (appContext != null) return
         val appCtx = context.applicationContext
         appContext = appCtx
         try {

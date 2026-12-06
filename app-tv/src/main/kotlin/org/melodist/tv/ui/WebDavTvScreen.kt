@@ -51,6 +51,11 @@ fun WebDavTvScreen(
     val scope = rememberCoroutineScope()
     val webDavService = remember { WebDavService() }
 
+    val webDavContext = androidx.compose.ui.platform.LocalContext.current
+    remember(webDavContext) {
+        WebDavManager.init(webDavContext)
+        true
+    }
     var currentServer by remember { mutableStateOf(WebDavManager.getActiveServer()) }
     var currentPath by remember { mutableStateOf(currentServer?.rootPath?.ifBlank { "/" } ?: "/") }
     var pathHistory by remember { mutableStateOf<List<String>>(listOf(currentPath)) }

@@ -260,7 +260,6 @@ object AppSettingsManager {
             appContext = app
             prefs = app.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
             loadSettings()
-            refreshCacheUsage()
             cleanStaleInstallersAsync()
         }
     }

@@ -68,7 +68,9 @@ object DailyRecommendCacheManager {
         val cDir = appContext.cacheDir
         cacheDirectory = cDir
         this.preloader = preloader
-        cleanupOldCacheFiles(getUtc8DateString())
+        scope.launch {
+            cleanupOldCacheFiles(getUtc8DateString())
+        }
         loadFromDisk()
 
         if (!isObservingUser) {

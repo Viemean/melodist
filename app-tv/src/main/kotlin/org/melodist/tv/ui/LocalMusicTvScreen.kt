@@ -63,6 +63,10 @@ fun LocalMusicTvScreen(
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
+    remember(context) {
+        LocalMusicManager.init(context)
+        true
+    }
     val metrics = rememberTvWindowMetrics()
     val scope = rememberCoroutineScope()
 

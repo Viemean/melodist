@@ -54,7 +54,9 @@ object MillionRecommendCacheManager {
     fun init(context: Context) {
         val appContext = context.applicationContext
         cacheDirectory = appContext.cacheDir
-        cleanupOldCacheFiles(DailyRecommendCacheManager.getUtc8DateString())
+        scope.launch {
+            cleanupOldCacheFiles(DailyRecommendCacheManager.getUtc8DateString())
+        }
         loadFromDisk()
         startObserverAndLoop()
     }

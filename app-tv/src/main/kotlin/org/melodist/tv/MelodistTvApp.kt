@@ -10,7 +10,10 @@ import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.memory.MemoryCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import org.melodist.tv.tcl.TclBeidouBridge
@@ -42,12 +45,12 @@ class MelodistTvApp :
         }
         org.melodist.data.AppSettingsManager
             .init(this)
-        org.melodist.data.ListeningStatsManager
-            .init(this)
         org.melodist.data.LyricCacheManager
             .init(this)
-        org.melodist.playback.AudioQualityAuditor
-            .cleanOrphanProbeFiles(this)
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            org.melodist.playback.AudioQualityAuditor
+                .cleanOrphanProbeFiles(this@MelodistTvApp)
+        }
         TclBeidouBridge.init()
         org.melodist.data.AppSettingsManager.imageCacheClearAction = {
             try {

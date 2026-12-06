@@ -33,10 +33,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
+import org.melodist.model.CoverUrlResolver
 import org.melodist.tv.ui.theme.LocalMonetSurface
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.MonetColorExtractor
+import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
 import org.melodist.tv.ui.theme.toMonetContainer
 
 /**
@@ -64,6 +66,7 @@ fun RotatingTrackCard(
     modifier: Modifier = Modifier,
     slotIndex: Int = 0,
     showPlayButton: Boolean = true,
+    loadMedia: Boolean = true,
     onFocusChanged: (Boolean) -> Unit = {},
     onClick: () -> Unit,
 ) {
@@ -82,11 +85,23 @@ fun RotatingTrackCard(
     )
 
     val context = LocalContext.current
+    val isLowPerformanceTv = rememberIsLowPerformanceTv()
+    val monetCoverUrl =
+        remember(item.coverUrl, isLowPerformanceTv) {
+            if (item.coverUrl.isBlank() || item.coverUrl.startsWith("/") || item.coverUrl.startsWith("file://")) {
+                item.coverUrl
+            } else {
+                CoverUrlResolver.upgradeTvCoverUrl(
+                    item.coverUrl,
+                    if (isLowPerformanceTv) 800 else 1200,
+                )
+            }
+        }
     var dynamicCoverColor by remember { mutableStateOf<Color?>(null) }
-    LaunchedEffect(item.coverUrl) {
-        if (item.coverUrl.isNotBlank()) {
+    LaunchedEffect(monetCoverUrl, loadMedia) {
+        if (loadMedia && monetCoverUrl.isNotBlank()) {
             kotlinx.coroutines.delay((slotIndex % 6) * 35L)
-            dynamicCoverColor = MonetColorExtractor.extractFromUrl(context, item.coverUrl)
+            dynamicCoverColor = MonetColorExtractor.extractFromUrl(context, monetCoverUrl)
         }
     }
 
@@ -214,7 +229,7 @@ fun RotatingTrackCard(
                 ) { currentItem ->
                     // 封面占比由 64% (max 175dp) 提升至 80% (max 240dp)
                     val singleSize = (cardWidth * 0.80f).coerceIn(160.dp, 240.dp)
-                    if (currentItem.coverUrl.isNotBlank() || currentItem.albumMid.isNotBlank()) {
+                    if (loadMedia && (currentItem.coverUrl.isNotBlank() || currentItem.albumMid.isNotBlank())) {
                         MelodistElevatedCover(
                             coverUrl = currentItem.coverUrl,
                             albumMid = currentItem.albumMid,

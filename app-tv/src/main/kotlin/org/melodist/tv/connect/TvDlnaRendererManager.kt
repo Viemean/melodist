@@ -121,7 +121,9 @@ object TvDlnaRendererManager : DlnaDmrHandler {
         appContext = ctx
         udn = loadOrCreateUdn(ctx)
         _deviceName.value = resolveFriendlyName()
-        cachedIconPngBytes = loadLauncherIconPngBytes(ctx)
+        scope.launch(Dispatchers.IO) {
+            cachedIconPngBytes = loadLauncherIconPngBytes(ctx)
+        }
 
         registerTrackEndedInterceptor()
         observeSettings()

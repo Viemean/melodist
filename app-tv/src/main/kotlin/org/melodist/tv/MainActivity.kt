@@ -137,6 +137,9 @@ class MainActivity : ComponentActivity() {
     private var isInitialSessionChecked = false
     private var lastSessionCheckTime = 0L
 
+    @Volatile
+    private var isSessionCheckInFlight = false
+
     private val screenPowerReceiver =
         object : BroadcastReceiver() {
             override fun onReceive(
@@ -167,6 +170,8 @@ class MainActivity : ComponentActivity() {
         if (!force && isInitialSessionChecked && (now - lastSessionCheckTime < 6 * 3600 * 1000L)) {
             return
         }
+        if (!force && isSessionCheckInFlight) return
+        isSessionCheckInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
                 val ok = MusicApiService().refreshCurrentUserProfile()
@@ -184,6 +189,8 @@ class MainActivity : ComponentActivity() {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 android.util.Log.w("MelodistTV", "Failed to refresh user profile from $source", e)
+            } finally {
+                isSessionCheckInFlight = false
             }
         }
     }
@@ -219,19 +226,8 @@ class MainActivity : ComponentActivity() {
                 addAction(Intent.ACTION_SCREEN_ON)
             }
         registerReceiver(screenPowerReceiver, filter)
-        DeviceAudioCapability.init(this)
         UserSessionManager.init(this)
         PlaybackManager.init(this)
-        org.melodist.data.FavoriteArtistsManager
-            .init(this)
-        org.melodist.data.SearchKeywordHistoryManager
-            .init(this)
-        org.melodist.data.WebDavManager
-            .init(this)
-        org.melodist.data.LocalMusicManager
-            .init(this)
-        org.melodist.data.AppSettingsManager
-            .init(this)
         org.melodist.data.DailyRecommendCacheManager
             .init(this)
         org.melodist.data.MillionRecommendCacheManager
@@ -243,9 +239,26 @@ class MainActivity : ComponentActivity() {
         org.melodist.data.RecentPlaybackManager
             .init(this)
         ScreenSaverManager.init()
-        TvConnectManager.init(this)
-        org.melodist.tv.connect.TvDlnaRendererManager
-            .init(this)
+        val appCtx = applicationContext
+        lifecycleScope.launch(Dispatchers.IO) {
+            DeviceAudioCapability.init(appCtx)
+            val restoredSong = PlaybackManager.currentSong.value
+            if (restoredSong != null) {
+                if (restoredSong.songMid.startsWith("webdav_")) {
+                    org.melodist.data.WebDavManager
+                        .init(appCtx)
+                } else if (restoredSong.songMid.startsWith("local_")) {
+                    org.melodist.data.LocalMusicManager
+                        .init(appCtx)
+                }
+            }
+        }
+        lifecycleScope.launch {
+            kotlinx.coroutines.delay(800L)
+            TvConnectManager.init(appCtx)
+            org.melodist.tv.connect.TvDlnaRendererManager
+                .init(appCtx)
+        }
         checkAndRequestStoragePermissions()
 
         val connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
@@ -417,6 +430,7 @@ class MainActivity : ComponentActivity() {
                                             navigateTo(TvScreenDestination.LocalMusic)
                                         },
                                         onNavigateToConnect = {
+                                            TvConnectManager.init(applicationContext)
                                             navigateTo(TvScreenDestination.Connect)
                                         },
                                         onNavigateToDetail = { categoryId ->
