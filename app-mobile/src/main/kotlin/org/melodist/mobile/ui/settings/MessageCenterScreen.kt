@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -47,6 +48,12 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
@@ -60,13 +67,13 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -83,17 +90,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
+import org.melodist.api.UserProfile
 import org.melodist.api.UserSession
 import org.melodist.api.getFansList
 import org.melodist.api.getPrivateMessages
@@ -110,6 +120,7 @@ import org.melodist.model.NewSongFeedItem
 import org.melodist.model.NoticeMessageItem
 import org.melodist.model.PrivateMessageItem
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
@@ -150,8 +161,27 @@ fun MessageCenterScreen(
     val selectedTab = MessageCenterTab.entries[pagerState.currentPage]
     var selectedSession by remember { mutableStateOf<MessageSession?>(null) }
     var renderedSession by remember { mutableStateOf<MessageSession?>(null) }
+    var sessionNeedsSyncOnClose by remember { mutableStateOf(false) }
     if (selectedSession != null) {
         renderedSession = selectedSession
+    }
+    val openSession: (MessageSession) -> Unit = { session ->
+        sessionNeedsSyncOnClose = session.unreadCount > 0
+        selectedSession = session
+    }
+    val closeSession: () -> Unit = {
+        val shouldSync = sessionNeedsSyncOnClose
+        sessionNeedsSyncOnClose = false
+        selectedSession = null
+        if (shouldSync) {
+            scope.launch {
+                MessageCenterCacheManager.refreshSessions(
+                    apiService = apiService,
+                    forceRefresh = true,
+                    silent = true,
+                )
+            }
+        }
     }
     val sessionBackAnimatable = remember { Animatable(0f) }
     var isSessionPredictiveBackCommit by remember { mutableStateOf(false) }
@@ -190,8 +220,7 @@ fun MessageCenterScreen(
             }
             isSessionPredictiveBackCommit = true
             sessionBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
-            selectedSession = null
-            scope.launch { MessageCenterCacheManager.refreshSessions(apiService, forceRefresh = true) }
+            closeSession()
         } catch (_: CancellationException) {
             isSessionPredictiveBackCommit = false
             sessionBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
@@ -408,7 +437,7 @@ fun MessageCenterScreen(
                                 DirectSessionTabContent(
                                     sessions = cacheState.sessions,
                                     isLoading = cacheState.sessionsLoading,
-                                    onSessionClick = { selectedSession = it },
+                                    onSessionClick = openSession,
                                     onSessionLongClick = { pendingDeleteSession = it },
                                     onStartNewChat = { showStartChatSheet = true },
                                 )
@@ -445,10 +474,8 @@ fun MessageCenterScreen(
                     apiService = apiService,
                     linkCallbacks = linkCallbacks,
                     onOpenWebPage = { url, title -> webViewTarget = url to title },
-                    onBack = {
-                        selectedSession = null
-                        scope.launch { MessageCenterCacheManager.refreshSessions(apiService, forceRefresh = true) }
-                    },
+                    onMessageSent = { sessionNeedsSyncOnClose = true },
+                    onBack = closeSession,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -575,7 +602,7 @@ fun MessageCenterScreen(
                             session.user?.encryptUin == relationUser.encryptUin ||
                                 session.user?.uin == relationUser.encryptUin
                         }
-                    selectedSession =
+                    openSession(
                         existing
                             ?: MessageSession(
                                 sessionId = "",
@@ -587,7 +614,8 @@ fun MessageCenterScreen(
                                         avatarUrl = relationUser.avatarUrl,
                                         isConcern = if (relationUser.isFollow) 1 else 0,
                                     ),
-                            )
+                            ),
+                    )
                 },
             )
         }
@@ -1027,8 +1055,7 @@ private fun NoticeMessageList(
             val expandedMap = remember { mutableStateMapOf<String, Boolean>() }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(vertical = 4.dp),
             ) {
                 itemsIndexed(items, key = { index, item -> "${index}_${item.id}_${item.seq}_${item.timeSec}" }) { index, item ->
                     val itemKey = "${index}_${item.id}_${item.seq}_${item.timeSec}"
@@ -1068,31 +1095,26 @@ private fun NoticeMessageList(
                         } else {
                             null
                         }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                        modifier =
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(20.dp))
-                                .then(
-                                    if (onCardClick != null || onCardLongClick != null) {
-                                        Modifier.combinedClickable(
-                                            onClick = { onCardClick?.invoke() },
-                                            onLongClick = onCardLongClick,
-                                        )
-                                    } else {
-                                        Modifier
-                                    },
-                                ),
-                    ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
-                            modifier = Modifier.padding(16.dp),
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .then(
+                                        if (onCardClick != null || onCardLongClick != null) {
+                                            Modifier.combinedClickable(
+                                                onClick = { onCardClick?.invoke() },
+                                                onLongClick = onCardLongClick,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ).padding(horizontal = 16.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.Top,
                         ) {
                             AvatarImage(
                                 url = item.user?.avatarUrl?.takeIf { it.isNotBlank() } ?: item.picUrl,
-                                size = 42.dp,
+                                size = 44.dp,
                                 fallbackIcon = Icons.Rounded.Notifications,
                             )
                             Spacer(modifier = Modifier.width(12.dp))
@@ -1108,14 +1130,15 @@ private fun NoticeMessageList(
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = formatMessageTime(item.timeSec),
+                                        text = formatSessionTime(item.timeSec),
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                     )
                                 }
                                 if (item.title.isNotBlank() && item.user?.nick?.isNotBlank() == true) {
-                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Spacer(modifier = Modifier.height(3.dp))
                                     Text(
                                         text = item.title,
                                         style = MaterialTheme.typography.bodySmall,
@@ -1177,18 +1200,30 @@ private fun NoticeMessageList(
                                 }
                                 if (item.repliedContent.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Surface(
-                                        shape = RoundedCornerShape(12.dp),
-                                        color = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                        modifier = Modifier.fillMaxWidth(),
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
                                     ) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .width(2.5.dp)
+                                                    .height(14.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)),
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = item.repliedContent,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = if (isExpanded) Int.MAX_VALUE else 2,
                                             overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                         )
                                     }
                                 }
@@ -1223,34 +1258,28 @@ private fun DirectSessionTabContent(
             else -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 88.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(top = 6.dp, bottom = 92.dp),
                 ) {
-                    itemsIndexed(sessions, key = { index, session -> "${index}_${session.sessionId}" }) { _, session ->
+                    itemsIndexed(sessions, key = { index, session -> "${index}_${session.sessionId}" }) { index, session ->
                         val latest = session.latestMessage
                         val preview =
                             latest?.metaData?.content?.takeIf { it.isNotBlank() }
                                 ?: latest?.metaData?.title?.takeIf { it.isNotBlank() }
                                 ?: latest?.tips.orEmpty()
-                        Surface(
-                            shape = RoundedCornerShape(20.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .combinedClickable(
-                                        onClick = { onSessionClick(session) },
-                                        onLongClick = { onSessionLongClick(session) },
-                                    ),
-                        ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
                             Row(
-                                modifier = Modifier.padding(16.dp),
+                                modifier =
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = { onSessionClick(session) },
+                                            onLongClick = { onSessionLongClick(session) },
+                                        ).padding(horizontal = 16.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 AvatarImage(
                                     url = session.user?.avatarUrl.orEmpty(),
-                                    size = 46.dp,
+                                    size = 50.dp,
                                     fallbackIcon = Icons.Rounded.Person,
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -1258,23 +1287,24 @@ private fun DirectSessionTabContent(
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = session.user?.nick?.ifBlank { "未知用户" } ?: "未知用户",
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.SemiBold,
                                             modifier = Modifier.weight(1f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
-                                            text = formatMessageTime(session.sortTimeSec),
+                                            text = formatSessionTime(latest?.timeSec?.takeIf { it > 0L } ?: session.sortTimeSec),
                                             style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                         )
                                     }
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(
                                             text = preview.ifBlank { "点击查看消息" },
-                                            style = MaterialTheme.typography.bodySmall,
+                                            style = MaterialTheme.typography.bodyMedium,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -1322,6 +1352,7 @@ private fun PrivateSessionDetailScreen(
     apiService: MusicApiService,
     linkCallbacks: QqMusicLinkCallbacks,
     onOpenWebPage: (url: String, title: String) -> Unit,
+    onMessageSent: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1330,7 +1361,7 @@ private fun PrivateSessionDetailScreen(
 
     var messages by remember { mutableStateOf<List<PrivateMessageItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
-    var inputText by remember { mutableStateOf("") }
+    val inputState = rememberTextFieldState()
     var isSending by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
@@ -1438,6 +1469,7 @@ private fun PrivateSessionDetailScreen(
                         .weight(1f)
                         .fillMaxWidth(),
             ) {
+                val selfProfile = UserSession.profile
                 when {
                     isLoading && messages.isEmpty() -> {
                         LoadingCenterState()
@@ -1452,118 +1484,49 @@ private fun PrivateSessionDetailScreen(
                             state = listState,
                             reverseLayout = true,
                             modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(16.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
                         ) {
-                            itemsIndexed(reversedMessages, key = { index, msg -> "${index}_${msg.id}_${msg.sequence}_${msg.timeSec}" }) { _, msg ->
-                                val md = msg.metaData
-                                val actionTarget =
-                                    remember(msg) {
-                                        QqMusicLinkNavigator.extractActionableTarget(
-                                            md?.url,
-                                            md?.content,
-                                            msg.tips,
-                                        )
+                            itemsIndexed(
+                                reversedMessages,
+                                key = { index, msg -> "${index}_${msg.id}_${msg.sequence}_${msg.timeSec}" },
+                            ) { index, msg ->
+                                // reverseLayout=true 时，时间上更早的一条位于 index + 1
+                                val olderMsg = reversedMessages.getOrNull(index + 1)
+                                val showTimeDivider =
+                                    msg.timeSec > 0L &&
+                                        (olderMsg == null || abs(msg.timeSec - olderMsg.timeSec) >= CHAT_TIME_GROUP_INTERVAL_SEC)
+                                val isFromSelf = isMessageFromSelf(msg, resolvedUser, selfProfile)
+                                val avatarUrl =
+                                    if (isFromSelf) {
+                                        msg.fromUser?.avatarUrl?.takeIf { it.isNotBlank() } ?: selfProfile.avatarUrl
+                                    } else {
+                                        msg.fromUser?.avatarUrl?.takeIf { it.isNotBlank() }
+                                            ?: resolvedUser?.avatarUrl.orEmpty()
                                     }
-                                val actionLabel =
-                                    remember(msg, actionTarget) {
-                                        QqMusicLinkNavigator.resolveActionLabel(
-                                            rawTarget = actionTarget,
-                                            bizType = md?.bizType ?: 0,
-                                            bizId = md?.bizId.orEmpty(),
-                                            picUrl = md?.picUrl.orEmpty(),
-                                        )
-                                    }
-                                val bodyText =
-                                    md?.content?.takeIf { it.isNotBlank() }
-                                        ?: msg.tips.ifBlank { "[暂不支持的消息类型: ${msg.msgType}]" }
-                                Surface(
-                                    shape = RoundedCornerShape(20.dp),
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier =
-                                        Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(20.dp))
-                                            .then(
-                                                if (actionLabel != null) {
-                                                    Modifier.clickable {
-                                                        scope.launch {
-                                                            QqMusicLinkNavigator.openLink(
-                                                                rawInput = actionTarget,
-                                                                context = context,
-                                                                apiService = apiService,
-                                                                callbacks = linkCallbacks,
-                                                                bizType = md?.bizType ?: 0,
-                                                                bizId = md?.bizId.orEmpty(),
-                                                                picUrl = md?.picUrl.orEmpty(),
-                                                                fallbackToBrowser = { url ->
-                                                                    onOpenWebPage(url, md?.title.orEmpty().ifBlank { session.user?.nick.orEmpty() })
-                                                                },
-                                                            )
-                                                        }
-                                                    }
-                                                } else {
-                                                    Modifier
+                                ChatMessageBubbleItem(
+                                    msg = msg,
+                                    isFromSelf = isFromSelf,
+                                    avatarUrl = avatarUrl,
+                                    showTimeDivider = showTimeDivider,
+                                    onActionClick = { actionTarget ->
+                                        val md = msg.metaData
+                                        scope.launch {
+                                            QqMusicLinkNavigator.openLink(
+                                                rawInput = actionTarget,
+                                                context = context,
+                                                apiService = apiService,
+                                                callbacks = linkCallbacks,
+                                                bizType = md?.bizType ?: 0,
+                                                bizId = md?.bizId.orEmpty(),
+                                                picUrl = md?.picUrl.orEmpty(),
+                                                fallbackToBrowser = { url ->
+                                                    onOpenWebPage(url, md?.title.orEmpty().ifBlank { session.user?.nick.orEmpty() })
                                                 },
-                                            ),
-                                ) {
-                                    Column(modifier = Modifier.padding(14.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = msg.fromUser?.nick?.ifBlank { session.user?.nick.orEmpty() } ?: "",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.weight(1f),
-                                            )
-                                            Text(
-                                                text = formatMessageTime(msg.timeSec),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                        ) {
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                if (!md?.title.isNullOrBlank()) {
-                                                    Spacer(modifier = Modifier.height(6.dp))
-                                                    Text(
-                                                        text = md.title,
-                                                        style = MaterialTheme.typography.titleSmall,
-                                                        fontWeight = FontWeight.SemiBold,
-                                                    )
-                                                }
-                                                Spacer(modifier = Modifier.height(4.dp))
-                                                Text(
-                                                    text = bodyText,
-                                                    style = MaterialTheme.typography.bodyMedium,
-                                                )
-                                                if (actionLabel != null) {
-                                                    Spacer(modifier = Modifier.height(6.dp))
-                                                    Text(
-                                                        text = actionLabel,
-                                                        style = MaterialTheme.typography.labelMedium,
-                                                        fontWeight = FontWeight.Medium,
-                                                        color = MaterialTheme.colorScheme.primary,
-                                                    )
-                                                }
-                                            }
-                                            if (!md?.picUrl.isNullOrBlank()) {
-                                                Spacer(modifier = Modifier.width(12.dp))
-                                                AsyncImage(
-                                                    model = md.picUrl,
-                                                    contentDescription = null,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier =
-                                                        Modifier
-                                                            .size(52.dp)
-                                                            .clip(RoundedCornerShape(12.dp)),
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
+                                    },
+                                )
                             }
                         }
                     }
@@ -1571,64 +1534,306 @@ private fun PrivateSessionDetailScreen(
             }
 
             if (targetUin.isNotBlank()) {
-                Row(
-                    modifier =
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    OutlinedTextField(
-                        value = inputText,
-                        onValueChange = { inputText = it },
-                        placeholder = { Text("发送私信…") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        shape = RoundedCornerShape(28.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    FilledTonalIconButton(
-                        enabled = inputText.isNotBlank() && !isSending,
-                        onClick = {
-                            val textToSend = inputText.trim()
-                            if (textToSend.isEmpty()) return@FilledTonalIconButton
-                            isSending = true
-                            scope.launch {
-                                val lastMsg = messages.lastOrNull()
-                                val ok =
-                                    apiService.sendPrivateMessage(
-                                        userId = targetUin,
-                                        content = textToSend,
-                                        sessionId = session.sessionId,
-                                        lastId = lastMsg?.id.orEmpty(),
-                                        lastMsgSeq = lastMsg?.sequence ?: 0L,
-                                    )
-                                if (ok) {
-                                    inputText = ""
-                                    messages =
-                                        apiService
-                                            .getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
-                                            .messages
-                                            .sortedBy { it.timeSec }
-                                    if (messages.isNotEmpty()) {
-                                        listState.animateScrollToItem(0)
-                                    }
-                                } else {
-                                    Toast.makeText(context, "发送失败", Toast.LENGTH_SHORT).show()
+                val submitMessage: () -> Unit = {
+                    val textToSend = inputState.text.toString().trim()
+                    if (textToSend.isNotEmpty() && !isSending) {
+                        isSending = true
+                        scope.launch {
+                            val lastMsg = messages.lastOrNull()
+                            val ok =
+                                apiService.sendPrivateMessage(
+                                    userId = targetUin,
+                                    content = textToSend,
+                                    sessionId = session.sessionId,
+                                    lastId = lastMsg?.id.orEmpty(),
+                                    lastMsgSeq = lastMsg?.sequence ?: 0L,
+                                )
+                            if (ok) {
+                                onMessageSent()
+                                inputState.clearText()
+                                messages =
+                                    apiService
+                                        .getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
+                                        .messages
+                                        .sortedBy { it.timeSec }
+                                if (messages.isNotEmpty()) {
+                                    listState.animateScrollToItem(0)
                                 }
-                                isSending = false
+                            } else {
+                                Toast.makeText(context, "发送失败", Toast.LENGTH_SHORT).show()
                             }
-                        },
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Send,
-                            contentDescription = "发送",
-                        )
+                            isSending = false
+                        }
                     }
                 }
+                ChatInputBar(
+                    inputState = inputState,
+                    isSending = isSending,
+                    onSend = submitMessage,
+                )
             }
         }
     }
+}
+
+private const val CHAT_TIME_GROUP_INTERVAL_SEC = 300L
+
+@Composable
+private fun ChatMessageBubbleItem(
+    msg: PrivateMessageItem,
+    isFromSelf: Boolean,
+    avatarUrl: String,
+    showTimeDivider: Boolean,
+    onActionClick: (String?) -> Unit,
+) {
+    val md = msg.metaData
+    val actionTarget =
+        remember(msg) {
+            QqMusicLinkNavigator.extractActionableTarget(
+                md?.url,
+                md?.content,
+                msg.tips,
+            )
+        }
+    val actionLabel =
+        remember(msg, actionTarget) {
+            QqMusicLinkNavigator.resolveActionLabel(
+                rawTarget = actionTarget,
+                bizType = md?.bizType ?: 0,
+                bizId = md?.bizId.orEmpty(),
+                picUrl = md?.picUrl.orEmpty(),
+            )
+        }
+    val bodyText =
+        md?.content?.takeIf { it.isNotBlank() }
+            ?: msg.tips.ifBlank { "[暂不支持的消息类型: ${msg.msgType}]" }
+    val isRichCard = !md?.title.isNullOrBlank() || !md?.picUrl.isNullOrBlank() || actionLabel != null
+
+    val bubbleShape =
+        if (isFromSelf) {
+            RoundedCornerShape(topStart = 18.dp, topEnd = 6.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
+        } else {
+            RoundedCornerShape(topStart = 6.dp, topEnd = 18.dp, bottomEnd = 18.dp, bottomStart = 18.dp)
+        }
+    val bubbleColor =
+        when {
+            isRichCard -> MaterialTheme.colorScheme.surfaceContainerHigh
+            isFromSelf -> MaterialTheme.colorScheme.primaryContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val bubbleContentColor =
+        when {
+            isRichCard -> MaterialTheme.colorScheme.onSurface
+            isFromSelf -> MaterialTheme.colorScheme.onPrimaryContainer
+            else -> MaterialTheme.colorScheme.onSurface
+        }
+
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showTimeDivider) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, bottom = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = formatMessageTime(msg.timeSec),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = if (isFromSelf) Arrangement.End else Arrangement.Start,
+            verticalAlignment = Alignment.Top,
+        ) {
+            if (!isFromSelf) {
+                AvatarImage(
+                    url = avatarUrl,
+                    size = 36.dp,
+                    fallbackIcon = Icons.Rounded.Person,
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+
+            Surface(
+                shape = bubbleShape,
+                color = bubbleColor,
+                contentColor = bubbleContentColor,
+                modifier =
+                    Modifier
+                        .then(
+                            if (isRichCard) {
+                                Modifier.widthIn(min = 200.dp, max = 272.dp)
+                            } else {
+                                Modifier.widthIn(max = 264.dp)
+                            },
+                        ).clip(bubbleShape)
+                        .then(
+                            if (actionLabel != null) {
+                                Modifier.clickable { onActionClick(actionTarget) }
+                            } else {
+                                Modifier
+                            },
+                        ),
+            ) {
+                if (isRichCard) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (!md?.title.isNullOrBlank()) {
+                                    Text(
+                                        text = md.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                                Text(
+                                    text = bodyText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (!md?.picUrl.isNullOrBlank()) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                AsyncImage(
+                                    model = md.picUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier =
+                                        Modifier
+                                            .size(48.dp)
+                                            .clip(RoundedCornerShape(10.dp)),
+                                )
+                            }
+                        }
+                        if (actionLabel != null) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = actionLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = bodyText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
+            }
+
+            if (isFromSelf) {
+                Spacer(modifier = Modifier.width(8.dp))
+                AvatarImage(
+                    url = avatarUrl,
+                    size = 36.dp,
+                    fallbackIcon = Icons.Rounded.Person,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatInputBar(
+    inputState: TextFieldState,
+    isSending: Boolean,
+    onSend: () -> Unit,
+) {
+    val canSend = inputState.text.isNotBlank() && !isSending
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.weight(1f),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (inputState.text.isEmpty()) {
+                    Text(
+                        text = "发送私信…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                BasicTextField(
+                    state = inputState,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle =
+                        MaterialTheme.typography.bodyMedium.copy(
+                            color = MaterialTheme.colorScheme.onSurface,
+                        ),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    onKeyboardAction = { if (canSend) onSend() },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        FilledIconButton(
+            enabled = canSend,
+            onClick = onSend,
+            colors =
+                IconButtonDefaults.filledIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+                ),
+            modifier = Modifier.size(42.dp),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Rounded.Send,
+                contentDescription = "发送",
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+private fun isMessageFromSelf(
+    msg: PrivateMessageItem,
+    peerUser: MessageUser?,
+    selfProfile: UserProfile,
+): Boolean {
+    val from = msg.fromUser ?: return false
+    if (selfProfile.uin.isNotBlank() && from.uin == selfProfile.uin) return true
+    if (selfProfile.encryptedUin.isNotBlank() &&
+        (from.encryptUin == selfProfile.encryptedUin || from.uin == selfProfile.encryptedUin)
+    ) {
+        return true
+    }
+    if (peerUser != null) {
+        val peerMatchesUin = peerUser.uin.isNotBlank() && (from.uin == peerUser.uin || from.encryptUin == peerUser.uin)
+        val peerMatchesEnc = peerUser.encryptUin.isNotBlank() && (from.encryptUin == peerUser.encryptUin || from.uin == peerUser.encryptUin)
+        if (peerMatchesUin || peerMatchesEnc) return false
+    }
+    return selfProfile.nick.isNotBlank() && from.nick == selfProfile.nick && from.nick != peerUser?.nick
 }
 
 @Composable
@@ -1692,8 +1897,32 @@ private fun resolveNewSongAlbumMid(item: NewSongFeedItem): String =
             .orEmpty()
     }
 
-private fun formatMessageTime(timeSec: Long): String {
-    if (timeSec <= 0L) return ""
+private fun normalizeEpochMillis(rawTimestamp: Long): Long =
+    when {
+        rawTimestamp >= 1_000_000_000_000_000L -> rawTimestamp / 1_000L
+        rawTimestamp >= 1_000_000_000_000L -> rawTimestamp
+        else -> rawTimestamp * 1_000L
+    }
+
+private fun formatSessionTime(timeRaw: Long): String {
+    if (timeRaw <= 0L) return ""
+    val msgDate = Date(normalizeEpochMillis(timeRaw))
+    val nowCal = Calendar.getInstance()
+    val msgCal = Calendar.getInstance().apply { time = msgDate }
+    val pattern =
+        when {
+            nowCal.get(Calendar.YEAR) == msgCal.get(Calendar.YEAR) &&
+                nowCal.get(Calendar.DAY_OF_YEAR) == msgCal.get(Calendar.DAY_OF_YEAR) -> "HH:mm"
+
+            nowCal.get(Calendar.YEAR) == msgCal.get(Calendar.YEAR) -> "MM-dd"
+
+            else -> "yyyy/MM/dd"
+        }
+    return SimpleDateFormat(pattern, Locale.getDefault()).format(msgDate)
+}
+
+private fun formatMessageTime(timeRaw: Long): String {
+    if (timeRaw <= 0L) return ""
     val formatter = SimpleDateFormat("MM-dd HH:mm", Locale.getDefault())
-    return formatter.format(Date(timeSec * 1000L))
+    return formatter.format(Date(normalizeEpochMillis(timeRaw)))
 }

@@ -352,6 +352,7 @@ object MessageCenterCacheManager {
     suspend fun refreshSessions(
         apiService: MusicApiService,
         forceRefresh: Boolean = false,
+        silent: Boolean = false,
     ) {
         val uin = currentAccountUin()
         if (uin.isBlank()) return
@@ -361,7 +362,9 @@ object MessageCenterCacheManager {
         }
 
         sessionsMutex.withLock {
-            _stateFlow.update { it.copy(sessionsLoading = true) }
+            if (!silent) {
+                _stateFlow.update { it.copy(sessionsLoading = true) }
+            }
             try {
                 val page = apiService.getMessageSessions(size = 30)
                 val realSessions = page.sessions.filterNot { it.isVirtualEntry }
@@ -376,7 +379,9 @@ object MessageCenterCacheManager {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {
-                _stateFlow.update { it.copy(sessionsLoading = false) }
+                if (!silent) {
+                    _stateFlow.update { it.copy(sessionsLoading = false) }
+                }
             }
         }
     }
