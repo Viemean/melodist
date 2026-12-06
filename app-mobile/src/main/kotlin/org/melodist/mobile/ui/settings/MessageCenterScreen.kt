@@ -7,9 +7,7 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -82,6 +80,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -91,6 +90,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -118,6 +118,7 @@ import org.melodist.mobile.ui.components.InAppWebViewScreen
 import org.melodist.mobile.ui.components.RelationUserPickerSheet
 import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
+import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.MessageSession
 import org.melodist.model.MessageUser
 import org.melodist.model.NewSongFeedItem
@@ -189,6 +190,9 @@ fun MessageCenterScreen(
     }
     val sessionBackAnimatable = remember { Animatable(0f) }
     var isSessionPredictiveBackCommit by remember { mutableStateOf(false) }
+    val isSessionBackDragging by remember {
+        derivedStateOf { sessionBackAnimatable.value > 0f && sessionBackAnimatable.value < 1f }
+    }
 
     var webViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var renderedWebViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -197,6 +201,9 @@ fun MessageCenterScreen(
     }
     val webViewBackAnimatable = remember { Animatable(0f) }
     var isWebViewPredictiveBackCommit by remember { mutableStateOf(false) }
+    val isWebViewBackDragging by remember {
+        derivedStateOf { webViewBackAnimatable.value > 0f && webViewBackAnimatable.value < 1f }
+    }
     var interactFilter by remember { mutableStateOf(InteractFilter.COMMENT) }
     var showStartChatSheet by remember { mutableStateOf(false) }
     var pendingDeleteSession by remember { mutableStateOf<MessageSession?>(null) }
@@ -219,30 +226,30 @@ fun MessageCenterScreen(
     PredictiveBackHandler(enabled = selectedSession != null && webViewTarget == null && isBackHandlerEnabled) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
-                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.42f
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
                 sessionBackAnimatable.snapTo(dragRatio)
             }
             isSessionPredictiveBackCommit = true
-            sessionBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            sessionBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
             closeSession()
         } catch (_: CancellationException) {
             isSessionPredictiveBackCommit = false
-            sessionBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+            sessionBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         }
     }
 
     PredictiveBackHandler(enabled = webViewTarget != null && isBackHandlerEnabled) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
-                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.42f
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
                 webViewBackAnimatable.snapTo(dragRatio)
             }
             isWebViewPredictiveBackCommit = true
-            webViewBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            webViewBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
             webViewTarget = null
         } catch (_: CancellationException) {
             isWebViewPredictiveBackCommit = false
-            webViewBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+            webViewBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         }
     }
 
@@ -283,7 +290,20 @@ fun MessageCenterScreen(
 
     Box(modifier = modifier.fillMaxSize()) {
         Surface(
-            modifier = Modifier.fillMaxSize(),
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress =
+                            when {
+                                selectedSession != null && sessionBackAnimatable.value > 0f -> sessionBackAnimatable.value
+                                webViewTarget != null && selectedSession == null && webViewBackAnimatable.value > 0f -> webViewBackAnimatable.value
+                                else -> 0f
+                            }
+                        if (progress > 0f) {
+                            translationX = -size.width * 0.28f * (1f - progress)
+                        }
+                    },
             color = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
@@ -477,22 +497,47 @@ fun MessageCenterScreen(
             }
         }
 
+        if (selectedSession != null && isSessionBackDragging) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.22f * (1f - sessionBackAnimatable.value)
+                        }.background(Color.Black),
+            )
+        }
+
         AnimatedVisibility(
             visible = selectedSession != null,
-            enter = slideInHorizontally(initialOffsetX = { it }),
+            enter =
+                slideInHorizontally(
+                    initialOffsetX = { it },
+                    animationSpec = AppMotion.pageSlideSpec(),
+                ),
             exit =
                 if (isSessionPredictiveBackCommit) {
                     ExitTransition.None
                 } else {
-                    slideOutHorizontally(targetOffsetX = { it })
+                    slideOutHorizontally(
+                        targetOffsetX = { it },
+                        animationSpec = AppMotion.pageSlideSpec(),
+                    )
                 },
             modifier =
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val progress = sessionBackAnimatable.value
+                        val webProgress = webViewBackAnimatable.value
                         if (progress > 0f) {
                             translationX = size.width * progress
+                            val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                            shape = RoundedCornerShape((cornerFactor * 24).dp)
+                            clip = true
+                            shadowElevation = (cornerFactor * 16).dp.toPx()
+                        } else if (webViewTarget != null && webProgress > 0f) {
+                            translationX = -size.width * 0.28f * (1f - webProgress)
                         }
                     },
         ) {
@@ -510,14 +555,32 @@ fun MessageCenterScreen(
             }
         }
 
+        if (webViewTarget != null && isWebViewBackDragging) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.22f * (1f - webViewBackAnimatable.value)
+                        }.background(Color.Black),
+            )
+        }
+
         AnimatedVisibility(
             visible = webViewTarget != null,
-            enter = slideInHorizontally(initialOffsetX = { it }),
+            enter =
+                slideInHorizontally(
+                    initialOffsetX = { it },
+                    animationSpec = AppMotion.pageSlideSpec(),
+                ),
             exit =
                 if (isWebViewPredictiveBackCommit) {
                     ExitTransition.None
                 } else {
-                    slideOutHorizontally(targetOffsetX = { it })
+                    slideOutHorizontally(
+                        targetOffsetX = { it },
+                        animationSpec = AppMotion.pageSlideSpec(),
+                    )
                 },
             modifier =
                 Modifier
@@ -526,6 +589,10 @@ fun MessageCenterScreen(
                         val progress = webViewBackAnimatable.value
                         if (progress > 0f) {
                             translationX = size.width * progress
+                            val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                            shape = RoundedCornerShape((cornerFactor * 24).dp)
+                            clip = true
+                            shadowElevation = (cornerFactor * 16).dp.toPx()
                         }
                     },
         ) {

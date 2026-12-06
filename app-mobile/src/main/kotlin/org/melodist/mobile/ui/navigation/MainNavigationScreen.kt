@@ -11,8 +11,6 @@ import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -21,9 +19,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -62,6 +58,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -579,6 +576,9 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     var backSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val settingsBackAnimatable = remember { Animatable(0f) }
     var isSettingsPredictiveBackCommit by remember { mutableStateOf(false) }
+    val isSettingsBackDragging by remember {
+        derivedStateOf { settingsBackAnimatable.value > 0f && settingsBackAnimatable.value < 1f }
+    }
 
     LaunchedEffect(pendingReturnToMessageCenter) {
         if (!pendingReturnToMessageCenter) return@LaunchedEffect
@@ -621,15 +621,15 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     PredictiveBackHandler(enabled = showSettingsScreen && !isPlayerContainerOnTop) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
-                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.38f
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
                 settingsBackAnimatable.snapTo(dragRatio)
             }
             isSettingsPredictiveBackCommit = true
-            settingsBackAnimatable.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
+            settingsBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
             showSettingsScreen = false
         } catch (_: CancellationException) {
             isSettingsPredictiveBackCommit = false
-            settingsBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+            settingsBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         }
     }
 
@@ -725,12 +725,15 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                         .zIndex(if (isPlayerContainerOnTop) 1f else 0f)
                         .graphicsLayer {
                             val progress = pageBackAnimatable.value
+                            val settingsProgress = settingsBackAnimatable.value
                             if (isReturningToMessageCenter && progress > 0f) {
                                 translationX = size.width * progress
                                 val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
                                 shape = RoundedCornerShape((cornerFactor * 24).dp)
                                 clip = true
                                 shadowElevation = (cornerFactor * 16).dp.toPx()
+                            } else if (showSettingsScreen && !isPlayerContainerOnTop && settingsProgress > 0f) {
+                                translationX = -size.width * 0.28f * (1f - settingsProgress)
                             }
                         },
                 isFullPlayerExpanded = isFullPlayerExpanded,
@@ -1004,19 +1007,31 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 )
             }
 
+            if (showSettingsScreen && !isPlayerContainerOnTop && isSettingsBackDragging) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(0.5f)
+                            .graphicsLayer {
+                                alpha = 0.22f * (1f - settingsBackAnimatable.value)
+                            }.background(Color.Black),
+                )
+            }
+
             AnimatedVisibility(
                 visible = showSettingsScreen,
                 enter =
-                    slideInVertically(
-                        initialOffsetY = { it },
+                    slideInHorizontally(
+                        initialOffsetX = { it },
                         animationSpec = AppMotion.pageSlideSpec(),
                     ),
                 exit =
                     if (isSettingsPredictiveBackCommit) {
                         ExitTransition.None
                     } else {
-                        slideOutVertically(
-                            targetOffsetY = { it },
+                        slideOutHorizontally(
+                            targetOffsetX = { it },
                             animationSpec = AppMotion.pageSlideSpec(),
                         )
                     },
@@ -1027,9 +1042,12 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                         .graphicsLayer {
                             val settingsProgress = settingsBackAnimatable.value
                             if (settingsProgress > 0f) {
-                                translationY = size.height * settingsProgress
-                            }
-                            if (isReturningToMessageCenter) {
+                                translationX = size.width * settingsProgress
+                                val cornerFactor = (settingsProgress / 0.60f).coerceIn(0f, 1f)
+                                shape = RoundedCornerShape((cornerFactor * 24).dp)
+                                clip = true
+                                shadowElevation = (cornerFactor * 16).dp.toPx()
+                            } else if (isReturningToMessageCenter) {
                                 val backProgress = pageBackAnimatable.value
                                 translationX = -size.width * 0.28f * (1f - backProgress)
                             }

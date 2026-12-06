@@ -5,12 +5,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
@@ -34,12 +35,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -57,6 +60,7 @@ import org.melodist.mobile.ui.settings.sections.SettingsCredentialsDialogs
 import org.melodist.mobile.ui.settings.sections.SettingsMcpSection
 import org.melodist.mobile.ui.settings.sections.SettingsPlaybackSection
 import org.melodist.mobile.ui.settings.sections.SettingsStorageSection
+import org.melodist.mobile.ui.theme.AppMotion
 
 @Composable
 fun SettingsMobileScreen(
@@ -77,6 +81,9 @@ fun SettingsMobileScreen(
     var showPlaybackCredsDialog by remember { mutableStateOf(false) }
     val messageCenterBackAnimatable = remember { Animatable(0f) }
     var isMessageCenterPredictiveBackCommit by remember { mutableStateOf(false) }
+    val isMessageCenterBackDragging by remember {
+        derivedStateOf { messageCenterBackAnimatable.value > 0f && messageCenterBackAnimatable.value < 1f }
+    }
     val messageCenterState by MessageCenterCacheManager.stateFlow.collectAsState()
     val unreadMessageCount = messageCenterState.unreadCount
     val apiService = remember { MusicApiService() }
@@ -97,20 +104,28 @@ fun SettingsMobileScreen(
     PredictiveBackHandler(enabled = showMessageCenter && isBackHandlerEnabled) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
-                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.42f
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
                 messageCenterBackAnimatable.snapTo(dragRatio)
             }
             isMessageCenterPredictiveBackCommit = true
-            messageCenterBackAnimatable.animateTo(1f, tween(220, easing = FastOutSlowInEasing))
+            messageCenterBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
             onShowMessageCenterChange(false)
         } catch (_: CancellationException) {
             isMessageCenterPredictiveBackCommit = false
-            messageCenterBackAnimatable.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+            messageCenterBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         }
     }
 
     Surface(
-        modifier = modifier.fillMaxSize(),
+        modifier =
+            modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val progress = messageCenterBackAnimatable.value
+                    if (showMessageCenter && progress > 0f) {
+                        translationX = -size.width * 0.28f * (1f - progress)
+                    }
+                },
         color = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
@@ -233,14 +248,32 @@ fun SettingsMobileScreen(
         isLoggedIn = isLoggedIn,
     )
 
+    if (showMessageCenter && isMessageCenterBackDragging) {
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = 0.22f * (1f - messageCenterBackAnimatable.value)
+                    }.background(Color.Black),
+        )
+    }
+
     AnimatedVisibility(
         visible = showMessageCenter,
-        enter = slideInHorizontally(initialOffsetX = { it }),
+        enter =
+            slideInHorizontally(
+                initialOffsetX = { it },
+                animationSpec = AppMotion.pageSlideSpec(),
+            ),
         exit =
             if (isMessageCenterPredictiveBackCommit) {
                 ExitTransition.None
             } else {
-                slideOutHorizontally(targetOffsetX = { it })
+                slideOutHorizontally(
+                    targetOffsetX = { it },
+                    animationSpec = AppMotion.pageSlideSpec(),
+                )
             },
         modifier =
             Modifier
@@ -249,6 +282,10 @@ fun SettingsMobileScreen(
                     val progress = messageCenterBackAnimatable.value
                     if (progress > 0f) {
                         translationX = size.width * progress
+                        val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                        shape = RoundedCornerShape((cornerFactor * 24).dp)
+                        clip = true
+                        shadowElevation = (cornerFactor * 16).dp.toPx()
                     }
                 },
     ) {
