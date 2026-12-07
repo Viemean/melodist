@@ -9,6 +9,7 @@ data class PlaybackProfile(
     val isTvDevice: Boolean,
     val minBufferMs: Int,
     val maxBufferMs: Int,
+    val targetBufferBytes: Int,
     val skipThresholdSec: Int,
     val skipThresholdRatio: Float,
     val maxCacheQuotaBytes: Long,
@@ -24,8 +25,9 @@ data class PlaybackProfile(
         val TV =
             PlaybackProfile(
                 isTvDevice = true,
-                minBufferMs = 8_000,
-                maxBufferMs = 15_000,
+                minBufferMs = 15_000,
+                maxBufferMs = 45_000,
+                targetBufferBytes = 32 * 1024 * 1024,
                 skipThresholdSec = 15,
                 skipThresholdRatio = 0.20f,
                 maxCacheQuotaBytes = 2L * 1024 * 1024 * 1024, // 2GB
@@ -35,8 +37,9 @@ data class PlaybackProfile(
         val Mobile =
             PlaybackProfile(
                 isTvDevice = false,
-                minBufferMs = 15_000,
-                maxBufferMs = 30_000,
+                minBufferMs = 20_000,
+                maxBufferMs = 60_000,
+                targetBufferBytes = 64 * 1024 * 1024,
                 skipThresholdSec = 10,
                 skipThresholdRatio = 0.15f,
                 maxCacheQuotaBytes = 6L * 1024 * 1024 * 1024, // 6GB

@@ -128,7 +128,8 @@ object PlaybackEngineFactory {
                     profile.maxBufferMs,
                     500,
                     1_000,
-                ).setPrioritizeTimeOverSizeThresholds(true)
+                ).setTargetBufferBytes(profile.targetBufferBytes)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
 
         return ExoPlayer
