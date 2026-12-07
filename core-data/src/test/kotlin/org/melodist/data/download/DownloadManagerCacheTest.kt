@@ -157,4 +157,91 @@ class DownloadManagerCacheTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `writeMetadata embeds mp4 ilst tags and shifts stco offsets for faststart layout`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "melodist_mp4_tag_${System.currentTimeMillis()}")
+        tempDir.mkdirs()
+        try {
+            val mp4File = File(tempDir, "test_dolby.mp4")
+
+            fun box(
+                type: String,
+                payload: ByteArray,
+            ): ByteArray {
+                val buf =
+                    java.nio.ByteBuffer
+                        .allocate(8 + payload.size)
+                        .order(java.nio.ByteOrder.BIG_ENDIAN)
+                buf.putInt(8 + payload.size)
+                buf.put(type.toByteArray(Charsets.ISO_8859_1))
+                buf.put(payload)
+                return buf.array()
+            }
+
+            val ftyp = box("ftyp", "mp42\u0000\u0000\u0000\u0000mp42dby1".toByteArray(Charsets.ISO_8859_1))
+            val mdatPayload = ByteArray(16) { 0x5A }
+            val mdat = box("mdat", mdatPayload)
+
+            val stcoPayload =
+                java.nio.ByteBuffer
+                    .allocate(12)
+                    .order(java.nio.ByteOrder.BIG_ENDIAN)
+                    .putInt(0) // version + flags
+                    .putInt(1) // entry_count
+                    .putInt(0) // placeholder
+                    .array()
+            val stbl = box("stbl", box("stco", stcoPayload))
+            val minf = box("minf", stbl)
+            val mdia = box("mdia", minf)
+            val trak = box("trak", mdia)
+            val moovInitial = box("moov", trak)
+
+            val originalMdatDataOffset = ftyp.size + moovInitial.size + 8
+            val stcoOffsetInMoov = moovInitial.size - 4
+            java.nio.ByteBuffer
+                .wrap(moovInitial, stcoOffsetInMoov, 4)
+                .order(java.nio.ByteOrder.BIG_ENDIAN)
+                .putInt(originalMdatDataOffset)
+
+            mp4File.writeBytes(ftyp + moovInitial + mdat)
+
+            val payload =
+                AudioMetadataWriter.MetadataPayload(
+                    title = "Blinding Lights",
+                    artist = "The Weeknd",
+                    album = "After Hours",
+                    lyrics = "[00:00.00]Test",
+                    coverBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()),
+                    coverMime = "image/jpeg",
+                )
+            assertTrue(AudioMetadataWriter.writeMetadata(mp4File, payload))
+
+            val updated = mp4File.readBytes()
+            val newMoovSize =
+                java.nio.ByteBuffer
+                    .wrap(updated, ftyp.size + 0, 4)
+                    .order(java.nio.ByteOrder.BIG_ENDIAN)
+                    .int
+            val delta = newMoovSize - moovInitial.size
+            assertTrue(delta > 0)
+
+            val updatedStcoVal =
+                java.nio.ByteBuffer
+                    .wrap(updated, ftyp.size + stcoOffsetInMoov, 4)
+                    .order(java.nio.ByteOrder.BIG_ENDIAN)
+                    .int
+            assertEquals(originalMdatDataOffset + delta, updatedStcoVal)
+            assertEquals(0x5A.toByte(), updated[updatedStcoVal])
+
+            val updatedStr = String(updated, Charsets.ISO_8859_1)
+            assertTrue(updatedStr.contains("ilst"))
+            assertTrue(updatedStr.contains("Blinding Lights"))
+            assertTrue(updatedStr.contains("The Weeknd"))
+            assertTrue(updatedStr.contains("After Hours"))
+            assertTrue(updatedStr.contains("[00:00.00]Test"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

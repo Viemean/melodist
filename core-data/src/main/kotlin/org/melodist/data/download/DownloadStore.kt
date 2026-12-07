@@ -20,6 +20,7 @@ import java.io.File
 
 internal object DownloadStore {
     private const val TAG = "DownloadStore"
+    private val SUPPORTED_DOWNLOAD_EXTS = listOf("flac", "mp4", "m4a", "mp3", "wav")
     const val PREF_NAME = "melodist_downloads"
     const val KEY_COMPLETED = "completed_downloads_json"
     const val KEY_ACTIVE_TASKS = "active_downloads_json"
@@ -92,8 +93,7 @@ internal object DownloadStore {
     ): File? {
         val dir = AppSettingsManager.getEffectiveDownloadDirectory()
         val baseName = getStandardBaseName(song, tier)
-        val possibleExts = listOf("flac", "mp3", "m4a", "wav")
-        for (ext in possibleExts) {
+        for (ext in SUPPORTED_DOWNLOAD_EXTS) {
             val candidate = File(dir, "$baseName.$ext")
             if (candidate.exists() && candidate.isFile && candidate.length() > 2048L) {
                 return candidate
@@ -250,10 +250,9 @@ internal object DownloadStore {
     ) {
         try {
             val allTiers = AudioQualityTier.entries
-            val possibleExts = listOf("flac", "mp3", "m4a", "wav")
             for (t in allTiers) {
                 val baseName = getStandardBaseName(song, t)
-                for (ext in possibleExts) {
+                for (ext in SUPPORTED_DOWNLOAD_EXTS) {
                     val tempFile = File(targetDir, "$baseName.$ext.downloading")
                     if (tempFile.exists()) tempFile.delete()
                 }

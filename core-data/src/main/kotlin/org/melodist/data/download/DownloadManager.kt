@@ -329,6 +329,7 @@ object DownloadManager {
             val ext =
                 when {
                     downloadUrl.contains(".flac", ignoreCase = true) || actualTier == AudioQualityTier.SQ || actualTier == AudioQualityTier.HiRes -> "flac"
+                    downloadUrl.contains(".mp4", ignoreCase = true) || actualTier == AudioQualityTier.Dolby || actualTier == AudioQualityTier.DtsX -> "mp4"
                     downloadUrl.contains(".m4a", ignoreCase = true) -> "m4a"
                     else -> "mp3"
                 }

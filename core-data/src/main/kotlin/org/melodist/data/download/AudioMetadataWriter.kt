@@ -42,12 +42,17 @@ object AudioMetadataWriter {
                     writeMp3Metadata(audioFile, payload)
                 }
 
+                "mp4", "m4a" -> {
+                    writeMp4Metadata(audioFile, payload)
+                }
+
                 else -> {
-                    // 其他格式（如 m4a / ogg / wav），若为 mp3 内容也尝试 mp3 写入，否则仅保留原样
                     if (isMp3Stream(audioFile)) {
                         writeMp3Metadata(audioFile, payload)
                     } else if (isFlacStream(audioFile)) {
                         writeFlacMetadata(audioFile, payload)
+                    } else if (isMp4Stream(audioFile)) {
+                        writeMp4Metadata(audioFile, payload)
                     } else {
                         Log.i(TAG, "Unsupported container format: $ext for tag embedding")
                         true
@@ -91,6 +96,24 @@ object AudioMetadataWriter {
             }
         } catch (e: Exception) {
             Log.d(TAG, "Failed to read MP3 header for ${file.name}", e)
+            false
+        }
+
+    private fun isMp4Stream(file: File): Boolean =
+        try {
+            FileInputStream(file).use { fis ->
+                val header = ByteArray(8)
+                if (fis.read(header) == 8) {
+                    header[4] == 'f'.code.toByte() &&
+                        header[5] == 't'.code.toByte() &&
+                        header[6] == 'y'.code.toByte() &&
+                        header[7] == 'p'.code.toByte()
+                } else {
+                    false
+                }
+            }
+        } catch (e: Exception) {
+            Log.d(TAG, "Failed to read MP4 header for ${file.name}", e)
             false
         }
 
@@ -480,5 +503,352 @@ object AudioMetadataWriter {
         baos.write(0x00) // desc terminator
         baos.write(coverBytes)
         return baos.toByteArray()
+    }
+
+    private data class Mp4BoxSpan(
+        val type: String,
+        val offset: Long,
+        val size: Long,
+        val headerSize: Int,
+    )
+
+    private fun writeMp4Metadata(
+        audioFile: File,
+        payload: MetadataPayload,
+    ): Boolean {
+        val tempFile = File(audioFile.parentFile, "${audioFile.name}.tmp")
+        try {
+            val fileLength = audioFile.length()
+            val topBoxes = parseTopLevelMp4Boxes(audioFile, fileLength)
+            val moovBox = topBoxes.firstOrNull { it.type == "moov" } ?: return false
+            val mdatBox = topBoxes.firstOrNull { it.type == "mdat" }
+            if (moovBox.size > Int.MAX_VALUE / 2) return false
+
+            val oldMoov = ByteArray(moovBox.size.toInt())
+            java.io.RandomAccessFile(audioFile, "r").use { raf ->
+                raf.seek(moovBox.offset)
+                raf.readFully(oldMoov)
+            }
+
+            val metaBox = buildMp4MetaBox(payload)
+            val newMoov = rebuildMoovBox(oldMoov, moovBox.headerSize, metaBox) ?: return false
+            val delta = newMoov.size.toLong() - moovBox.size
+
+            // faststart 布局中 moov 位于 mdat 之前，moov 变长会后移 mdat，需同步修正 stco/co64
+            if (mdatBox != null && moovBox.offset < mdatBox.offset && delta != 0L) {
+                if (!shiftMoovChunkOffsets(newMoov, 8, newMoov.size, delta)) {
+                    return false
+                }
+            }
+
+            FileInputStream(audioFile).use { fis ->
+                FileOutputStream(tempFile).use { fos ->
+                    copyStreamExact(fis, fos, moovBox.offset)
+                    val skipped = skipFully(fis, moovBox.size)
+                    if (skipped != moovBox.size) return false
+                    fos.write(newMoov)
+                    val tailBytes = fileLength - (moovBox.offset + moovBox.size)
+                    if (tailBytes > 0L) {
+                        copyStreamExact(fis, fos, tailBytes)
+                    }
+                }
+            }
+
+            if (audioFile.delete()) {
+                return tempFile.renameTo(audioFile)
+            }
+            return false
+        } catch (e: Exception) {
+            Log.w(TAG, "Error writing MP4 tags", e)
+            if (tempFile.exists()) tempFile.delete()
+            return false
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    private fun parseTopLevelMp4Boxes(
+        file: File,
+        fileLength: Long,
+    ): List<Mp4BoxSpan> {
+        val boxes = mutableListOf<Mp4BoxSpan>()
+        val header = ByteArray(16)
+        java.io.RandomAccessFile(file, "r").use { raf ->
+            var offset = 0L
+            while (offset + 8 <= fileLength) {
+                raf.seek(offset)
+                raf.readFully(header, 0, 8)
+                val size32 = readUInt32(header, 0)
+                val type = String(header, 4, 4, Charsets.ISO_8859_1)
+                var headerSize = 8
+                val boxSize =
+                    when (size32) {
+                        0L -> {
+                            fileLength - offset
+                        }
+
+                        1L -> {
+                            if (offset + 16 > fileLength) break
+                            raf.readFully(header, 8, 8)
+                            headerSize = 16
+                            readInt64(header, 8)
+                        }
+
+                        else -> {
+                            size32
+                        }
+                    }
+                if (boxSize < headerSize || offset + boxSize > fileLength) break
+                boxes.add(Mp4BoxSpan(type, offset, boxSize, headerSize))
+                offset += boxSize
+            }
+        }
+        return boxes
+    }
+
+    private fun rebuildMoovBox(
+        oldMoov: ByteArray,
+        moovHeaderSize: Int,
+        metaBox: ByteArray,
+    ): ByteArray? {
+        val payloadBaos = ByteArrayOutputStream()
+        var udtaFound = false
+        var pos = moovHeaderSize
+        while (pos + 8 <= oldMoov.size) {
+            val childSize = readUInt32(oldMoov, pos).toInt()
+            if (childSize < 8 || pos + childSize > oldMoov.size) return null
+            val childType = String(oldMoov, pos + 4, 4, Charsets.ISO_8859_1)
+            if (childType == "udta") {
+                udtaFound = true
+                val newUdta = rebuildUdtaBox(oldMoov, pos, childSize, metaBox) ?: return null
+                payloadBaos.write(newUdta)
+            } else {
+                payloadBaos.write(oldMoov, pos, childSize)
+            }
+            pos += childSize
+        }
+        if (!udtaFound) {
+            payloadBaos.write(wrapMp4Box("udta", metaBox))
+        }
+        return wrapMp4Box("moov", payloadBaos.toByteArray())
+    }
+
+    private fun rebuildUdtaBox(
+        moovBytes: ByteArray,
+        udtaStart: Int,
+        udtaSize: Int,
+        metaBox: ByteArray,
+    ): ByteArray? {
+        val payloadBaos = ByteArrayOutputStream()
+        var pos = udtaStart + 8
+        val end = udtaStart + udtaSize
+        while (pos + 8 <= end) {
+            val childSize = readUInt32(moovBytes, pos).toInt()
+            if (childSize < 8 || pos + childSize > end) return null
+            val childType = String(moovBytes, pos + 4, 4, Charsets.ISO_8859_1)
+            if (childType != "meta") {
+                payloadBaos.write(moovBytes, pos, childSize)
+            }
+            pos += childSize
+        }
+        payloadBaos.write(metaBox)
+        return wrapMp4Box("udta", payloadBaos.toByteArray())
+    }
+
+    private fun buildMp4MetaBox(payload: MetadataPayload): ByteArray {
+        val hdlrPayload = ByteArrayOutputStream()
+        hdlrPayload.write(byteArrayOf(0, 0, 0, 0)) // version + flags
+        hdlrPayload.write(byteArrayOf(0, 0, 0, 0)) // pre_defined
+        hdlrPayload.write("mdir".toByteArray(Charsets.US_ASCII))
+        hdlrPayload.write(ByteArray(12)) // reserved
+        hdlrPayload.write(0) // name terminator
+        val hdlrBox = wrapMp4Box("hdlr", hdlrPayload.toByteArray())
+
+        val ilstPayload = ByteArrayOutputStream()
+        if (payload.title.isNotBlank()) {
+            ilstPayload.write(buildMp4TextItem(byteArrayOf(0xA9.toByte(), 'n'.code.toByte(), 'a'.code.toByte(), 'm'.code.toByte()), payload.title))
+        }
+        if (payload.artist.isNotBlank()) {
+            ilstPayload.write(buildMp4TextItem(byteArrayOf(0xA9.toByte(), 'A'.code.toByte(), 'R'.code.toByte(), 'T'.code.toByte()), payload.artist))
+        }
+        if (payload.album.isNotBlank()) {
+            ilstPayload.write(buildMp4TextItem(byteArrayOf(0xA9.toByte(), 'a'.code.toByte(), 'l'.code.toByte(), 'b'.code.toByte()), payload.album))
+        }
+        if (!payload.lyrics.isNullOrBlank()) {
+            ilstPayload.write(buildMp4TextItem(byteArrayOf(0xA9.toByte(), 'l'.code.toByte(), 'y'.code.toByte(), 'r'.code.toByte()), payload.lyrics))
+        }
+        if (payload.coverBytes != null && payload.coverBytes.isNotEmpty()) {
+            val isPng =
+                payload.coverMime.contains("png", ignoreCase = true) ||
+                    (
+                        payload.coverBytes.size >= 4 &&
+                            payload.coverBytes[0] == 0x89.toByte() &&
+                            payload.coverBytes[1] == 'P'.code.toByte()
+                    )
+            val dataType = if (isPng) 14 else 13
+            ilstPayload.write(buildMp4DataItem("covr".toByteArray(Charsets.US_ASCII), dataType, payload.coverBytes))
+        }
+        val ilstBox = wrapMp4Box("ilst", ilstPayload.toByteArray())
+
+        val metaPayload = ByteArrayOutputStream()
+        metaPayload.write(byteArrayOf(0, 0, 0, 0)) // FullBox version + flags
+        metaPayload.write(hdlrBox)
+        metaPayload.write(ilstBox)
+        return wrapMp4Box("meta", metaPayload.toByteArray())
+    }
+
+    private fun buildMp4TextItem(
+        keyBytes: ByteArray,
+        text: String,
+    ): ByteArray = buildMp4DataItem(keyBytes, 1, text.toByteArray(Charsets.UTF_8))
+
+    private fun buildMp4DataItem(
+        keyBytes: ByteArray,
+        dataType: Int,
+        valueBytes: ByteArray,
+    ): ByteArray {
+        val dataPayload = ByteBuffer.allocate(8 + valueBytes.size).order(ByteOrder.BIG_ENDIAN)
+        dataPayload.putInt(dataType)
+        dataPayload.putInt(0)
+        dataPayload.put(valueBytes)
+        val dataBox = wrapMp4Box("data", dataPayload.array())
+        val itemSize = 8 + dataBox.size
+        val item = ByteBuffer.allocate(itemSize).order(ByteOrder.BIG_ENDIAN)
+        item.putInt(itemSize)
+        item.put(keyBytes)
+        item.put(dataBox)
+        return item.array()
+    }
+
+    private fun wrapMp4Box(
+        type: String,
+        payload: ByteArray,
+    ): ByteArray {
+        val size = 8 + payload.size
+        val out = ByteBuffer.allocate(size).order(ByteOrder.BIG_ENDIAN)
+        out.putInt(size)
+        out.put(type.toByteArray(Charsets.ISO_8859_1))
+        out.put(payload)
+        return out.array()
+    }
+
+    private fun shiftMoovChunkOffsets(
+        moov: ByteArray,
+        start: Int,
+        end: Int,
+        delta: Long,
+    ): Boolean {
+        var pos = start
+        while (pos + 8 <= end) {
+            val boxSize = readUInt32(moov, pos).toInt()
+            if (boxSize < 8 || pos + boxSize > end) return false
+            val type = String(moov, pos + 4, 4, Charsets.ISO_8859_1)
+            when (type) {
+                "trak", "mdia", "minf", "stbl" -> {
+                    if (!shiftMoovChunkOffsets(moov, pos + 8, pos + boxSize, delta)) return false
+                }
+
+                "stco" -> {
+                    if (pos + 16 > pos + boxSize) return false
+                    val entryCount = readUInt32(moov, pos + 12).toInt()
+                    if (pos + 16 + entryCount * 4 > pos + boxSize) return false
+                    for (i in 0 until entryCount) {
+                        val entryPos = pos + 16 + i * 4
+                        val oldVal = readUInt32(moov, entryPos)
+                        val newVal = oldVal + delta
+                        if (newVal < 0L || newVal > 0xFFFFFFFFL) return false
+                        writeInt32(moov, entryPos, newVal.toInt())
+                    }
+                }
+
+                "co64" -> {
+                    if (pos + 16 > pos + boxSize) return false
+                    val entryCount = readUInt32(moov, pos + 12).toInt()
+                    if (pos + 16 + entryCount * 8 > pos + boxSize) return false
+                    for (i in 0 until entryCount) {
+                        val entryPos = pos + 16 + i * 8
+                        val oldVal = readInt64(moov, entryPos)
+                        val newVal = oldVal + delta
+                        if (newVal < 0L) return false
+                        writeInt64(moov, entryPos, newVal)
+                    }
+                }
+            }
+            pos += boxSize
+        }
+        return true
+    }
+
+    private fun copyStreamExact(
+        fis: FileInputStream,
+        fos: FileOutputStream,
+        totalBytes: Long,
+    ) {
+        val buf = ByteArray(65536)
+        var remaining = totalBytes
+        while (remaining > 0L) {
+            val toRead = minOf(buf.size.toLong(), remaining).toInt()
+            val read = fis.read(buf, 0, toRead)
+            if (read <= 0) break
+            fos.write(buf, 0, read)
+            remaining -= read
+        }
+    }
+
+    private fun skipFully(
+        fis: FileInputStream,
+        bytesToSkip: Long,
+    ): Long {
+        var remaining = bytesToSkip
+        while (remaining > 0L) {
+            val skipped = fis.skip(remaining)
+            if (skipped <= 0L) {
+                if (fis.read() == -1) break
+                remaining -= 1L
+            } else {
+                remaining -= skipped
+            }
+        }
+        return bytesToSkip - remaining
+    }
+
+    private fun readUInt32(
+        buf: ByteArray,
+        offset: Int,
+    ): Long =
+        ((buf[offset].toLong() and 0xFF) shl 24) or
+            ((buf[offset + 1].toLong() and 0xFF) shl 16) or
+            ((buf[offset + 2].toLong() and 0xFF) shl 8) or
+            (buf[offset + 3].toLong() and 0xFF)
+
+    private fun readInt64(
+        buf: ByteArray,
+        offset: Int,
+    ): Long =
+        ByteBuffer
+            .wrap(buf, offset, 8)
+            .order(ByteOrder.BIG_ENDIAN)
+            .long
+
+    private fun writeInt32(
+        buf: ByteArray,
+        offset: Int,
+        value: Int,
+    ) {
+        buf[offset] = ((value ushr 24) and 0xFF).toByte()
+        buf[offset + 1] = ((value ushr 16) and 0xFF).toByte()
+        buf[offset + 2] = ((value ushr 8) and 0xFF).toByte()
+        buf[offset + 3] = (value and 0xFF).toByte()
+    }
+
+    private fun writeInt64(
+        buf: ByteArray,
+        offset: Int,
+        value: Long,
+    ) {
+        ByteBuffer
+            .wrap(buf, offset, 8)
+            .order(ByteOrder.BIG_ENDIAN)
+            .putLong(value)
     }
 }
