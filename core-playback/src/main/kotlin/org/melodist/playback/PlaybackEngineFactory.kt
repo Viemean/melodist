@@ -52,6 +52,7 @@ object PlaybackEngineFactory {
                     DefaultAudioSink
                         .Builder(context)
                         .setAudioCapabilities(audioCapabilities)
+                        .setAudioOutputProvider(PassthroughAudioOutputProvider(context))
                         .setAudioProcessors(audioProcessors)
                         .setEnableFloatOutput(enableFloatOutput)
                         .setEnableAudioTrackPlaybackParams(if (isBitPerfect) false else enableAudioTrackPlaybackParams)
