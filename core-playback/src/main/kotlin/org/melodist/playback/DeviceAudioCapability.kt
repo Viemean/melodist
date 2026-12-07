@@ -19,6 +19,12 @@ object DeviceAudioCapability {
     private var supportsDolby = false
 
     @Volatile
+    private var supportsEac3Joc = false
+
+    @Volatile
+    private var supportsAc4 = false
+
+    @Volatile
     private var supportsDts = false
 
     @Volatile
@@ -52,10 +58,13 @@ object DeviceAudioCapability {
                         val count = Integer.bitCount(pos)
                         if (count > maxChannelCount) maxChannelCount = count
                     }
-                    // 覆盖无本地解码器但通过 HDMI 等输出设备支持 E-AC-3 JOC (Dolby Atmos) 源码直通的场景
+                    // 覆盖无本地解码器但通过 HDMI 等输出设备支持 E-AC-3 JOC / AC-4 源码直通的场景
                     for (encoding in dev.encodings) {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && encoding == AudioFormat.ENCODING_E_AC3_JOC) {
-                            supportsDolby = true
+                            supportsEac3Joc = true
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && encoding == AudioFormat.ENCODING_AC4) {
+                            supportsAc4 = true
                         }
                     }
                 }
@@ -63,7 +72,7 @@ object DeviceAudioCapability {
                 supportsSurround71 = maxChannelCount >= 8
             }
 
-            // 探测系统 MediaCodec 是否支持 E-AC-3 JOC (Dolby Atmos) / DTS 音频解码器
+            // 探测系统 MediaCodec 是否支持 E-AC-3 JOC / AC-4 / DTS 音频解码器
             val codecList = MediaCodecList(MediaCodecList.ALL_CODECS)
             val codecInfos = codecList.codecInfos
             for (info in codecInfos) {
@@ -71,15 +80,21 @@ object DeviceAudioCapability {
                 for (mime in info.supportedTypes) {
                     val m = mime.lowercase()
                     if (m == "audio/eac3-joc") {
-                        supportsDolby = true
+                        supportsEac3Joc = true
+                    }
+                    if (m == "audio/ac4") {
+                        supportsAc4 = true
                     }
                     if (isTelevision && (m == "audio/vnd.dts" || m == "audio/vnd.dts.hd" || m == "audio/vnd.dts.uhd")) {
                         supportsDts = true
                     }
                 }
             }
+            supportsDolby = supportsEac3Joc || supportsAc4
         } catch (_: Exception) {
             supportsDolby = false
+            supportsEac3Joc = false
+            supportsAc4 = false
             supportsDts = false
             supportsSurround51 = false
             supportsSurround71 = false
@@ -92,6 +107,23 @@ object DeviceAudioCapability {
             } else {
                 isTierSupported(tier)
             }
+        }
+        QualityTierFilter.dolbyPrefixOrder = {
+            resolveDolbyPrefixOrder()
+        }
+    }
+
+    /**
+     * 按端侧形态与解码能力返回杜比前缀探测顺序
+     */
+    fun resolveDolbyPrefixOrder(): List<String> {
+        if (isTelevision || isRemotePlaybackActive()) {
+            return QualityTierFilter.EAC3_JOC_DOLBY_PREFIXES
+        }
+        return when {
+            supportsAc4 && supportsEac3Joc -> QualityTierFilter.AC4_FIRST_DOLBY_PREFIXES
+            supportsAc4 -> QualityTierFilter.AC4_ONLY_DOLBY_PREFIXES
+            else -> QualityTierFilter.EAC3_JOC_DOLBY_PREFIXES
         }
     }
 

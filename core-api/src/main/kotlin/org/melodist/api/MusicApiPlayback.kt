@@ -6,6 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.Request
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.QualityOption
 
@@ -32,19 +33,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
         val uin = PlaybackCredentialsManager.getActiveUin()
         val authst = PlaybackCredentialsManager.getActiveAuthst()
         val cookieHeader = PlaybackCredentialsManager.getActiveCookieHeader()
-        val requests =
-            listOf(
-                Triple("req_master", AudioQualityTier.Master, Pair("AI00", ".flac")),
-                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D003", ".mp4")),
-                Triple("req_dtsx", AudioQualityTier.DtsX, Pair("DT03", ".mp4")),
-                Triple("req_atmos", AudioQualityTier.Atmos, Pair("Q001", ".flac")),
-                Triple("req_premium", AudioQualityTier.Premium, Pair("Q000", ".flac")),
-                Triple("req_hires", AudioQualityTier.HiRes, Pair("RS01", ".flac")),
-                Triple("req_sq", AudioQualityTier.SQ, Pair("F000", ".flac")),
-                Triple("req_320", AudioQualityTier.HQ, Pair("M800", ".mp3")),
-                Triple("req_128", AudioQualityTier.Standard, Pair("M500", ".mp3")),
-            )
-        val activeRequests = requests.filter { QualityTierFilter.isTierSupported(it.second) }
+        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
 
         val sb = StringBuilder(1536)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
@@ -112,39 +101,59 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
             }
 
             val resultList = mutableListOf<QualityOption>()
+            var dolbyProcessed = false
             for (req in activeRequests) {
                 val key = req.first
                 val tier = req.second
                 val prefix = req.third.first
+                if (tier == AudioQualityTier.Dolby) {
+                    if (dolbyProcessed) continue
+                    dolbyProcessed = true
+                    val resolvedDolby =
+                        if (dolbySize > 0L) {
+                            resolveFirstReachableDolbyUrl(root, dolbyCandidates)
+                        } else {
+                            null
+                        }
+                    val playUrl = resolvedDolby?.first
+                    val isAvailable = dolbySize > 0L && playUrl != null
+                    val resolvedSize = resolvedDolby?.second?.takeIf { it > 0L } ?: dolbySize
+                    val bitrate =
+                        if (resolvedSize > 0L && interval > 0L) {
+                            "${Math.round((resolvedSize * 8.0) / interval / 1000.0)}kbps"
+                        } else {
+                            ""
+                        }
+                    resultList.add(
+                        QualityOption(
+                            tier = AudioQualityTier.Dolby,
+                            format = "MP4",
+                            bitrate = bitrate,
+                            sizeBytes = resolvedSize,
+                            isAvailable = isAvailable,
+                            playUrl = playUrl,
+                        ),
+                    )
+                    continue
+                }
+
+                val candidateUrl = extractValidVkeyUrl(root, key, prefix)
                 val reqData = root[key]?.jsonObject?.get("data")?.jsonObject
-                val sip =
-                    reqData
-                        ?.get("sip")
-                        ?.jsonArray
-                        ?.firstOrNull()
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        .orEmpty()
-                val midurlinfo =
+                val purl =
                     reqData
                         ?.get("midurlinfo")
                         ?.jsonArray
                         ?.firstOrNull()
                         ?.jsonObject
-                val purl =
-                    midurlinfo
                         ?.get("purl")
                         ?.jsonPrimitive
                         ?.contentOrNull
                         .orEmpty()
-                val result = midurlinfo?.get("result")?.jsonPrimitive?.intOrNull ?: 0
 
                 val fileSize = sizeMap[tier] ?: 0L
-                val hasValidUrl = purl.length > 5 && sip.isNotEmpty() && result == 0 && purl.contains(prefix, ignoreCase = true)
+                val hasValidUrl = candidateUrl != null
                 val isAvailable =
-                    if (tier == AudioQualityTier.Dolby) {
-                        dolbySize > 0L && hasValidUrl
-                    } else if (tier == AudioQualityTier.DtsX) {
+                    if (tier == AudioQualityTier.DtsX) {
                         (sizeMap[AudioQualityTier.DtsX] ?: 0L) > 0L && hasValidUrl
                     } else if (fileObj != null) {
                         if (tier == AudioQualityTier.HiRes) {
@@ -155,7 +164,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     } else {
                         hasValidUrl
                     }
-                val playUrl = if (isAvailable) sip + purl else null
+                val playUrl = if (isAvailable) candidateUrl else null
                 val format =
                     if (purl.isNotBlank()) {
                         purl.substringBefore('?').substringAfterLast('.', "").uppercase().ifBlank {
@@ -193,34 +202,15 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                 var resolvedSize = sizeMap[tier] ?: 0L
                 val needsCorrection =
                     isAvailable &&
-                        playUrl != null &&
                         (
-                            tier == AudioQualityTier.Dolby ||
-                                (tier == AudioQualityTier.HiRes && (resolvedSize <= 0L || (flacSize > 0L && resolvedSize <= flacSize))) ||
+                            (tier == AudioQualityTier.HiRes && (resolvedSize <= 0L || (flacSize > 0L && resolvedSize <= flacSize))) ||
                                 resolvedSize <= 0L
                         )
 
-                if (needsCorrection) {
-                    try {
-                        val conn =
-                            java.net.URI
-                                .create(playUrl)
-                                .toURL()
-                                .openConnection() as java.net.HttpURLConnection
-                        conn.requestMethod = "HEAD"
-                        conn.setRequestProperty("Referer", "https://y.qq.com/")
-                        conn.setRequestProperty("User-Agent", "Mozilla/5.0")
-                        conn.connectTimeout = 3000
-                        conn.readTimeout = 3000
-                        conn.connect()
-                        val len = conn.contentLengthLong
-                        conn.disconnect()
-                        if (len > 0L) {
-                            resolvedSize = len
-                        }
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        ApiLogger.w("QualityResult", "Operation failed", e)
+                if (needsCorrection && playUrl != null) {
+                    val len = probeHeadContentLength(playUrl)
+                    if (len != null && len > 0L) {
+                        resolvedSize = len
                     }
                 }
 
@@ -363,19 +353,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             return@withContext QualityResult(null, AudioQualityTier.Standard, AudioQualityTier.getBadge(AudioQualityTier.Standard))
         }
 
-        val requests =
-            listOf(
-                Triple("req_master", AudioQualityTier.Master, Pair("AI00", ".flac")),
-                Triple("req_dolby", AudioQualityTier.Dolby, Pair("D003", ".mp4")),
-                Triple("req_dtsx", AudioQualityTier.DtsX, Pair("DT03", ".mp4")),
-                Triple("req_atmos", AudioQualityTier.Atmos, Pair("Q001", ".flac")),
-                Triple("req_premium", AudioQualityTier.Premium, Pair("Q000", ".flac")),
-                Triple("req_hires", AudioQualityTier.HiRes, Pair("RS01", ".flac")),
-                Triple("req_sq", AudioQualityTier.SQ, Pair("F000", ".flac")),
-                Triple("req_hq", AudioQualityTier.HQ, Pair("M800", ".mp3")),
-                Triple("req_std", AudioQualityTier.Standard, Pair("M500", ".mp3")),
-            )
-        val activeRequests = requests.filter { QualityTierFilter.isTierSupported(it.second) }
+        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
 
         val sb = StringBuilder(1536)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
@@ -442,31 +420,31 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             for (req in activeRequests) {
                 val key = req.first
                 val tier = req.second
+                if (tier == AudioQualityTier.Dolby) continue
                 val prefix = req.third.first
-                val reqData = root[key]?.jsonObject?.get("data")?.jsonObject ?: continue
-                val sips = reqData["sip"]?.jsonArray
-                val sip = sips?.firstOrNull()?.jsonPrimitive?.contentOrNull ?: continue
-                val midInfo = reqData["midurlinfo"]?.jsonArray?.firstOrNull()?.jsonObject
-                val purl = midInfo?.get("purl")?.jsonPrimitive?.contentOrNull
-                val result = midInfo?.get("result")?.jsonPrimitive?.intOrNull ?: 0
+                val candidateUrl = extractValidVkeyUrl(root, key, prefix) ?: continue
                 val fileSize = sizeMap[tier] ?: 0L
-                val hasValidUrl = !purl.isNullOrBlank() && purl.length > 5 && result == 0 && purl.contains(prefix, ignoreCase = true)
                 val isAvailable =
-                    if (tier == AudioQualityTier.Dolby) {
-                        dolbySize > 0L && hasValidUrl
-                    } else if (tier == AudioQualityTier.DtsX) {
-                        (sizeMap[AudioQualityTier.DtsX] ?: 0L) > 0L && hasValidUrl
+                    if (tier == AudioQualityTier.DtsX) {
+                        (sizeMap[AudioQualityTier.DtsX] ?: 0L) > 0L
                     } else if (fileObj != null) {
-                        fileSize > 0L && hasValidUrl
+                        fileSize > 0L
                     } else {
-                        hasValidUrl
+                        true
                     }
-                if (isAvailable && purl != null) {
+                if (isAvailable) {
                     // 彻底过滤 12 声道 Q003 Vorbis 流
-                    if (purl.contains("Q003", ignoreCase = true) || purl.endsWith(".ogg", ignoreCase = true)) {
+                    if (candidateUrl.contains("Q003", ignoreCase = true) || candidateUrl.endsWith(".ogg", ignoreCase = true)) {
                         continue
                     }
-                    availableMap[tier] = sip + purl
+                    availableMap[tier] = candidateUrl
+                }
+            }
+            if (dolbyCandidates.isNotEmpty() && dolbySize > 0L &&
+                (preferredTier == AudioQualityTier.Dolby || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
+            ) {
+                resolveFirstReachableDolbyUrl(root, dolbyCandidates)?.let { (url, _) ->
+                    availableMap[AudioQualityTier.Dolby] = url
                 }
             }
 
@@ -582,3 +560,107 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             QualityResult(null, AudioQualityTier.Standard, "解析失败")
         }
     }
+
+/**
+ * 构建当前设备支持的音质探测请求列表，并将杜比档位按端侧解码偏好展开为多前缀候选
+ */
+private fun buildActiveQualityRequests(): Pair<List<Triple<String, AudioQualityTier, Pair<String, String>>>, List<Pair<String, String>>> {
+    val requests = mutableListOf<Triple<String, AudioQualityTier, Pair<String, String>>>()
+    val dolbyCandidates = mutableListOf<Pair<String, String>>()
+
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.Master)) {
+        requests.add(Triple("req_master", AudioQualityTier.Master, Pair("AI00", ".flac")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.Dolby)) {
+        val prefixes = QualityTierFilter.dolbyPrefixOrder().ifEmpty { QualityTierFilter.EAC3_JOC_DOLBY_PREFIXES }
+        for (prefix in prefixes) {
+            val key = "req_dolby_$prefix"
+            requests.add(Triple(key, AudioQualityTier.Dolby, Pair(prefix, ".mp4")))
+            dolbyCandidates.add(key to prefix)
+        }
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.DtsX)) {
+        requests.add(Triple("req_dtsx", AudioQualityTier.DtsX, Pair("DT03", ".mp4")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.Atmos)) {
+        requests.add(Triple("req_atmos", AudioQualityTier.Atmos, Pair("Q001", ".flac")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium)) {
+        requests.add(Triple("req_premium", AudioQualityTier.Premium, Pair("Q000", ".flac")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.HiRes)) {
+        requests.add(Triple("req_hires", AudioQualityTier.HiRes, Pair("RS01", ".flac")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.SQ)) {
+        requests.add(Triple("req_sq", AudioQualityTier.SQ, Pair("F000", ".flac")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.HQ)) {
+        requests.add(Triple("req_hq", AudioQualityTier.HQ, Pair("M800", ".mp3")))
+    }
+    if (QualityTierFilter.isTierSupported(AudioQualityTier.Standard)) {
+        requests.add(Triple("req_std", AudioQualityTier.Standard, Pair("M500", ".mp3")))
+    }
+    return requests to dolbyCandidates
+}
+
+private fun extractValidVkeyUrl(
+    root: JsonObject,
+    key: String,
+    prefix: String,
+): String? {
+    val reqData = root[key]?.jsonObject?.get("data")?.jsonObject ?: return null
+    val sip =
+        reqData["sip"]
+            ?.jsonArray
+            ?.firstOrNull()
+            ?.jsonPrimitive
+            ?.contentOrNull
+            .orEmpty()
+    val midurlinfo =
+        reqData["midurlinfo"]
+            ?.jsonArray
+            ?.firstOrNull()
+            ?.jsonObject
+            ?: return null
+    val purl = midurlinfo["purl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val result = midurlinfo["result"]?.jsonPrimitive?.intOrNull ?: 0
+    val isValid = purl.length > 5 && sip.isNotEmpty() && result == 0 && purl.contains(prefix, ignoreCase = true)
+    return if (isValid) sip + purl else null
+}
+
+/**
+ * 探测直链的 HTTP 可达性与文件大小；网关对不存在的杜比前缀仍可能返回 purl，需用 HEAD 过滤 404
+ */
+private fun MusicApiService.probeHeadContentLength(url: String): Long? =
+    try {
+        val request =
+            Request
+                .Builder()
+                .url(url)
+                .head()
+                .header("Referer", "https://y.qq.com/")
+                .header("User-Agent", "Mozilla/5.0")
+                .build()
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            response.header("Content-Length")?.toLongOrNull() ?: 0L
+        }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        ApiLogger.w("MusicApiPlayback", "HEAD probe failed for url", e)
+        null
+    }
+
+private fun MusicApiService.resolveFirstReachableDolbyUrl(
+    root: JsonObject,
+    dolbyCandidates: List<Pair<String, String>>,
+): Pair<String, Long>? {
+    for ((key, prefix) in dolbyCandidates) {
+        val url = extractValidVkeyUrl(root, key, prefix) ?: continue
+        val contentLength = probeHeadContentLength(url)
+        if (contentLength != null) {
+            return url to contentLength
+        }
+    }
+    return null
+}

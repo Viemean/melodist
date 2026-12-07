@@ -237,4 +237,27 @@ class PlaybackUrlProbeTest {
         assertTrue(QualityTierFilter.isTierSupported(AudioQualityTier.SQ))
         QualityTierFilter.isTierSupported = { true }
     }
+
+    @Test
+    fun `QualityTierFilter dolbyPrefixOrder supports E-AC-3 JOC and AC-4 priority lists`() {
+        assertEquals(
+            listOf("D007", "D003", "D006", "D002", "D005", "D001"),
+            QualityTierFilter.EAC3_JOC_DOLBY_PREFIXES,
+        )
+        assertEquals(
+            listOf("D009", "D008", "D004"),
+            QualityTierFilter.AC4_ONLY_DOLBY_PREFIXES,
+        )
+        assertEquals(
+            listOf("D009", "D008", "D004", "D007", "D003", "D006", "D002", "D005", "D001"),
+            QualityTierFilter.AC4_FIRST_DOLBY_PREFIXES,
+        )
+        val original = QualityTierFilter.dolbyPrefixOrder
+        try {
+            QualityTierFilter.dolbyPrefixOrder = { QualityTierFilter.AC4_FIRST_DOLBY_PREFIXES }
+            assertEquals("D009", QualityTierFilter.dolbyPrefixOrder().first())
+        } finally {
+            QualityTierFilter.dolbyPrefixOrder = original
+        }
+    }
 }
