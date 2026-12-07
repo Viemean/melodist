@@ -3,6 +3,8 @@ package org.melodist.api
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
@@ -62,43 +64,58 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     ?.jsonObject
             val interval = trackInfo?.get("interval")?.jsonPrimitive?.longOrNull ?: 0L
             val fileObj = trackInfo?.get("file")?.jsonObject
+            val meta = parseTrackQualityMetadata(trackInfo)
+            val sizeMap = meta.sizeMap
+            val hiresSample = meta.hiresSample
+            val hiresBitdepth = meta.hiresBitdepth
+            val flacSize = meta.flacSize
+            val dolbySize = meta.dolbySize
 
-            val sizeMap = mutableMapOf<AudioQualityTier, Long>()
-            var hiresSample = 0
-            var hiresBitdepth = 0
-            var flacSize = 0L
-            var dolbySize = 0L
-            if (fileObj != null) {
-                val sizeNew = fileObj["size_new"]?.jsonArray
-                val masterSize = sizeNew?.getOrNull(0)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Master] = masterSize
-                sizeMap[AudioQualityTier.Premium] = sizeNew?.getOrNull(1)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Atmos] = sizeNew?.getOrNull(2)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.DtsX] = sizeNew?.getOrNull(9)?.jsonPrimitive?.longOrNull ?: 0L
-
-                dolbySize = fileObj["size_dolby"]?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Dolby] = dolbySize
-
-                val hiresRaw =
-                    fileObj["size_hires"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: fileObj["size_96flac"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: fileObj["size_24bit"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: 0L
-                flacSize = fileObj["size_flac"]?.jsonPrimitive?.longOrNull ?: 0L
-                hiresSample = fileObj["hires_sample"]?.jsonPrimitive?.intOrNull ?: 0
-                hiresBitdepth = fileObj["hires_bitdepth"]?.jsonPrimitive?.intOrNull ?: 0
-
-                val isTrueHiRes = hiresRaw > 0L || hiresSample > 48000 || hiresBitdepth > 16
-                sizeMap[AudioQualityTier.HiRes] =
-                    if (isTrueHiRes) {
-                        if (hiresRaw > 0L) hiresRaw else flacSize
-                    } else {
-                        0L
+            // 新版臻品全景声（如含原生空间母带的曲目）常将 size_new[1] 置 0，
+            // 改由独立媒体 ID vs[29] 提供 24bit/48kHz 双声道 Q000.flac（大小在 size_new[8]），归入 Premium 档位
+            val v3Mid =
+                if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium) && meta.usesGalaxyV3StereoFallback) {
+                    meta.galaxyV3MediaMid
+                } else {
+                    null
+                }
+            val needsDolbyProbe = dolbyCandidates.isNotEmpty() && dolbySize > 0L
+            val (fallbackPremiumUrl, resolvedDolby) =
+                if (v3Mid != null && needsDolbyProbe) {
+                    coroutineScope {
+                        val premiumDeferred =
+                            async {
+                                fetchSingleVkeyUrl(
+                                    songMid = songMid,
+                                    mediaMid = v3Mid,
+                                    prefix = "Q000",
+                                    ext = ".flac",
+                                    uin = uin,
+                                    authst = authst,
+                                    cookieHeader = cookieHeader,
+                                )
+                            }
+                        val dolbyDeferred = async { resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta) }
+                        premiumDeferred.await() to dolbyDeferred.await()
                     }
-                sizeMap[AudioQualityTier.SQ] = flacSize
-                sizeMap[AudioQualityTier.HQ] = fileObj["size_320mp3"]?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Standard] = fileObj["size_128mp3"]?.jsonPrimitive?.longOrNull ?: 0L
-            }
+                } else {
+                    val premiumUrl =
+                        if (v3Mid != null) {
+                            fetchSingleVkeyUrl(
+                                songMid = songMid,
+                                mediaMid = v3Mid,
+                                prefix = "Q000",
+                                ext = ".flac",
+                                uin = uin,
+                                authst = authst,
+                                cookieHeader = cookieHeader,
+                            )
+                        } else {
+                            null
+                        }
+                    val dolby = if (needsDolbyProbe) resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta) else null
+                    premiumUrl to dolby
+                }
 
             val resultList = mutableListOf<QualityOption>()
             var dolbyProcessed = false
@@ -109,12 +126,6 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                 if (tier == AudioQualityTier.Dolby) {
                     if (dolbyProcessed) continue
                     dolbyProcessed = true
-                    val resolvedDolby =
-                        if (dolbySize > 0L) {
-                            resolveFirstReachableDolbyUrl(root, dolbyCandidates)
-                        } else {
-                            null
-                        }
                     val playUrl = resolvedDolby?.first
                     val isAvailable = dolbySize > 0L && playUrl != null
                     val resolvedSize = resolvedDolby?.second?.takeIf { it > 0L } ?: dolbySize
@@ -137,7 +148,12 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     continue
                 }
 
-                val candidateUrl = extractValidVkeyUrl(root, key, prefix)
+                val candidateUrl =
+                    if (tier == AudioQualityTier.Premium && meta.usesGalaxyV3StereoFallback) {
+                        fallbackPremiumUrl
+                    } else {
+                        extractValidVkeyUrl(root, key, prefix)
+                    }
                 val reqData = root[key]?.jsonObject?.get("data")?.jsonObject
                 val purl =
                     reqData
@@ -374,53 +390,24 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             val respJson = postGateway(sb.toString(), customCookieHeader = cookieHeader)
             val root = Json.parseToJsonElement(respJson).jsonObject
 
-            val fileObj =
+            val trackInfo =
                 root["songinfo"]
                     ?.jsonObject
                     ?.get("data")
                     ?.jsonObject
                     ?.get("track_info")
                     ?.jsonObject
-                    ?.get("file")
-                    ?.jsonObject
-
-            val sizeMap = mutableMapOf<AudioQualityTier, Long>()
-            var dolbySize = 0L
-            if (fileObj != null) {
-                val sizeNew = fileObj["size_new"]?.jsonArray
-                val masterSize = sizeNew?.getOrNull(0)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Master] = masterSize
-                sizeMap[AudioQualityTier.Premium] = sizeNew?.getOrNull(1)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Atmos] = sizeNew?.getOrNull(2)?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.DtsX] = sizeNew?.getOrNull(9)?.jsonPrimitive?.longOrNull ?: 0L
-                dolbySize = fileObj["size_dolby"]?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Dolby] = dolbySize
-                val hiresRaw =
-                    fileObj["size_hires"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: fileObj["size_96flac"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: fileObj["size_24bit"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                        ?: 0L
-                val flacSize = fileObj["size_flac"]?.jsonPrimitive?.longOrNull ?: 0L
-                val hiresSample = fileObj["hires_sample"]?.jsonPrimitive?.intOrNull ?: 0
-                val hiresBitdepth = fileObj["hires_bitdepth"]?.jsonPrimitive?.intOrNull ?: 0
-
-                val isTrueHiRes = hiresRaw > 0L || hiresSample > 48000 || hiresBitdepth > 16
-                sizeMap[AudioQualityTier.HiRes] =
-                    if (isTrueHiRes) {
-                        if (hiresRaw > 0L) hiresRaw else flacSize
-                    } else {
-                        0L
-                    }
-                sizeMap[AudioQualityTier.SQ] = flacSize
-                sizeMap[AudioQualityTier.HQ] = fileObj["size_320mp3"]?.jsonPrimitive?.longOrNull ?: 0L
-                sizeMap[AudioQualityTier.Standard] = fileObj["size_128mp3"]?.jsonPrimitive?.longOrNull ?: 0L
-            }
+            val fileObj = trackInfo?.get("file")?.jsonObject
+            val meta = parseTrackQualityMetadata(trackInfo)
+            val sizeMap = meta.sizeMap
+            val dolbySize = meta.dolbySize
 
             val availableMap = mutableMapOf<AudioQualityTier, String>()
             for (req in activeRequests) {
                 val key = req.first
                 val tier = req.second
                 if (tier == AudioQualityTier.Dolby) continue
+                if (tier == AudioQualityTier.Premium && meta.usesGalaxyV3StereoFallback) continue
                 val prefix = req.third.first
                 val candidateUrl = extractValidVkeyUrl(root, key, prefix) ?: continue
                 val fileSize = sizeMap[tier] ?: 0L
@@ -440,10 +427,30 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                     availableMap[tier] = candidateUrl
                 }
             }
+            if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium) &&
+                availableMap[AudioQualityTier.Premium] == null &&
+                meta.usesGalaxyV3StereoFallback &&
+                (preferredTier == AudioQualityTier.Premium || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
+            ) {
+                val v3Mid = meta.galaxyV3MediaMid
+                if (v3Mid != null) {
+                    fetchSingleVkeyUrl(
+                        songMid = songMid,
+                        mediaMid = v3Mid,
+                        prefix = "Q000",
+                        ext = ".flac",
+                        uin = uin,
+                        authst = authst,
+                        cookieHeader = cookieHeader,
+                    )?.let { url ->
+                        availableMap[AudioQualityTier.Premium] = url
+                    }
+                }
+            }
             if (dolbyCandidates.isNotEmpty() && dolbySize > 0L &&
                 (preferredTier == AudioQualityTier.Dolby || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
             ) {
-                resolveFirstReachableDolbyUrl(root, dolbyCandidates)?.let { (url, _) ->
+                resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta)?.let { (url, _) ->
                     availableMap[AudioQualityTier.Dolby] = url
                 }
             }
@@ -654,8 +661,12 @@ private fun MusicApiService.probeHeadContentLength(url: String): Long? =
 private fun MusicApiService.resolveFirstReachableDolbyUrl(
     root: JsonObject,
     dolbyCandidates: List<Pair<String, String>>,
+    meta: TrackQualityMetadata,
 ): Pair<String, Long>? {
     for ((key, prefix) in dolbyCandidates) {
+        // 依据 size_new[11]/[10] 提前剪枝不存在的高码率 AC-4 档位，避免无效 HEAD 往返
+        if (prefix == "D101" && meta.dolbyAjoc1500Size <= 0L) continue
+        if (prefix == "D009" && meta.dolbyAjoc448Size <= 0L) continue
         val url = extractValidVkeyUrl(root, key, prefix) ?: continue
         val contentLength = probeHeadContentLength(url)
         if (contentLength != null) {
@@ -664,3 +675,134 @@ private fun MusicApiService.resolveFirstReachableDolbyUrl(
     }
     return null
 }
+
+/**
+ * 曲目音质元数据解析结果。
+ *
+ * QQ 音乐 `track_info.file.size_new` 关键槽位与真实文件前缀映射（基于官方 APK 与网关实测）：
+ * - `size_new[0]`：`AI00.flac`（臻品母带）
+ * - `size_new[1]`：`Q000.flac`（主 `media_mid` 臻品全景声-双声道，历史兼容映射为 `Premium`；
+ *   官方「臻品音质 2.0」本身无独立 FLAC 前缀，端侧由常规流叠加本地超分算法实现）
+ * - `size_new[2]`：`Q001.flac`（主 `media_mid` 臻品全景声-5.1 声道，16bit/44.1kHz 6ch 上混，映射为 `Atmos`）
+ * - `size_new[3]` / `size_new[5]`：`O800.ogg`（320kbps HQ）/ `O801.ogg`（640kbps 4ch 伴唱轨）
+ * - `size_new[6]`：`Q003.ogg`（臻品全景声-7.1.4 声道，12ch Vorbis，需私有 AEP 渲染）
+ * - `size_new[7]`：`TL01.nac`（NAC 神经音频编码）
+ * - `size_new[8]` + `vs[29]`：独立媒体 ID（`track_info.vs[29]`）的 `Q000.flac`（双声道臻品全景声）与 `Q005.ogg`（16ch 9.1.6）。
+ *   含原生空间母带的曲目常将 `size_new[1]`/`size_new[2]` 置 0，仅在 `vs[29]` 下发 24bit/48kHz 双声道 `Q000.flac`，
+ *   当 `size_new[1] == 0` 且 `size_new[8] > 0`、`vs[29]` 非空时，回退探测该流并归入 `Premium` 档位。
+ * - `size_new[9]`：`DT03.mp4`（DTS:X）
+ * - `size_new[10]`：`D009.mp4`（杜比 AC-4 A-JOC 448kbps）
+ * - `size_new[11]`：`D101.mp4`（杜比 AC-4 A-JOC 1500kbps）
+ */
+internal data class TrackQualityMetadata(
+    val sizeMap: MutableMap<AudioQualityTier, Long>,
+    val hiresSample: Int,
+    val hiresBitdepth: Int,
+    val flacSize: Long,
+    val dolbySize: Long,
+    val dolbyAjoc448Size: Long,
+    val dolbyAjoc1500Size: Long,
+    val galaxyV3MediaMid: String?,
+    val usesGalaxyV3StereoFallback: Boolean,
+)
+
+private const val VS_INDEX_GALAXY_V3_MEDIA_MID = 29
+
+internal fun parseTrackQualityMetadata(trackInfo: JsonObject?): TrackQualityMetadata {
+    val fileObj = trackInfo?.get("file")?.jsonObject
+    val sizeMap = mutableMapOf<AudioQualityTier, Long>()
+    var hiresSample = 0
+    var hiresBitdepth = 0
+    var flacSize = 0L
+    var dolbySize = 0L
+    var dolbyAjoc448Size = 0L
+    var dolbyAjoc1500Size = 0L
+    var usesGalaxyV3StereoFallback = false
+
+    val galaxyV3MediaMid =
+        trackInfo
+            ?.get("vs")
+            ?.jsonArray
+            ?.getOrNull(VS_INDEX_GALAXY_V3_MEDIA_MID)
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+
+    if (fileObj != null) {
+        val sizeNew = fileObj["size_new"]?.jsonArray
+        val masterSize = sizeNew?.getOrNull(0)?.jsonPrimitive?.longOrNull ?: 0L
+        val galaxyStereoLegacySize = sizeNew?.getOrNull(1)?.jsonPrimitive?.longOrNull ?: 0L
+        val galaxy51Size = sizeNew?.getOrNull(2)?.jsonPrimitive?.longOrNull ?: 0L
+        val galaxyV3StereoSize = sizeNew?.getOrNull(8)?.jsonPrimitive?.longOrNull ?: 0L
+
+        sizeMap[AudioQualityTier.Master] = masterSize
+        sizeMap[AudioQualityTier.Atmos] = galaxy51Size
+        if (galaxyStereoLegacySize > 0L) {
+            sizeMap[AudioQualityTier.Premium] = galaxyStereoLegacySize
+        } else if (galaxyV3StereoSize > 0L && galaxyV3MediaMid != null) {
+            sizeMap[AudioQualityTier.Premium] = galaxyV3StereoSize
+            usesGalaxyV3StereoFallback = true
+        } else {
+            sizeMap[AudioQualityTier.Premium] = 0L
+        }
+        sizeMap[AudioQualityTier.DtsX] = sizeNew?.getOrNull(9)?.jsonPrimitive?.longOrNull ?: 0L
+        dolbyAjoc448Size = sizeNew?.getOrNull(10)?.jsonPrimitive?.longOrNull ?: 0L
+        dolbyAjoc1500Size = sizeNew?.getOrNull(11)?.jsonPrimitive?.longOrNull ?: 0L
+
+        dolbySize = fileObj["size_dolby"]?.jsonPrimitive?.longOrNull ?: 0L
+        sizeMap[AudioQualityTier.Dolby] = dolbySize
+
+        val hiresRaw =
+            fileObj["size_hires"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
+                ?: fileObj["size_96flac"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
+                ?: fileObj["size_24bit"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
+                ?: 0L
+        flacSize = fileObj["size_flac"]?.jsonPrimitive?.longOrNull ?: 0L
+        hiresSample = fileObj["hires_sample"]?.jsonPrimitive?.intOrNull ?: 0
+        hiresBitdepth = fileObj["hires_bitdepth"]?.jsonPrimitive?.intOrNull ?: 0
+
+        val isTrueHiRes = hiresRaw > 0L || hiresSample > 48000 || hiresBitdepth > 16
+        sizeMap[AudioQualityTier.HiRes] =
+            if (isTrueHiRes) {
+                if (hiresRaw > 0L) hiresRaw else flacSize
+            } else {
+                0L
+            }
+        sizeMap[AudioQualityTier.SQ] = flacSize
+        sizeMap[AudioQualityTier.HQ] = fileObj["size_320mp3"]?.jsonPrimitive?.longOrNull ?: 0L
+        sizeMap[AudioQualityTier.Standard] = fileObj["size_128mp3"]?.jsonPrimitive?.longOrNull ?: 0L
+    }
+
+    return TrackQualityMetadata(
+        sizeMap = sizeMap,
+        hiresSample = hiresSample,
+        hiresBitdepth = hiresBitdepth,
+        flacSize = flacSize,
+        dolbySize = dolbySize,
+        dolbyAjoc448Size = dolbyAjoc448Size,
+        dolbyAjoc1500Size = dolbyAjoc1500Size,
+        galaxyV3MediaMid = galaxyV3MediaMid,
+        usesGalaxyV3StereoFallback = usesGalaxyV3StereoFallback,
+    )
+}
+
+private suspend fun MusicApiService.fetchSingleVkeyUrl(
+    songMid: String,
+    mediaMid: String,
+    prefix: String,
+    ext: String,
+    uin: String,
+    authst: String,
+    cookieHeader: String,
+): String? =
+    try {
+        val payload =
+            """{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"},"req_single":{"module":"vkey.GetVkeyServer","method":"CgiGetVkey","param":{"guid":"10000","songmid":["$songMid"],"songtype":[0],"uin":"$uin","loginflag":1,"platform":"20","filename":["$prefix$mediaMid$ext"]}}}"""
+        val respJson = postGateway(payload, customCookieHeader = cookieHeader)
+        val root = Json.parseToJsonElement(respJson).jsonObject
+        extractValidVkeyUrl(root, "req_single", prefix)
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        ApiLogger.w("MusicApiPlayback", "fetchSingleVkeyUrl failed: songMid=$songMid, prefix=$prefix", e)
+        null
+    }

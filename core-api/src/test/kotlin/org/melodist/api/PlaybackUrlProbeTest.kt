@@ -245,19 +245,84 @@ class PlaybackUrlProbeTest {
             QualityTierFilter.EAC3_JOC_DOLBY_PREFIXES,
         )
         assertEquals(
-            listOf("D009", "D008", "D004"),
+            listOf("D101", "D009", "D008", "D004"),
             QualityTierFilter.AC4_ONLY_DOLBY_PREFIXES,
         )
         assertEquals(
-            listOf("D009", "D008", "D004", "D007", "D003", "D006", "D002", "D005", "D001"),
+            listOf("D101", "D009", "D008", "D004", "D007", "D003", "D006", "D002", "D005", "D001"),
             QualityTierFilter.AC4_FIRST_DOLBY_PREFIXES,
         )
         val original = QualityTierFilter.dolbyPrefixOrder
         try {
             QualityTierFilter.dolbyPrefixOrder = { QualityTierFilter.AC4_FIRST_DOLBY_PREFIXES }
-            assertEquals("D009", QualityTierFilter.dolbyPrefixOrder().first())
+            assertEquals("D101", QualityTierFilter.dolbyPrefixOrder().first())
         } finally {
             QualityTierFilter.dolbyPrefixOrder = original
         }
+    }
+
+    @Test
+    fun `parseTrackQualityMetadata falls back Premium to vs29 Q000 when size_new1 is zero`() {
+        val trackInfo =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(
+                    """
+                    {
+                      "vs": [
+                        "060pZjmb4LuFti","","","","","","","","","",
+                        "","","","","","","","","","",
+                        "","","","","","","","","","0041JDL44GjY2y"
+                      ],
+                      "file": {
+                        "size_flac": 54013429,
+                        "size_hires": 90218326,
+                        "hires_sample": 96000,
+                        "hires_bitdepth": 24,
+                        "size_dolby": 13296317,
+                        "size_320mp3": 9433612,
+                        "size_128mp3": 3773609,
+                        "size_new": [177448161, 0, 0, 9643898, 0, 21275226, 0, 2240388, 52580307, 0, 0, 0, 24520780, 0, 0, 0]
+                      }
+                    }
+                    """.trimIndent(),
+                ).let { it as kotlinx.serialization.json.JsonObject }
+
+        val meta = parseTrackQualityMetadata(trackInfo)
+        assertTrue(meta.usesGalaxyV3StereoFallback)
+        assertEquals("0041JDL44GjY2y", meta.galaxyV3MediaMid)
+        assertEquals(0L, meta.sizeMap[AudioQualityTier.Atmos])
+        assertEquals(52580307L, meta.sizeMap[AudioQualityTier.Premium])
+    }
+
+    @Test
+    fun `parseTrackQualityMetadata keeps legacy Q000 Premium when size_new1 is present`() {
+        val trackInfo =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(
+                    """
+                    {
+                      "vs": [
+                        "0618TY6N0PLYpS","","","","","","","","","",
+                        "","","","","","","","","","",
+                        "","","","","","","","","","0044H8fP14vI4D"
+                      ],
+                      "file": {
+                        "size_flac": 70105843,
+                        "size_hires": 0,
+                        "hires_sample": 0,
+                        "hires_bitdepth": 0,
+                        "size_dolby": 0,
+                        "size_320mp3": 12993520,
+                        "size_128mp3": 5197536,
+                        "size_new": [230726347, 37596283, 98583531, 12386473, 0, 26392618, 42411072, 3085344, 37596283, 9151210, 0, 0, 0, 0, 0, 0]
+                      }
+                    }
+                    """.trimIndent(),
+                ).let { it as kotlinx.serialization.json.JsonObject }
+
+        val meta = parseTrackQualityMetadata(trackInfo)
+        assertFalse(meta.usesGalaxyV3StereoFallback)
+        assertEquals(98583531L, meta.sizeMap[AudioQualityTier.Atmos])
+        assertEquals(37596283L, meta.sizeMap[AudioQualityTier.Premium])
     }
 }
