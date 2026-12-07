@@ -12,9 +12,8 @@ import kotlin.math.max
 import kotlin.math.tanh
 
 /**
- * 环绕声/全景声 (5.1 / 7.1 / 7.1.4) 空间双耳下混音频处理器。
- * 在 ITU-R BS.775 矩阵基础上结合 LFE 低通混入、侧/后环绕双耳 ITD/头影 ILD 滤波、
- * 早期空间反射延时与动态包络限幅，保证响度均衡与不削波输出。
+ * 多声道（5.1 等）立体声下混音频处理器。
+ * 采用 ITU-R BS.775 下混矩阵、120Hz LFE 低通滤波与 2ms 前瞻峰值限幅。
  */
 class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
     private val engine = SpatialDownmixEngine()
@@ -45,6 +44,38 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
         engine.reset()
     }
 
+    override fun onQueueEndOfStream() {
+        val tailFrames = engine.lookaheadSampleCount()
+        if (tailFrames <= 0 || inputAudioFormat.channelCount <= 2) return
+        val encoding = inputAudioFormat.encoding
+        val bytesPerSample = bytesPerSampleForEncoding(encoding)
+        val outSize = tailFrames * 2 * bytesPerSample
+        val outBuf = replaceOutputBuffer(outSize).order(ByteOrder.LITTLE_ENDIAN)
+
+        when (encoding) {
+            C.ENCODING_PCM_16BIT -> {
+                engine.drainLookaheadPcm16(outBuf, tailFrames)
+            }
+
+            C.ENCODING_PCM_24BIT -> {
+                if (reusableScratchBytes.size < outSize) {
+                    reusableScratchBytes = ByteArray(outSize)
+                }
+                engine.drainLookaheadPcm24(reusableScratchBytes, tailFrames)
+                outBuf.put(reusableScratchBytes, 0, outSize)
+            }
+
+            C.ENCODING_PCM_32BIT -> {
+                engine.drainLookaheadPcm32(outBuf, tailFrames)
+            }
+
+            C.ENCODING_PCM_FLOAT -> {
+                engine.drainLookaheadFloat(outBuf, tailFrames)
+            }
+        }
+        outBuf.flip()
+    }
+
     override fun onReset() {
         engine.reset()
         reusableScratchBytes = ByteArray(0)
@@ -56,13 +87,7 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
 
         val inputChannelCount = inputAudioFormat.channelCount
         val encoding = inputAudioFormat.encoding
-        val bytesPerSample =
-            when (encoding) {
-                C.ENCODING_PCM_16BIT -> 2
-                C.ENCODING_PCM_24BIT -> 3
-                C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
-                else -> 2
-            }
+        val bytesPerSample = bytesPerSampleForEncoding(encoding)
         val bytesPerFrame = inputChannelCount * bytesPerSample
         val frameCount = remaining / bytesPerFrame
         if (frameCount <= 0) return
@@ -95,35 +120,38 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
         outBuf.flip()
     }
 
+    private fun bytesPerSampleForEncoding(encoding: Int): Int =
+        when (encoding) {
+            C.ENCODING_PCM_16BIT -> 2
+            C.ENCODING_PCM_24BIT -> 3
+            C.ENCODING_PCM_32BIT, C.ENCODING_PCM_FLOAT -> 4
+            else -> 2
+        }
+
     /**
-     * 有状态空间双耳下混引擎，跨音频缓冲区连续保持滤波器与延时线状态。
+     * 有状态环绕下混引擎，跨缓冲区维持 LFE 低通与 2ms 前瞻限幅状态。
      */
     class SpatialDownmixEngine(
         sampleRate: Int = 44100,
     ) {
         private var currentSampleRate = sampleRate.coerceAtLeast(8000)
 
-        // LFE 低通滤波系数 (~120Hz) 与左右头影低通系数 (~1100Hz)
+        // LFE 低通 (~120Hz) 与 2ms 前瞻限幅起音/释放系数
         private var lfeAlpha = 0f
-        private var shadowAlpha = 0f
-
-        // 动态包络限幅器起音/释放系数
         private var attackCoeff = 0f
         private var releaseCoeff = 0f
 
-        // 延时线参数与环形缓冲
-        private var itdSamples = 18
-        private var earlyLeftSamples = 420
-        private var earlyRightSamples = 550
-        private var delayMask = 1023
-        private var delayBufferL = FloatArray(1024)
-        private var delayBufferR = FloatArray(1024)
-        private var delayWriteIdx = 0
+        // 前瞻限幅信号延迟线与滑动窗口最小目标增益
+        private var lookaheadSamples = 88
+        private var lookaheadMask = 255
+        private var lookaheadL = FloatArray(256)
+        private var lookaheadR = FloatArray(256)
+        private var lookaheadRequiredGain = FloatArray(256) { 1f }
+        private var lookaheadWriteIdx = 0
+        private var windowMinGain = 1f
 
         // 滤波器与限幅器状态
         private var lfeState = 0f
-        private var shadowCrossL = 0f
-        private var shadowCrossR = 0f
         private var limiterGain = 1f
 
         init {
@@ -131,7 +159,7 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
         }
 
         /**
-         * 按目标采样率重算滤波器系数与延时缓冲并清零状态。
+         * 按目标采样率重算 LFE 滤波器系数与 2ms 前瞻缓冲并清零状态。
          *
          * @param sampleRate 音频采样率（Hz）
          */
@@ -139,35 +167,34 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
             val sr = sampleRate.coerceAtLeast(8000)
             currentSampleRate = sr
             lfeAlpha = (1.0 - exp(-2.0 * PI * 120.0 / sr)).toFloat()
-            shadowAlpha = (1.0 - exp(-2.0 * PI * 1100.0 / sr)).toFloat()
-            attackCoeff = exp(-1.0 / (0.0015 * sr)).toFloat()
+            attackCoeff = exp(-1.0 / (0.0004 * sr)).toFloat()
             releaseCoeff = exp(-1.0 / (0.085 * sr)).toFloat()
 
-            itdSamples = (0.00042f * sr).toInt().coerceAtLeast(4)
-            earlyLeftSamples = (0.0095f * sr).toInt().coerceAtLeast(16)
-            earlyRightSamples = (0.0125f * sr).toInt().coerceAtLeast(24)
-
-            val minBuf = max(earlyRightSamples + 16, 1024)
-            var cap = 1024
-            while (cap < minBuf) cap = cap shl 1
-            if (delayBufferL.size != cap) {
-                delayBufferL = FloatArray(cap)
-                delayBufferR = FloatArray(cap)
+            lookaheadSamples = (0.002f * sr).toInt().coerceIn(8, 512)
+            val minLookaheadCap = lookaheadSamples + 16
+            var lookaheadCap = 64
+            while (lookaheadCap < minLookaheadCap) lookaheadCap = lookaheadCap shl 1
+            if (lookaheadL.size != lookaheadCap) {
+                lookaheadL = FloatArray(lookaheadCap)
+                lookaheadR = FloatArray(lookaheadCap)
+                lookaheadRequiredGain = FloatArray(lookaheadCap) { 1f }
             }
-            delayMask = cap - 1
+            lookaheadMask = lookaheadCap - 1
             reset()
         }
 
+        internal fun lookaheadSampleCount(): Int = lookaheadSamples
+
         /**
-         * 重置滤波器、延时线与动态限幅器状态。
+         * 重置滤波器、前瞻缓冲与动态限幅器状态。
          */
         fun reset() {
-            delayBufferL.fill(0f)
-            delayBufferR.fill(0f)
-            delayWriteIdx = 0
+            lookaheadL.fill(0f)
+            lookaheadR.fill(0f)
+            lookaheadRequiredGain.fill(1f)
+            lookaheadWriteIdx = 0
+            windowMinGain = 1f
             lfeState = 0f
-            shadowCrossL = 0f
-            shadowCrossR = 0f
             limiterGain = 1f
         }
 
@@ -441,6 +468,57 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
             }
         }
 
+        internal fun drainLookaheadPcm16(
+            outBuf: ByteBuffer,
+            frames: Int,
+        ) {
+            repeat(frames) {
+                mixAndWriteNormalized(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 6, BASE_GAIN_6CH) { outL, outR ->
+                    outBuf.putShort(softClipToShort(outL * 32767f))
+                    outBuf.putShort(softClipToShort(outR * 32767f))
+                }
+            }
+        }
+
+        internal fun drainLookaheadPcm24(
+            outputBytes: ByteArray,
+            frames: Int,
+        ) {
+            var outIdx = 0
+            repeat(frames) {
+                mixAndWriteNormalized(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 6, BASE_GAIN_6CH) { outL, outR ->
+                    writeInt24(outputBytes, outIdx, softClipToInt24(outL * 8388607f))
+                    outIdx += 3
+                    writeInt24(outputBytes, outIdx, softClipToInt24(outR * 8388607f))
+                    outIdx += 3
+                }
+            }
+        }
+
+        internal fun drainLookaheadPcm32(
+            outBuf: ByteBuffer,
+            frames: Int,
+        ) {
+            repeat(frames) {
+                mixAndWriteNormalized(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 6, BASE_GAIN_6CH) { outL, outR ->
+                    outBuf.putInt(softClipToInt32(outL * 2147483647f))
+                    outBuf.putInt(softClipToInt32(outR * 2147483647f))
+                }
+            }
+        }
+
+        internal fun drainLookaheadFloat(
+            outBuf: ByteBuffer,
+            frames: Int,
+        ) {
+            repeat(frames) {
+                mixAndWriteNormalized(0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 0f, 6, BASE_GAIN_6CH) { outL, outR ->
+                    outBuf.putFloat(softClipFloat(outL))
+                    outBuf.putFloat(softClipFloat(outR))
+                }
+            }
+        }
+
         private inline fun mixAndWriteNormalized(
             fl: Float,
             fr: Float,
@@ -456,76 +534,62 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
             baseGain: Float,
             emit: (Float, Float) -> Unit,
         ) {
-            // 120Hz 低通滤波提取纯净 LFE 低频
+            // 120Hz 低通滤波提取 LFE 低频分量
             lfeState += lfeAlpha * (lfe - lfeState)
             val lfeContrib = lfeState * LFE_GAIN
 
-            // 5.1(side) / 7.1 环绕信号汇聚（7.1 时额外融入第 7/8 侧环绕）
+            // ITU-R BS.775 下混矩阵；8 声道及以上补充混入扩展环绕与上方声道
             val surL: Float
             val surR: Float
             if (inputChannels >= 8) {
-                surL = ch5 * 0.65f + ch7 * 0.75f + topSumL * 0.60f
-                surR = ch6 * 0.65f + ch8 * 0.75f + topSumR * 0.60f
+                surL = SURROUND_GAIN * (ch5 + ch7) + TOP_GAIN * topSumL
+                surR = SURROUND_GAIN * (ch6 + ch8) + TOP_GAIN * topSumR
             } else {
-                surL = ch5
-                surR = ch6
+                surL = SURROUND_GAIN * ch5
+                surR = SURROUND_GAIN * ch6
             }
 
-            // 写入环形延时缓冲，供 ITD 双耳时间差与早期反射读取
-            delayBufferL[delayWriteIdx] = surL
-            delayBufferR[delayWriteIdx] = surR
+            val rawL = (fl + CENTER_GAIN * c + lfeContrib + surL) * baseGain
+            val rawR = (fr + CENTER_GAIN * c + lfeContrib + surR) * baseGain
 
-            val itdR = delayBufferR[(delayWriteIdx - itdSamples) and delayMask]
-            val itdL = delayBufferL[(delayWriteIdx - itdSamples) and delayMask]
-            val earlyL = delayBufferL[(delayWriteIdx - earlyLeftSamples) and delayMask]
-            val earlyR = delayBufferR[(delayWriteIdx - earlyRightSamples) and delayMask]
+            // 2ms 前瞻限幅：在峰值输出前提前压低增益包络，避免瞬态削波
+            val readIdx = (lookaheadWriteIdx - lookaheadSamples) and lookaheadMask
+            val delayedL = lookaheadL[readIdx]
+            val delayedR = lookaheadR[readIdx]
+            val exitingGain = lookaheadRequiredGain[readIdx]
 
-            delayWriteIdx = (delayWriteIdx + 1) and delayMask
+            val futurePeak = max(abs(rawL), abs(rawR))
+            val slotGain = if (futurePeak > LIMITER_THRESHOLD) LIMITER_THRESHOLD / futurePeak else 1f
 
-            // 对侧耳头影低通滤波（ILD 模拟）
-            shadowCrossL += shadowAlpha * (itdR - shadowCrossL)
-            shadowCrossR += shadowAlpha * (itdL - shadowCrossR)
+            lookaheadL[lookaheadWriteIdx] = rawL
+            lookaheadR[lookaheadWriteIdx] = rawR
+            lookaheadRequiredGain[lookaheadWriteIdx] = slotGain
 
-            // 空间下混组合：前置主声道 + 等功率中置 + LFE + 环绕双耳交叉矩阵 + 早期反射纵深
-            val rawL =
-                (
-                    fl +
-                        CENTER_GAIN * c +
-                        lfeContrib +
-                        SURROUND_DIRECT_GAIN * surL -
-                        SURROUND_OPPOSITE_PHASE_GAIN * shadowCrossL +
-                        EARLY_REFLECT_SAME_GAIN * earlyL -
-                        EARLY_REFLECT_CROSS_GAIN * earlyR
-                ) * baseGain
+            if (slotGain <= windowMinGain) {
+                windowMinGain = slotGain
+            } else if (exitingGain <= windowMinGain + 1e-6f && windowMinGain < 1f) {
+                var minGain = 1f
+                for (k in 0 until lookaheadSamples) {
+                    val idx = (lookaheadWriteIdx - k) and lookaheadMask
+                    val g = lookaheadRequiredGain[idx]
+                    if (g < minGain) minGain = g
+                }
+                windowMinGain = minGain
+            }
+            lookaheadWriteIdx = (lookaheadWriteIdx + 1) and lookaheadMask
 
-            val rawR =
-                (
-                    fr +
-                        CENTER_GAIN * c +
-                        lfeContrib +
-                        SURROUND_DIRECT_GAIN * surR -
-                        SURROUND_OPPOSITE_PHASE_GAIN * shadowCrossR +
-                        EARLY_REFLECT_SAME_GAIN * earlyR -
-                        EARLY_REFLECT_CROSS_GAIN * earlyL
-                ) * baseGain
+            val coeff = if (windowMinGain < limiterGain) attackCoeff else releaseCoeff
+            limiterGain = coeff * limiterGain + (1f - coeff) * windowMinGain
 
-            // 动态包络前瞻限幅：常态不压缩响度，仅在峰值超阈时平滑压限
-            val peak = max(abs(rawL), abs(rawR))
-            val targetGain = if (peak > LIMITER_THRESHOLD) LIMITER_THRESHOLD / peak else 1f
-            val coeff = if (targetGain < limiterGain) attackCoeff else releaseCoeff
-            limiterGain = coeff * limiterGain + (1f - coeff) * targetGain
-
-            emit(rawL * limiterGain, rawR * limiterGain)
+            emit(delayedL * limiterGain, delayedR * limiterGain)
         }
 
         private companion object {
             const val CENTER_GAIN = 0.7071f
-            const val LFE_GAIN = 0.35f
-            const val SURROUND_DIRECT_GAIN = 0.78f
-            const val SURROUND_OPPOSITE_PHASE_GAIN = 0.28f
-            const val EARLY_REFLECT_SAME_GAIN = 0.16f
-            const val EARLY_REFLECT_CROSS_GAIN = 0.10f
-            const val BASE_GAIN_6CH = 0.68f
+            const val SURROUND_GAIN = 0.7071f
+            const val TOP_GAIN = 0.50f
+            const val LFE_GAIN = 0.22f
+            const val BASE_GAIN_6CH = 0.70f
             const val BASE_GAIN_8CH = 0.58f
             const val LIMITER_THRESHOLD = 0.90f
         }
@@ -629,12 +693,12 @@ class AntiClippingSurroundDownmixer : BaseAudioProcessor() {
 
         private fun softClipNormalized(normalized: Double): Double {
             val absVal = abs(normalized)
-            if (absVal <= 0.85) {
+            if (absVal <= 0.95) {
                 return normalized
             }
             val sign = if (normalized < 0.0) -1.0 else 1.0
-            val surplus = (absVal - 0.85) / 0.15
-            return sign * (0.85 + 0.15 * tanh(surplus))
+            val surplus = (absVal - 0.95) / 0.05
+            return sign * (0.95 + 0.05 * tanh(surplus))
         }
 
         private fun softClipToShort(sample: Float): Short {
