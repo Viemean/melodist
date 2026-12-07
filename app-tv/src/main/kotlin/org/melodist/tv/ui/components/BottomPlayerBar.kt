@@ -539,14 +539,27 @@ private fun PlayerProgressBar(
             .map { (it / 500L) * 500L }
             .distinctUntilChanged()
     }.collectAsState(initial = org.melodist.playback.PlaybackManager.currentPositionMs.value)
+
+    var pendingSeekTargetMs by remember(durationMs) { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(pendingSeekTargetMs) {
+        val target = pendingSeekTargetMs ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(450L)
+        if (pendingSeekTargetMs == target) {
+            pendingSeekTargetMs = null
+            onSeekBy(target - progressMsProvider())
+        }
+    }
+
+    val displayProgressMs = pendingSeekTargetMs ?: progressMs
     val progressFraction =
         if (durationMs > 0) {
-            (progressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
+            (displayProgressMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f)
         } else {
             0f
         }
 
-    val currentFormatted = formatMs(progressMs)
+    val currentFormatted = formatMs(displayProgressMs)
     val totalFormatted = formatMs(durationMs)
 
     val progressHeight = if (isProgressFocused) 8.dp else 4.dp
@@ -566,22 +579,18 @@ private fun PlayerProgressBar(
                     down = playPauseRequester
                 }.focusable(interactionSource = progressInteractionSource)
                 .onKeyEvent { keyEvent ->
-                    if (keyEvent.nativeKeyEvent.action == AndroidKeyEvent.ACTION_DOWN) {
-                        when (keyEvent.nativeKeyEvent.keyCode) {
-                            AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
-                                onSeekBy(-15000L)
-                                true
-                            }
+                    val native = keyEvent.nativeKeyEvent
+                    val isSeekKey =
+                        native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT ||
+                            native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_RIGHT
+                    if (!isSeekKey) return@onKeyEvent false
 
-                            AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                onSeekBy(15000L)
-                                true
-                            }
-
-                            else -> {
-                                false
-                            }
-                        }
+                    if (native.action == AndroidKeyEvent.ACTION_DOWN) {
+                        val deltaMs = if (native.keyCode == AndroidKeyEvent.KEYCODE_DPAD_LEFT) -15000L else 15000L
+                        val baseMs = pendingSeekTargetMs ?: progressMsProvider()
+                        val maxMs = if (durationMs > 0L) durationMs else Long.MAX_VALUE
+                        pendingSeekTargetMs = (baseMs + deltaMs).coerceIn(0L, maxMs)
+                        true
                     } else {
                         false
                     }
