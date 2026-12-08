@@ -7,10 +7,15 @@ import org.melodist.api.getAlbumDetail
 import org.melodist.api.getArtistAlbumList
 import org.melodist.api.getArtistDetail
 import org.melodist.api.getArtistSongList
+import org.melodist.api.getArtistTabAlbumList
+import org.melodist.api.getArtistTabSongList
 import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.Album
 import org.melodist.model.AlbumDetail
+import org.melodist.model.ArtistAlbumPageResult
 import org.melodist.model.ArtistDetail
+import org.melodist.model.ArtistSongPageResult
+import org.melodist.model.ArtistTrackVersion
 import org.melodist.model.Song
 
 /**
@@ -75,7 +80,9 @@ object ArtistAlbumCacheManager {
     internal val albumDetailCache = TimedLruCache<String, AlbumDetail>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
     internal val artistDetailCache = TimedLruCache<String, ArtistDetail>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
     internal val artistSongsCache = TimedLruCache<String, Pair<List<Song>, Int>>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
+    internal val artistTabSongsCache = TimedLruCache<String, ArtistSongPageResult>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
     internal val artistAlbumsCache = TimedLruCache<String, Pair<List<Album>, Int>>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
+    internal val artistTabAlbumsCache = TimedLruCache<String, ArtistAlbumPageResult>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
 
     private val apiService = MusicApiService()
 
@@ -197,10 +204,89 @@ object ArtistAlbumCacheManager {
             remote
         }
 
+    suspend fun getArtistTabSongList(
+        singerMid: String,
+        tabId: String = "song_sing",
+        page: Int = 1,
+        pageSize: Int = 50,
+        isHotOrder: Boolean = true,
+        excludedVersions: List<ArtistTrackVersion> = emptyList(),
+        forceRefresh: Boolean = false,
+    ): ArtistSongPageResult =
+        withContext(Dispatchers.IO) {
+            if (singerMid.isBlank()) {
+                return@withContext ArtistSongPageResult(songs = emptyList(), total = 0, hasMore = false)
+            }
+            val excludedKey = excludedVersions.map { it.version }.sorted().joinToString(",")
+            val cacheKey = "$singerMid:$tabId:$isHotOrder:$pageSize:$excludedKey"
+
+            if (page == 1 && !forceRefresh) {
+                artistTabSongsCache.get(cacheKey)?.let {
+                    log("[ArtistTabSongs] Hit cache: $cacheKey")
+                    return@withContext it
+                }
+            }
+
+            log("[ArtistTabSongs] Fetch from network: page=$page, key=$cacheKey, forceRefresh=$forceRefresh")
+            val remote =
+                apiService.getArtistTabSongList(
+                    singerMid = singerMid,
+                    tabId = tabId,
+                    page = page,
+                    pageSize = pageSize,
+                    isHotOrder = isHotOrder,
+                    excludedVersions = excludedVersions,
+                )
+
+            if (page == 1 && (remote.songs.isNotEmpty() || excludedVersions.isNotEmpty())) {
+                artistTabSongsCache.put(cacheKey, remote)
+            }
+            remote
+        }
+
+    suspend fun getArtistTabAlbumList(
+        singerMid: String,
+        page: Int = 1,
+        pageSize: Int = 30,
+        filterType: Int = -1,
+        needFilterTypes: Boolean = true,
+        forceRefresh: Boolean = false,
+    ): ArtistAlbumPageResult =
+        withContext(Dispatchers.IO) {
+            if (singerMid.isBlank()) {
+                return@withContext ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
+            }
+            val cacheKey = "$singerMid:$filterType:$pageSize:$needFilterTypes"
+
+            if (page == 1 && !forceRefresh) {
+                artistTabAlbumsCache.get(cacheKey)?.let {
+                    log("[ArtistTabAlbums] Hit cache: $cacheKey")
+                    return@withContext it
+                }
+            }
+
+            log("[ArtistTabAlbums] Fetch from network: page=$page, key=$cacheKey, forceRefresh=$forceRefresh")
+            val remote =
+                apiService.getArtistTabAlbumList(
+                    singerMid = singerMid,
+                    page = page,
+                    pageSize = pageSize,
+                    filterType = filterType,
+                    needFilterTypes = needFilterTypes,
+                )
+
+            if (page == 1 && (remote.albums.isNotEmpty() || remote.filterTypes.isNotEmpty())) {
+                artistTabAlbumsCache.put(cacheKey, remote)
+            }
+            remote
+        }
+
     fun clearCache() {
         albumDetailCache.clear()
         artistDetailCache.clear()
         artistSongsCache.clear()
+        artistTabSongsCache.clear()
         artistAlbumsCache.clear()
+        artistTabAlbumsCache.clear()
     }
 }

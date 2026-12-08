@@ -5,6 +5,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,6 +29,8 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -53,7 +57,9 @@ import coil3.compose.AsyncImage
 import org.melodist.api.MusicApiService
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Album
+import org.melodist.model.ArtistAlbumFilter
 import org.melodist.model.ArtistListenProgress
+import org.melodist.model.ArtistSongTab
 
 @Composable
 internal fun ArtistHeader(
@@ -75,6 +81,15 @@ internal fun ArtistHeader(
     onAvatarClick: () -> Unit = {},
     listenProgress: ArtistListenProgress? = null,
     onOpenListenProgress: () -> Unit = {},
+    songTabs: List<ArtistSongTab> = emptyList(),
+    selectedSongTabId: String = "song_sing",
+    onSelectSongTab: (String) -> Unit = {},
+    canFilterVersions: Boolean = false,
+    excludedVersionCount: Int = 0,
+    onOpenVersionFilter: () -> Unit = {},
+    albumFilterTypes: List<ArtistAlbumFilter> = emptyList(),
+    selectedAlbumFilterId: Int = 0,
+    onSelectAlbumFilter: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -326,6 +341,72 @@ internal fun ArtistHeader(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text("关注", style = MaterialTheme.typography.labelMedium)
                     }
+                }
+            }
+        }
+
+        if (contentTab == ArtistContentTab.Songs && (canFilterVersions || songTabs.size > 1)) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (canFilterVersions) {
+                    FilterChip(
+                        selected = excludedVersionCount > 0,
+                        onClick = onOpenVersionFilter,
+                        label = {
+                            Text(
+                                if (excludedVersionCount > 0) "已屏蔽 $excludedVersionCount" else "屏蔽",
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector =
+                                    if (excludedVersionCount > 0) Icons.Rounded.VisibilityOff else Icons.Rounded.Tune,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                    )
+                }
+                if (songTabs.size > 1) {
+                    songTabs.forEach { tab ->
+                        val isSelected = tab.tabId == selectedSongTabId
+                        val labelText =
+                            if (tab.count > 0) {
+                                "${tab.name} ${tab.count}"
+                            } else {
+                                tab.name
+                            }
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { onSelectSongTab(tab.tabId) },
+                            label = { Text(labelText) },
+                        )
+                    }
+                }
+            }
+        } else if (contentTab == ArtistContentTab.Albums && albumFilterTypes.size > 1) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                albumFilterTypes.forEach { filter ->
+                    FilterChip(
+                        selected = filter.id == selectedAlbumFilterId,
+                        onClick = { onSelectAlbumFilter(filter.id) },
+                        label = { Text(filter.title) },
+                    )
                 }
             }
         }

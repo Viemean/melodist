@@ -41,6 +41,40 @@ data class Artist(
 )
 
 @Serializable
+data class ArtistSongTab(
+    val tabId: String,
+    val name: String,
+    val count: Int = 0,
+)
+
+@Serializable
+data class ArtistTrackVersion(
+    val version: Int,
+    val name: String,
+)
+
+@Serializable
+data class ArtistAlbumFilter(
+    val id: Int,
+    val title: String,
+)
+
+@Serializable
+data class ArtistSongPageResult(
+    val songs: List<Song>,
+    val total: Int,
+    val hasMore: Boolean,
+)
+
+@Serializable
+data class ArtistAlbumPageResult(
+    val albums: List<Album>,
+    val total: Int,
+    val hasMore: Boolean,
+    val filterTypes: List<ArtistAlbumFilter> = emptyList(),
+)
+
+@Serializable
 data class ArtistDetail(
     val mid: String,
     val id: Long,
@@ -51,6 +85,8 @@ data class ArtistDetail(
     val totalAlbums: Int = 0,
     val totalMvs: Int = 0,
     val listenProgress: ArtistListenProgress? = null,
+    val songTabs: List<ArtistSongTab> = emptyList(),
+    val trackVersions: List<ArtistTrackVersion> = emptyList(),
 )
 
 @Serializable

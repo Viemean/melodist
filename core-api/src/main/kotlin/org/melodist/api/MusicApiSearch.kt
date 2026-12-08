@@ -234,7 +234,7 @@ suspend fun MusicApiService.searchLyrics(
     }
 
 /**
- * 在指定歌手曲库内搜索单曲 (search_type: 12)
+ * 在指定歌手曲库内搜索单曲 (search_type: 0 + singer_id)
  */
 suspend fun MusicApiService.searchArtistSongs(
     singerId: Long,
@@ -250,7 +250,7 @@ suspend fun MusicApiService.searchArtistSongs(
                 put("singer_id", singerId)
                 put("page_num", page)
                 put("num_per_page", pageSize)
-                put("search_type", 12)
+                put("search_type", 0)
                 put("grp", 1)
                 put("highlight", 0)
                 put("custom_flags", buildJsonObject { put("need_audiotrack", 0) })

@@ -6,17 +6,163 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import org.melodist.model.Album
 import org.melodist.model.Artist
+import org.melodist.model.ArtistAlbumFilter
+import org.melodist.model.ArtistAlbumPageResult
 import org.melodist.model.ArtistDetail
 import org.melodist.model.ArtistListenDetail
 import org.melodist.model.ArtistListenProgress
+import org.melodist.model.ArtistSongPageResult
+import org.melodist.model.ArtistSongTab
+import org.melodist.model.ArtistTrackVersion
 import org.melodist.model.Song
 
 /*
  * 歌手详情、单曲专辑分页、关注与听歌完成度扩展
  */
 
+private const val UNIFIED_HOMEPAGE_SRV_MODULE = "music.UnifiedHomepage.UnifiedHomepageSrv"
+private const val DEFAULT_ARTIST_SONG_TAB_ID = "song_sing"
+
+internal data class ArtistHomepageHeaderParsed(
+    val singerId: Long = 0L,
+    val singerName: String = "",
+    val songTabs: List<ArtistSongTab> = emptyList(),
+    val albumTotal: Int = 0,
+    val firstPageSongs: List<Song> = emptyList(),
+    val filteredTotal: Int = 0,
+)
+
+private fun buildUnifiedHomepageComm(): JsonObject =
+    if (UserSession.isLoggedIn) {
+        buildSongListenComm()
+    } else {
+        buildJsonObject {
+            put("ct", 11)
+            put("cv", SONG_LISTEN_CLIENT_VERSION)
+            put("v", SONG_LISTEN_CLIENT_VERSION)
+            put("tmeAppID", "qqmusic")
+            put("format", "json")
+        }
+    }
+
+internal fun parseArtistHomepageHeader(reqObj: JsonObject?): ArtistHomepageHeaderParsed? {
+    if (reqObj == null || reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return null
+    val data = reqObj["data"] as? JsonObject ?: return null
+    val singerObj = (data["Info"] as? JsonObject)?.get("Singer") as? JsonObject
+    val singerId = singerObj?.get("SingerID")?.jsonPrimitive?.longOrNull ?: 0L
+    val singerName =
+        singerObj
+            ?.get("Name")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            .orEmpty()
+
+    val tabDetail = data["TabDetail"] as? JsonObject
+    val songTabs = mutableListOf<ArtistSongTab>()
+    var albumTotal = 0
+    (tabDetail?.get("TabList") as? JsonArray)?.forEach { elem ->
+        val tabObj = elem as? JsonObject ?: return@forEach
+        val group = tabObj["TabGroup"]?.jsonPrimitive?.intOrNull ?: 0
+        val tabId = tabObj["TabID"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val tabName = tabObj["TabName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val count = tabObj["Count"]?.jsonPrimitive?.intOrNull ?: 0
+        if (group == 1 && tabId.isNotBlank() && tabName.isNotBlank() && (count > 0 || tabId == DEFAULT_ARTIST_SONG_TAB_ID || tabId == "song")) {
+            songTabs.add(ArtistSongTab(tabId = tabId, name = tabName, count = count))
+        } else if (group == 2 && tabId == "album" && count > 0) {
+            albumTotal = count
+        }
+    }
+
+    val songTab = tabDetail?.get("SongTab") as? JsonObject
+    val firstPageSongs =
+        (songTab?.get("List") as? JsonArray)
+            ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+            .orEmpty()
+    val filteredTotal = songTab?.get("FilteredTotal")?.jsonPrimitive?.intOrNull ?: 0
+
+    return ArtistHomepageHeaderParsed(
+        singerId = singerId,
+        singerName = singerName,
+        songTabs = songTabs,
+        albumTotal = albumTotal,
+        firstPageSongs = firstPageSongs,
+        filteredTotal = filteredTotal,
+    )
+}
+
+internal fun parseArtistTrackVersions(reqObj: JsonObject?): List<ArtistTrackVersion> {
+    if (reqObj == null || reqObj["code"]?.jsonPrimitive?.intOrNull != 0) return emptyList()
+    val versionsArr = (reqObj["data"] as? JsonObject)?.get("versions") as? JsonArray ?: return emptyList()
+    return versionsArr.mapNotNull { elem ->
+        val obj = elem as? JsonObject ?: return@mapNotNull null
+        val version = obj["version"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+        val name = obj["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        if (name.isBlank()) null else ArtistTrackVersion(version = version, name = name)
+    }
+}
+
+internal fun parseArtistTabSongs(reqObj: JsonObject?): ArtistSongPageResult {
+    if (reqObj == null || reqObj["code"]?.jsonPrimitive?.intOrNull != 0) {
+        return ArtistSongPageResult(songs = emptyList(), total = 0, hasMore = false)
+    }
+    val data = reqObj["data"] as? JsonObject ?: return ArtistSongPageResult(songs = emptyList(), total = 0, hasMore = false)
+    val hasMore = (data["HasMore"]?.jsonPrimitive?.intOrNull ?: 0) == 1
+    val songTab = data["SongTab"] as? JsonObject
+    val total = songTab?.get("FilteredTotal")?.jsonPrimitive?.intOrNull ?: 0
+    val songs =
+        (songTab?.get("List") as? JsonArray)
+            ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+            .orEmpty()
+    return ArtistSongPageResult(songs = songs, total = total, hasMore = hasMore)
+}
+
+internal fun parseArtistTabAlbums(reqObj: JsonObject?): ArtistAlbumPageResult {
+    if (reqObj == null || reqObj["code"]?.jsonPrimitive?.intOrNull != 0) {
+        return ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
+    }
+    val data = reqObj["data"] as? JsonObject ?: return ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
+    val hasMore = (data["HasMore"]?.jsonPrimitive?.intOrNull ?: 0) == 1
+    val albumTab = data["AlbumTab"] as? JsonObject
+    val filterTypes =
+        ((albumTab?.get("TypeList") as? JsonObject)?.get("ItemList") as? JsonArray)
+            ?.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val id = obj["ID"]?.jsonPrimitive?.intOrNull ?: return@mapNotNull null
+                val title = obj["Title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                if (title.isBlank()) null else ArtistAlbumFilter(id = id, title = title)
+            }.orEmpty()
+    val albums =
+        (albumTab?.get("AlbumList") as? JsonArray)
+            ?.mapNotNull { elem ->
+                val obj = elem as? JsonObject ?: return@mapNotNull null
+                val mid = obj["albumMid"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val name = obj["albumName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val singer = obj["singerName"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val pubTime = obj["publishDate"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                val songCount = obj["totalNum"]?.jsonPrimitive?.intOrNull ?: 0
+                val id = obj["albumID"]?.jsonPrimitive?.longOrNull ?: 0L
+                if (mid.isNotBlank() && name.isNotBlank()) {
+                    val artistDisplay =
+                        when {
+                            singer.isBlank() -> pubTime
+                            pubTime.isBlank() -> singer
+                            else -> "$singer ($pubTime)"
+                        }
+                    Album(id = id, mid = mid, title = name, artist = artistDisplay, songCount = songCount)
+                } else {
+                    null
+                }
+            }.orEmpty()
+    return ArtistAlbumPageResult(
+        albums = albums,
+        total = albums.size,
+        hasMore = hasMore,
+        filterTypes = filterTypes,
+    )
+}
+
 /**
- * 获取指定歌手的档案简介、基础信息及精选单曲。
+ * 获取指定歌手的档案简介、基础信息、动态作品集 Tab、可用版本列表及精选单曲。
  *
  * @param singerMid 歌手 MID 字符串
  * @return 歌手详情模型 [ArtistDetail]；当参数为空或接口请求失败时返回 `null`
@@ -30,17 +176,7 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
         }
         val payload =
             buildJsonObject {
-                put(
-                    "comm",
-                    if (includeListenProgress) {
-                        buildSongListenComm()
-                    } else {
-                        buildJsonObject {
-                            put("ct", 24)
-                            put("cv", 0)
-                        }
-                    },
-                )
+                put("comm", buildUnifiedHomepageComm())
                 put(
                     "singer_detail",
                     buildJsonObject {
@@ -57,6 +193,30 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
                         )
                     },
                 )
+                put(
+                    "homepage_header",
+                    buildJsonObject {
+                        put("module", UNIFIED_HOMEPAGE_SRV_MODULE)
+                        put("method", "GetHomepageHeader")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("SingerMid", singerMid)
+                                put("IsQueryTabDetail", 1)
+                                put("TabID", "song")
+                                put("Order", -1)
+                            },
+                        )
+                    },
+                )
+                put(
+                    "track_versions",
+                    buildJsonObject {
+                        put("module", UNIFIED_HOMEPAGE_SRV_MODULE)
+                        put("method", "GetSingerTrackVersion")
+                        put("param", buildJsonObject { put("SingerMid", singerMid) })
+                    },
+                )
                 if (includeListenProgress) {
                     put(
                         "listen_progress",
@@ -70,26 +230,46 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
             }.toString()
 
         try {
-            val respJson = postGateway(payload)
+            val respJson = postSignedGateway(payload)
             val root = Json.parseToJsonElement(respJson).jsonObject
-            val dataObj = root["singer_detail"]?.jsonObject?.get("data")?.jsonObject ?: return@withContext null
+            val dataObj = root["singer_detail"]?.jsonObject?.get("data")?.jsonObject
+            val header = parseArtistHomepageHeader(root["homepage_header"]?.jsonObject)
+            if (dataObj == null && header == null) return@withContext null
 
-            val sInfo = dataObj["singer_info"]?.jsonObject
+            val sInfo = dataObj?.get("singer_info")?.jsonObject
             val sName =
                 sInfo
                     ?.get("name")
                     ?.jsonPrimitive
                     ?.contentOrNull
                     .orEmpty()
-            val sId = sInfo?.get("id")?.jsonPrimitive?.longOrNull ?: 0L
-            val brief = dataObj["singer_brief"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    .ifBlank { header?.singerName.orEmpty() }
+            val sId = sInfo?.get("id")?.jsonPrimitive?.longOrNull ?: header?.singerId ?: 0L
+            val brief =
+                dataObj
+                    ?.get("singer_brief")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    .orEmpty()
 
-            val slArray = dataObj["songlist"]?.jsonArray
-            val songs = slArray?.mapNotNull { MusicApiService.parseSongFromElement(it) } ?: emptyList()
-            val totalSongs = dataObj["total_song"]?.jsonPrimitive?.intOrNull ?: 0
-            val totalAlbums = dataObj["total_album"]?.jsonPrimitive?.intOrNull ?: 0
-            val totalMvs = dataObj["total_mv"]?.jsonPrimitive?.intOrNull ?: 0
+            val legacySongs =
+                dataObj
+                    ?.get("songlist")
+                    ?.jsonArray
+                    ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+                    .orEmpty()
+            val songs = header?.firstPageSongs?.takeIf { it.isNotEmpty() } ?: legacySongs
+            val primaryTabCount = header?.songTabs?.firstOrNull()?.count ?: 0
+            val legacyTotalSongs = dataObj?.get("total_song")?.jsonPrimitive?.intOrNull ?: 0
+            val totalSongs = maxOf(primaryTabCount, header?.filteredTotal ?: 0, legacyTotalSongs)
+            val totalAlbums =
+                maxOf(
+                    header?.albumTotal ?: 0,
+                    dataObj?.get("total_album")?.jsonPrimitive?.intOrNull ?: 0,
+                )
+            val totalMvs = dataObj?.get("total_mv")?.jsonPrimitive?.intOrNull ?: 0
             val listenProgress = parseArtistListenProgress(root["listen_progress"]?.jsonObject)
+            val trackVersions = parseArtistTrackVersions(root["track_versions"]?.jsonObject)
 
             ArtistDetail(
                 mid = singerMid,
@@ -101,11 +281,158 @@ suspend fun MusicApiService.getArtistDetail(singerMid: String): ArtistDetail? =
                 totalAlbums = totalAlbums,
                 totalMvs = totalMvs,
                 listenProgress = listenProgress,
+                songTabs = header?.songTabs.orEmpty(),
+                trackVersions = trackVersions,
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiArtist", "getArtistDetail failed: singerMid=$singerMid", e)
             null
+        }
+    }
+
+/**
+ * 通过新版 UnifiedHomepageSrv 分页获取指定歌手某个歌曲/创作身份 Tab 下的歌曲列表，
+ * 支持热度/时间排序与反向版本屏蔽（[excludedVersions]）。
+ */
+suspend fun MusicApiService.getArtistTabSongList(
+    singerMid: String,
+    tabId: String = DEFAULT_ARTIST_SONG_TAB_ID,
+    page: Int = 1,
+    pageSize: Int = 50,
+    isHotOrder: Boolean = true,
+    excludedVersions: List<ArtistTrackVersion> = emptyList(),
+): ArtistSongPageResult =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank()) {
+            return@withContext ArtistSongPageResult(songs = emptyList(), total = 0, hasMore = false)
+        }
+        if (UserSession.isLoggedIn) {
+            ensureMusicKeySafe()
+        }
+        val effectiveTabId = tabId.ifBlank { DEFAULT_ARTIST_SONG_TAB_ID }
+        val pageNum = (page - 1).coerceAtLeast(0)
+        val order = if (isHotOrder) 1 else 0
+        val payload =
+            buildJsonObject {
+                put("comm", buildUnifiedHomepageComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", UNIFIED_HOMEPAGE_SRV_MODULE)
+                        put("method", "GetHomepageTabDetail")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("SingerMid", singerMid)
+                                put("TabID", effectiveTabId)
+                                put("PageNum", pageNum)
+                                put("PageSize", pageSize)
+                                put("Order", order)
+                                if (excludedVersions.isNotEmpty()) {
+                                    put("IsFilterOn", true)
+                                    put(
+                                        "FilterVersions",
+                                        buildJsonArray {
+                                            excludedVersions.forEach { version ->
+                                                add(
+                                                    buildJsonObject {
+                                                        put("version", version.version)
+                                                        put("name", version.name)
+                                                    },
+                                                )
+                                            }
+                                        },
+                                    )
+                                }
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val respJson = postSignedGateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val parsed = parseArtistTabSongs(root["req"]?.jsonObject)
+            if (parsed.songs.isEmpty() && parsed.total == 0 && effectiveTabId == DEFAULT_ARTIST_SONG_TAB_ID && excludedVersions.isEmpty()) {
+                val (fallbackSongs, fallbackTotal) =
+                    getArtistSongList(
+                        singerMid = singerMid,
+                        page = page,
+                        pageSize = pageSize,
+                        isHotOrder = isHotOrder,
+                    )
+                val begin = pageNum * pageSize
+                return@withContext ArtistSongPageResult(
+                    songs = fallbackSongs,
+                    total = fallbackTotal,
+                    hasMore = fallbackSongs.isNotEmpty() && begin + fallbackSongs.size < fallbackTotal,
+                )
+            }
+            parsed
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtist", "getArtistTabSongList failed: singerMid=$singerMid, tabId=$effectiveTabId, page=$page", e)
+            ArtistSongPageResult(songs = emptyList(), total = 0, hasMore = false)
+        }
+    }
+
+/**
+ * 通过新版 UnifiedHomepageSrv 分页获取指定歌手的专辑列表，支持服务端专辑类型筛选。
+ */
+suspend fun MusicApiService.getArtistTabAlbumList(
+    singerMid: String,
+    page: Int = 1,
+    pageSize: Int = 30,
+    filterType: Int = -1,
+    needFilterTypes: Boolean = true,
+): ArtistAlbumPageResult =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank()) {
+            return@withContext ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
+        }
+        if (UserSession.isLoggedIn) {
+            ensureMusicKeySafe()
+        }
+        val pageNum = (page - 1).coerceAtLeast(0)
+        val payload =
+            buildJsonObject {
+                put("comm", buildUnifiedHomepageComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", UNIFIED_HOMEPAGE_SRV_MODULE)
+                        put("method", "GetHomepageTabDetail")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("SingerMid", singerMid)
+                                put("TabID", "album")
+                                put("PageNum", pageNum)
+                                put("PageSize", pageSize)
+                                put("Order", -1)
+                                put(
+                                    "AlbumExtension",
+                                    buildJsonObject {
+                                        put("IsNeedFilterType", if (needFilterTypes) 1 else 0)
+                                        put("FilterType", filterType)
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val respJson = postSignedGateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            parseArtistTabAlbums(root["req"]?.jsonObject)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtist", "getArtistTabAlbumList failed: singerMid=$singerMid, page=$page, filterType=$filterType", e)
+            ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
         }
     }
 
@@ -174,6 +501,20 @@ suspend fun MusicApiService.getArtistAlbumList(
 ): Pair<List<Album>, Int> =
     withContext(Dispatchers.IO) {
         if (singerMid.isBlank()) return@withContext Pair(emptyList(), 0)
+        val result =
+            getArtistTabAlbumList(
+                singerMid = singerMid,
+                page = page,
+                pageSize = pageSize,
+                filterType = -1,
+                needFilterTypes = false,
+            )
+        if (result.albums.isNotEmpty()) {
+            val begin = (page - 1).coerceAtLeast(0) * pageSize
+            val estimatedTotal =
+                if (result.hasMore) begin + result.albums.size + 1 else begin + result.albums.size
+            return@withContext Pair(result.albums, estimatedTotal)
+        }
         val begin = (page - 1) * pageSize
         val url = "https://c.y.qq.com/v8/fcg-bin/fcg_v8_singer_album.fcg?singermid=$singerMid&order=time&begin=$begin&num=$pageSize&songstatus=1&format=json"
         try {
