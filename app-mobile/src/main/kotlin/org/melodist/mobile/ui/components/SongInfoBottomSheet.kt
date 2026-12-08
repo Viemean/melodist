@@ -46,13 +46,17 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import org.melodist.api.MusicApiService
+import org.melodist.api.getSongCredits
 import org.melodist.data.download.DownloadManager
 import org.melodist.model.AudioQualityFormatter
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
+import org.melodist.model.SongCredits
 import org.melodist.playback.AudioAuditResult
 import org.melodist.playback.AudioQualityAuditor
 import org.melodist.playback.PlaybackManager
@@ -106,6 +110,8 @@ fun SongInfoBottomSheet(
 
     var auditResult by remember { mutableStateOf<AudioAuditResult?>(null) }
     var isAuditing by remember { mutableStateOf(false) }
+    var songCredits by remember(song.songMid) { mutableStateOf<SongCredits?>(null) }
+    val apiService = remember { MusicApiService() }
 
     fun runAudit(forceRefresh: Boolean = false) {
         if (isAuditing) return
@@ -126,6 +132,18 @@ fun SongInfoBottomSheet(
 
     LaunchedEffect(song.songMid, effectiveTier) {
         runAudit(forceRefresh = false)
+    }
+
+    LaunchedEffect(song.songMid) {
+        val isOnlineSong =
+            !song.isLocal &&
+                !song.isWebDav &&
+                song.songMid.isNotBlank() &&
+                !song.songMid.startsWith("local_") &&
+                !song.songMid.startsWith("webdav_")
+        if (isOnlineSong) {
+            songCredits = apiService.getSongCredits(song.songMid)
+        }
     }
 
     val maxSheetHeight = LocalConfiguration.current.screenHeightDp.dp * 0.72f
@@ -270,6 +288,12 @@ fun SongInfoBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
+            val creditRows = remember(songCredits) { songCredits?.displayRows().orEmpty() }
+            if (creditRows.isNotEmpty()) {
+                CreditsSection(items = creditRows)
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
             // 歌曲标识符元数据卡片
             MetadataSection(
                 song = song,
@@ -287,6 +311,9 @@ fun SongInfoBottomSheet(
                             appendLine("歌名: ${song.name}")
                             appendLine("歌手: ${song.singer}")
                             appendLine("专辑: ${song.album}")
+                            creditRows.forEach { (label, value) ->
+                                appendLine("$label: $value")
+                            }
                             appendLine("音质级别: ${effectiveTier.name}")
                             appendLine("编码格式: $formatDisplay")
                             appendLine("采样率: $sampleRateDisplay")
@@ -369,6 +396,58 @@ private fun TechSpecSection(items: List<Pair<String, String>>) {
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+
+                if (index < items.size - 1) {
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
+                        modifier = Modifier.padding(vertical = 2.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreditsSection(items: List<Pair<String, String>>) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Text(
+                text = "制作信息",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.Bold,
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            items.forEachIndexed { index, (label, value) ->
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.weight(1f),
                     )
                 }
 
