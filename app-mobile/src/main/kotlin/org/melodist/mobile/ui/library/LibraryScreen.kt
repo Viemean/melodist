@@ -3,11 +3,19 @@ package org.melodist.mobile.ui.library
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -51,24 +59,30 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.deletePlaylist
-import org.melodist.api.renamePlaylist
+import org.melodist.api.editPlaylist
 import org.melodist.api.setPlaylistPrivacy
+import org.melodist.api.uploadPlaylistCover
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AdaptiveHeroCardRow
 import org.melodist.mobile.ui.components.AlbumArtImage
@@ -79,6 +93,7 @@ import org.melodist.mobile.ui.library.components.FavoriteMusicCard
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Playlist
 import org.melodist.playback.PlaybackManager
+import java.io.ByteArrayOutputStream
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,7 +110,7 @@ fun LibraryScreen(
     val apiService = remember { MusicApiService() }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var selectedPlaylistForAction by remember { mutableStateOf<Playlist?>(null) }
-    var playlistToRename by remember { mutableStateOf<Playlist?>(null) }
+    var playlistToEdit by remember { mutableStateOf<Playlist?>(null) }
     var playlistToDelete by remember { mutableStateOf<Playlist?>(null) }
     val userProfile by UserSession.profileFlow.collectAsState()
     val isLoggedIn = UserSession.isLoggedIn
@@ -408,19 +423,19 @@ fun LibraryScreen(
                                 .clickable {
                                     val target = playlist
                                     selectedPlaylistForAction = null
-                                    playlistToRename = target
+                                    playlistToEdit = target
                                 }.padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Edit,
-                            contentDescription = "重命名歌单",
+                            contentDescription = "编辑歌单",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(24.dp),
                         )
                         Spacer(modifier = Modifier.width(16.dp))
                         Text(
-                            text = "重命名歌单",
+                            text = "编辑歌单",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
@@ -543,24 +558,86 @@ fun LibraryScreen(
         )
     }
 
-    if (playlistToRename != null) {
-        val target = playlistToRename!!
+    if (playlistToEdit != null) {
+        val target = playlistToEdit!!
         var newName by remember(target) { mutableStateOf(target.name) }
-        var isRenaming by remember { mutableStateOf(false) }
+        var newDesc by remember(target) { mutableStateOf(target.description) }
+        var selectedCoverUri by remember(target) { mutableStateOf<Uri?>(null) }
+        var isSaving by remember { mutableStateOf(false) }
+
+        val coverPickerLauncher =
+            rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.PickVisualMedia(),
+            ) { uri ->
+                if (uri != null) {
+                    selectedCoverUri = uri
+                }
+            }
+
+        val nameChanged = newName.trim() != target.name
+        val descChanged = newDesc.trim() != target.description.trim()
+        val coverChanged = selectedCoverUri != null
+        val canSave = newName.isNotBlank() && (nameChanged || descChanged || coverChanged) && !isSaving
 
         AlertDialog(
             onDismissRequest = {
-                if (!isRenaming) playlistToRename = null
+                if (!isSaving) playlistToEdit = null
             },
             title = {
                 Text(
-                    text = "重命名歌单",
+                    text = "编辑歌单",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             },
             text = {
-                Column {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Box(
+                        modifier =
+                            Modifier
+                                .size(96.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .clickable(enabled = !isSaving) {
+                                    coverPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                                    )
+                                },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selectedCoverUri != null) {
+                            AsyncImage(
+                                model = selectedCoverUri,
+                                contentDescription = "新歌单封面",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            AlbumArtImage(
+                                coverUrl = target.picUrl,
+                                contentDescription = target.name,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .align(Alignment.BottomCenter)
+                                    .background(Color.Black.copy(alpha = 0.52f))
+                                    .padding(vertical = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (coverChanged) "已选新图" else "更换封面",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White,
+                            )
+                        }
+                    }
+
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
@@ -568,36 +645,85 @@ fun LibraryScreen(
                         placeholder = { Text("请输入歌单名称") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isRenaming,
+                        enabled = !isSaving,
+                    )
+
+                    OutlinedTextField(
+                        value = newDesc,
+                        onValueChange = { newDesc = it },
+                        label = { Text("歌单简介") },
+                        placeholder = { Text("介绍一下这个歌单...") },
+                        minLines = 2,
+                        maxLines = 4,
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isSaving,
                     )
                 }
             },
             confirmButton = {
                 TextButton(
-                    enabled = newName.isNotBlank() && newName.trim() != target.name && !isRenaming,
+                    enabled = canSave,
                     onClick = {
-                        val trimmed = newName.trim()
-                        isRenaming = true
+                        isSaving = true
                         scope.launch {
-                            val (success, msg) = apiService.renamePlaylist(target, trimmed)
-                            isRenaming = false
-                            if (success) {
-                                Toast.makeText(context, "歌单重命名成功", Toast.LENGTH_SHORT).show()
-                                playlistToRename = null
-                                UserLibraryCacheManager.loadLibrary(apiService, forceRefresh = true)
-                            } else {
-                                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                            try {
+                                var uploadedPicUrl: String? = null
+                                if (selectedCoverUri != null) {
+                                    val compressed =
+                                        withContext(Dispatchers.IO) {
+                                            compressCoverImageToJpeg(context, selectedCoverUri!!)
+                                        }
+                                    if (compressed == null) {
+                                        Toast.makeText(context, "读取所选图片失败", Toast.LENGTH_SHORT).show()
+                                        return@launch
+                                    }
+                                    val uploadResult = apiService.uploadPlaylistCover(compressed)
+                                    if (uploadResult.isFailure) {
+                                        Toast
+                                            .makeText(
+                                                context,
+                                                uploadResult.exceptionOrNull()?.message ?: "封面上传失败",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                        return@launch
+                                    }
+                                    uploadedPicUrl = uploadResult.getOrNull()
+                                }
+
+                                val (success, msg) =
+                                    apiService.editPlaylist(
+                                        playlist = target,
+                                        newName = if (nameChanged) newName.trim() else null,
+                                        newDesc = if (descChanged) newDesc.trim() else null,
+                                        newPicUrl = uploadedPicUrl,
+                                    )
+                                if (success) {
+                                    UserLibraryCacheManager.saveCachedPlaylistMetadata(
+                                        target.copy(
+                                            name = if (nameChanged) newName.trim() else target.name,
+                                            description = if (descChanged) newDesc.trim() else target.description,
+                                            picUrl = uploadedPicUrl ?: target.picUrl,
+                                        ),
+                                    )
+                                    Toast.makeText(context, "歌单信息已更新", Toast.LENGTH_SHORT).show()
+                                    playlistToEdit = null
+                                    UserLibraryCacheManager.loadLibrary(apiService, forceRefresh = true)
+                                } else {
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            } finally {
+                                isSaving = false
                             }
                         }
                     },
                 ) {
-                    Text("确定")
+                    Text(if (isSaving) "保存中..." else "保存")
                 }
             },
             dismissButton = {
                 TextButton(
-                    enabled = !isRenaming,
-                    onClick = { playlistToRename = null },
+                    enabled = !isSaving,
+                    onClick = { playlistToEdit = null },
                 ) {
                     Text("取消")
                 }
@@ -612,3 +738,72 @@ fun LibraryScreen(
         )
     }
 }
+
+private const val MAX_PLAYLIST_COVER_PX = 1080
+private const val PLAYLIST_COVER_JPEG_QUALITY = 88
+
+private fun compressCoverImageToJpeg(
+    context: Context,
+    uri: Uri,
+): ByteArray? =
+    try {
+        val finalBitmap =
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+                val source = android.graphics.ImageDecoder.createSource(context.contentResolver, uri)
+                android.graphics.ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                    decoder.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val w = info.size.width
+                    val h = info.size.height
+                    val maxSide = maxOf(w, h)
+                    if (maxSide > MAX_PLAYLIST_COVER_PX && maxSide > 0) {
+                        val scale = MAX_PLAYLIST_COVER_PX.toFloat() / maxSide
+                        decoder.setTargetSize((w * scale).toInt().coerceAtLeast(1), (h * scale).toInt().coerceAtLeast(1))
+                    }
+                }
+            } else {
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream, null, bounds)
+                }
+                val origW = bounds.outWidth
+                val origH = bounds.outHeight
+                if (origW <= 0 || origH <= 0) return null
+
+                var sampleSize = 1
+                while (origW / (sampleSize * 2) >= MAX_PLAYLIST_COVER_PX || origH / (sampleSize * 2) >= MAX_PLAYLIST_COVER_PX) {
+                    sampleSize *= 2
+                }
+                val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                val decoded =
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        BitmapFactory.decodeStream(stream, null, decodeOpts)
+                    } ?: return null
+
+                val maxSide = maxOf(decoded.width, decoded.height)
+                if (maxSide > MAX_PLAYLIST_COVER_PX) {
+                    val scale = MAX_PLAYLIST_COVER_PX.toFloat() / maxSide
+                    val scaledW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                    val scaledH = (decoded.height * scale).toInt().coerceAtLeast(1)
+                    Bitmap.createScaledBitmap(decoded, scaledW, scaledH, true).also {
+                        if (it !== decoded) decoded.recycle()
+                    }
+                } else {
+                    decoded
+                }
+            }
+
+        try {
+            ByteArrayOutputStream().use { bos ->
+                finalBitmap.compress(Bitmap.CompressFormat.JPEG, PLAYLIST_COVER_JPEG_QUALITY, bos)
+                bos.toByteArray()
+            }
+        } finally {
+            finalBitmap.recycle()
+        }
+    } catch (e: OutOfMemoryError) {
+        android.util.Log.w("LibraryScreen", "compressCoverImageToJpeg OOM", e)
+        null
+    } catch (e: Exception) {
+        android.util.Log.w("LibraryScreen", "compressCoverImageToJpeg failed", e)
+        null
+    }

@@ -4,8 +4,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.Playlist
 import org.melodist.model.Song
+import java.security.MessageDigest
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 // 歌单与收藏写操作扩展（创建、删除、重命名、隐私设置、增删歌曲及收藏）
 
@@ -129,17 +135,16 @@ private suspend fun MusicApiService.deletePlaylistInternal(
         try {
             val respJson = postAppGateway(payload, customCookieHeader = "")
             val root = Json.parseToJsonElement(respJson).jsonObject
-            val rootCode = root["code"]?.jsonPrimitive?.intOrNull ?: 0
             val key = if (playlist.isCreated) "deletePlayList" else "deleteFavPlayList"
-            val obj = root[key]?.jsonObject
-            val code = obj?.get("code")?.jsonPrimitive?.intOrNull ?: rootCode
-            val dataObj = obj?.get("data")?.jsonObject
+            val obj = root[key] as? JsonObject
+            val code = obj?.get("code")?.jsonPrimitive?.intOrNull ?: -1
+            val dataObj = obj?.get("data") as? JsonObject
             val result = dataObj?.get("result")?.jsonPrimitive?.intOrNull ?: 0
             val dissId = if (playlist.tid > 0L) playlist.tid else playlist.dirId
             val failedList =
-                dataObj?.get("v_failedPlaylistId")?.jsonArray?.mapNotNull { it.jsonPrimitive.longOrNull } ?: emptyList()
+                (dataObj?.get("v_failedPlaylistId") as? JsonArray)?.mapNotNull { it.jsonPrimitive.longOrNull } ?: emptyList()
 
-            if (code == 0 && result == 0 && (playlist.isCreated || dissId !in failedList)) {
+            if (obj != null && code == 0 && result == 0 && (playlist.isCreated || dissId !in failedList)) {
                 true
             } else if ((code == 1000 || code == 10000 || code == 80105 || result == 1000 || result == 10000 || result == 80105) && canRetryWithRenew) {
                 ApiLogger.i("MusicApiPlaylist", "deletePlaylist returned auth error code=$code, result=$result, refreshing music key")
@@ -169,12 +174,368 @@ suspend fun MusicApiService.renamePlaylist(
 ): Pair<Boolean, String> = renamePlaylistInternal(dirId, newName, canRetryWithRenew = true)
 
 /**
- * 重命名指定的自建歌单。
+ * 编辑自建歌单信息（支持按需组合修改名称、简介与封面图片 URL）。
  *
- * @param playlist 待重命名的歌单模型
- * @param newName 新歌单名称
+ * @param dirId 自建歌单目录 ID
+ * @param newName 新歌单名称（null 表示不修改）
+ * @param newDesc 新歌单简介（null 表示不修改）
+ * @param newPicUrl 新歌单封面 URL（null 表示不修改）
  * @return 包含操作结果与提示信息的 [Pair]
  */
+suspend fun MusicApiService.editPlaylist(
+    dirId: Long,
+    newName: String? = null,
+    newDesc: String? = null,
+    newPicUrl: String? = null,
+): Pair<Boolean, String> =
+    editPlaylistInternal(
+        dirId = dirId,
+        newName = newName,
+        newDesc = newDesc,
+        newPicUrl = newPicUrl,
+        canRetryWithRenew = true,
+    )
+
+/**
+ * 编辑自建歌单信息（支持按需组合修改名称、简介与封面图片 URL）。
+ */
+suspend fun MusicApiService.editPlaylist(
+    playlist: Playlist,
+    newName: String? = null,
+    newDesc: String? = null,
+    newPicUrl: String? = null,
+): Pair<Boolean, String> = editPlaylist(playlist.dirId, newName = newName, newDesc = newDesc, newPicUrl = newPicUrl)
+
+private suspend fun MusicApiService.editPlaylistInternal(
+    dirId: Long,
+    newName: String?,
+    newDesc: String?,
+    newPicUrl: String?,
+    canRetryWithRenew: Boolean,
+): Pair<Boolean, String> =
+    withContext(Dispatchers.IO) {
+        if (!UserSession.isLoggedIn || dirId <= 0L) {
+            return@withContext false to "未登录或歌单不存在"
+        }
+        if (dirId == 201L) {
+            return@withContext false to "默认歌单不可编辑"
+        }
+        val trimmedName = newName?.trim()
+        if (trimmedName != null && trimmedName.isBlank()) {
+            return@withContext false to "歌单名称不能为空"
+        }
+        val trimmedPicUrl = newPicUrl?.trim()?.takeIf { it.isNotBlank() }
+
+        var mask = 0L
+        val fields = mutableListOf<String>()
+        if (trimmedName != null) {
+            mask = mask or 1L
+            fields.add(""""dirNewName": ${Json.encodeToString(trimmedName)}""")
+        }
+        if (newDesc != null) {
+            mask = mask or 2L
+            fields.add(""""dirNewDesc": ${Json.encodeToString(newDesc.trim())}""")
+        }
+        if (trimmedPicUrl != null) {
+            mask = mask or 4L
+            fields.add(""""dirNewPicUrl": ${Json.encodeToString(trimmedPicUrl)}""")
+        }
+        if (mask == 0L) {
+            return@withContext false to "未检测到修改内容"
+        }
+
+        ensureMusicKeySafe()
+        val comm = MusicApiService.buildAppCommJson()
+        val fieldsJson = fields.joinToString(",\n                  ")
+        val payload =
+            """
+            {
+              "comm": $comm,
+              "editPlayList": {
+                "module": "music.musicasset.PlaylistBaseWrite",
+                "method": "EditPlaylist",
+                "param": {
+                  "dirId": $dirId,
+                  "mask": $mask,
+                  $fieldsJson
+                }
+              }
+            }
+            """.trimIndent()
+
+        try {
+            val respJson = postAppGateway(payload, customCookieHeader = "")
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            val rootCode = root["code"]?.jsonPrimitive?.intOrNull ?: 0
+            val obj = root["editPlayList"]?.jsonObject ?: return@withContext false to "响应为空"
+            val code = obj["code"]?.jsonPrimitive?.intOrNull ?: rootCode
+            if (code == 0) {
+                true to "歌单信息已更新"
+            } else if ((code == 1000 || code == 10000 || code == 80105) && canRetryWithRenew) {
+                ApiLogger.i("MusicApiPlaylist", "editPlaylist returned auth error $code, refreshing music key")
+                ensureMusicKeySafe(forceRefresh = true)
+                editPlaylistInternal(dirId, newName, newDesc, newPicUrl, canRetryWithRenew = false)
+            } else {
+                val msg =
+                    obj["data"]
+                        ?.jsonObject
+                        ?.get("msg")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        .orEmpty()
+                false to (if (msg.isNotBlank()) msg else "更新失败(code=$code)")
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiPlaylist", "editPlaylist failed: dirId=$dirId, mask=$mask", e)
+            false to (e.message ?: "更新歌单异常")
+        }
+    }
+
+/**
+ * 上传歌单封面图片至官方文件存储并返回 CDN 图片地址。
+ *
+ * 链路：`music.filesys.FileSystem/InitUpload` -> 腾讯云 COS V5 PUT -> `music.filesys.FileSystem/FinishUpload`。
+ */
+suspend fun MusicApiService.uploadPlaylistCover(
+    imageBytes: ByteArray,
+    fileName: String = "cover.jpg",
+): Result<String> = uploadPlaylistCoverInternal(imageBytes, fileName, canRetryWithRenew = true)
+
+private suspend fun MusicApiService.uploadPlaylistCoverInternal(
+    imageBytes: ByteArray,
+    fileName: String,
+    canRetryWithRenew: Boolean,
+): Result<String> =
+    withContext(Dispatchers.IO) {
+        if (!UserSession.isLoggedIn) return@withContext Result.failure(IllegalStateException("未登录"))
+        if (imageBytes.isEmpty()) return@withContext Result.failure(IllegalArgumentException("图片内容为空"))
+        ensureMusicKeySafe()
+
+        val safeName = if (fileName.contains('.')) fileName else "$fileName.jpg"
+        val fileSha1 = sha1Hex(imageBytes)
+        val comm = MusicApiService.buildAppCommJson()
+        val initPayload =
+            """
+            {
+              "comm": $comm,
+              "init": {
+                "module": "music.filesys.FileSystem",
+                "method": "InitUpload",
+                "param": {
+                  "BusID": "songlist",
+                  "Files": [
+                    {
+                      "FileSha1": "$fileSha1",
+                      "FileName": ${Json.encodeToString(safeName)},
+                      "FileSize": ${imageBytes.size}
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+
+        try {
+            val initRespJson = postAppGateway(initPayload, customCookieHeader = "")
+            val initRoot = Json.parseToJsonElement(initRespJson).jsonObject
+            val initObj =
+                initRoot["init"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("InitUpload 响应为空"))
+            val initCode = initObj["code"]?.jsonPrimitive?.intOrNull ?: -1
+            if ((initCode == 1000 || initCode == 10000 || initCode == 80105) && canRetryWithRenew) {
+                ensureMusicKeySafe(forceRefresh = true)
+                return@withContext uploadPlaylistCoverInternal(imageBytes, safeName, canRetryWithRenew = false)
+            }
+            if (initCode != 0) {
+                return@withContext Result.failure(IllegalStateException("获取上传凭证失败(code=$initCode)"))
+            }
+
+            val initData =
+                initObj["data"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("上传凭证数据为空"))
+            val authInfo =
+                initData["AuthInfo"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("缺少 COS 鉴权信息"))
+            val secretId = authInfo["SecretID"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val secretKey = authInfo["SecretKey"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val sessionToken = authInfo["Token"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val startTime = authInfo["StartTime"]?.jsonPrimitive?.longOrNull ?: (System.currentTimeMillis() / 1000L)
+            val expiredTime = authInfo["ExpiredTime"]?.jsonPrimitive?.longOrNull ?: (startTime + 1800L)
+
+            val fileInfo =
+                initData["Files"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("缺少上传目标文件信息"))
+            val objectKey =
+                fileInfo["ObjectKey"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: return@withContext Result.failure(IllegalStateException("ObjectKey 为空"))
+            val bucketEntry =
+                fileInfo["Buckets"]?.jsonArray?.firstOrNull()?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("缺少目标 Bucket 信息"))
+            val uploadStatus = bucketEntry["UploadStatus"]?.jsonPrimitive?.intOrNull ?: 0
+            val bucketObj =
+                bucketEntry["Bucket"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("Bucket 配置为空"))
+            val bucketName = bucketObj["Name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val bucketRegion = bucketObj["Region"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (bucketName.isBlank() || bucketRegion.isBlank()) {
+                return@withContext Result.failure(IllegalStateException("Bucket 名称或地域无效"))
+            }
+
+            // UploadStatus == 1 表示云端已存在同 SHA1 文件（秒传），可跳过 PUT
+            if (uploadStatus != 1) {
+                if (secretId.isBlank() || secretKey.isBlank()) {
+                    return@withContext Result.failure(IllegalStateException("COS 临时密钥为空"))
+                }
+                val host = "$bucketName.cos.$bucketRegion.myqcloud.com"
+                val encodedSegments =
+                    objectKey
+                        .trimStart('/')
+                        .split('/')
+                        .joinToString("/") { seg ->
+                            java.net.URLEncoder
+                                .encode(seg, "UTF-8")
+                                .replace("+", "%20")
+                        }
+                val uriPath = "/$encodedSegments"
+                val authorization =
+                    buildCosV5Authorization(
+                        httpMethod = "put",
+                        uriPath = uriPath,
+                        host = host,
+                        secretId = secretId,
+                        secretKey = secretKey,
+                        startTime = startTime,
+                        expiredTime = expiredTime,
+                    )
+                val mimeType =
+                    when (safeName.substringAfterLast('.', "").lowercase()) {
+                        "png" -> "image/png"
+                        "webp" -> "image/webp"
+                        else -> "image/jpeg"
+                    }
+                val putReq =
+                    Request
+                        .Builder()
+                        .url("https://$host$uriPath")
+                        .put(imageBytes.toRequestBody(mimeType.toMediaType()))
+                        .header("Host", host)
+                        .header("Authorization", authorization)
+                        .apply {
+                            if (sessionToken.isNotBlank()) {
+                                header("x-cos-security-token", sessionToken)
+                            }
+                        }.build()
+
+                client.newCall(putReq).execute().use { putResp ->
+                    if (!putResp.isSuccessful) {
+                        return@withContext Result.failure(IllegalStateException("封面上传 COS 失败(HTTP ${putResp.code})"))
+                    }
+                }
+            }
+
+            val finishPayload =
+                """
+                {
+                  "comm": $comm,
+                  "finish": {
+                    "module": "music.filesys.FileSystem",
+                    "method": "FinishUpload",
+                    "param": {
+                      "BusID": "songlist",
+                      "Results": [
+                        {
+                          "Storage": {
+                            "Bucket": {
+                              "Name": ${Json.encodeToString(bucketName)},
+                              "Region": ${Json.encodeToString(bucketRegion)}
+                            },
+                            "ObjectKey": ${Json.encodeToString(objectKey)}
+                          },
+                          "UploadResult": 1
+                        }
+                      ]
+                    }
+                  }
+                }
+                """.trimIndent()
+            val finishRespJson = postAppGateway(finishPayload, customCookieHeader = "")
+            val finishRoot = Json.parseToJsonElement(finishRespJson).jsonObject
+            val finishObj =
+                finishRoot["finish"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("FinishUpload 响应为空"))
+            val finishCode = finishObj["code"]?.jsonPrimitive?.intOrNull ?: -1
+            if (finishCode != 0) {
+                return@withContext Result.failure(IllegalStateException("确认上传失败(code=$finishCode)"))
+            }
+            val urlObj =
+                finishObj["data"]
+                    ?.jsonObject
+                    ?.get("Objects")
+                    ?.jsonArray
+                    ?.firstOrNull()
+                    ?.jsonObject
+                    ?.get("Url")
+                    ?.jsonObject
+            val finalUrl =
+                urlObj
+                    ?.get("CDNURL")
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.takeIf { it.isNotBlank() }
+                    ?: urlObj
+                        ?.get("URL")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        ?.takeIf { it.isNotBlank() }
+                    ?: return@withContext Result.failure(IllegalStateException("未返回封面 URL"))
+            Result.success(finalUrl)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiPlaylist", "uploadPlaylistCover failed", e)
+            Result.failure(e)
+        }
+    }
+
+internal fun buildCosV5Authorization(
+    httpMethod: String,
+    uriPath: String,
+    host: String,
+    secretId: String,
+    secretKey: String,
+    startTime: Long,
+    expiredTime: Long,
+): String {
+    val keyTime = "$startTime;$expiredTime"
+    val signKey = hmacSha1Hex(secretKey, keyTime)
+    val normalizedPath = if (uriPath.startsWith("/")) uriPath else "/$uriPath"
+    val httpString = "${httpMethod.lowercase()}\n$normalizedPath\n\nhost=${host.lowercase()}\n"
+    val sha1HttpString = sha1Hex(httpString.toByteArray(Charsets.UTF_8))
+    val stringToSign = "sha1\n$keyTime\n$sha1HttpString\n"
+    val signature = hmacSha1Hex(signKey, stringToSign)
+    return "q-sign-algorithm=sha1" +
+        "&q-ak=$secretId" +
+        "&q-sign-time=$keyTime" +
+        "&q-key-time=$keyTime" +
+        "&q-header-list=host" +
+        "&q-url-param-list=" +
+        "&q-signature=$signature"
+}
+
+private fun sha1Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-1").digest(bytes)
+    return digest.joinToString("") { "%02x".format(it) }
+}
+
+private fun hmacSha1Hex(
+    key: String,
+    data: String,
+): String {
+    val mac = Mac.getInstance("HmacSHA1")
+    mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA1"))
+    return mac.doFinal(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+}
+
 suspend fun MusicApiService.renamePlaylist(
     playlist: Playlist,
     newName: String,
@@ -368,15 +729,14 @@ private suspend fun MusicApiService.collectPlaylistInternal(
         try {
             val respJson = postAppGateway(payload, customCookieHeader = "")
             val root = Json.parseToJsonElement(respJson).jsonObject
-            val rootCode = root["code"]?.jsonPrimitive?.intOrNull ?: 0
-            val obj = root["addFavPlayList"]?.jsonObject
-            val code = obj?.get("code")?.jsonPrimitive?.intOrNull ?: rootCode
-            val dataObj = obj?.get("data")?.jsonObject
+            val obj = root["addFavPlayList"] as? JsonObject
+            val code = obj?.get("code")?.jsonPrimitive?.intOrNull ?: -1
+            val dataObj = obj?.get("data") as? JsonObject
             val result = dataObj?.get("result")?.jsonPrimitive?.intOrNull ?: 0
             val failedList =
-                dataObj?.get("v_failedPlaylistId")?.jsonArray?.mapNotNull { it.jsonPrimitive.longOrNull } ?: emptyList()
+                (dataObj?.get("v_failedPlaylistId") as? JsonArray)?.mapNotNull { it.jsonPrimitive.longOrNull } ?: emptyList()
 
-            if (code == 0 && result == 0 && dissId !in failedList) {
+            if (obj != null && code == 0 && result == 0 && dissId !in failedList) {
                 true
             } else if ((code == 1000 || code == 10000 || code == 80105 || result == 1000 || result == 10000 || result == 80105) && canRetryWithRenew) {
                 ApiLogger.i("MusicApiPlaylist", "collectPlaylist returned auth error code=$code, result=$result, refreshing music key")
