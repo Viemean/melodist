@@ -50,6 +50,13 @@ class AcrTvViewModel(
     private var recognitionJob: Job? = null
     private var recordStartRealtimeMs: Long = 0L
 
+    private companion object {
+        private val PROBE_MILESTONES = listOf(3000L, 5500L, 8500L, 12000L)
+        private const val MAX_DURATION_MS = 15000L
+        private const val MIN_INLIER = 10
+        private const val MIN_REQUEST_GAP_MS = 300L
+    }
+
     fun setPermissionRequired() {
         _uiState.value = AcrUiState.PermissionRequired
     }
@@ -76,10 +83,7 @@ class AcrTvViewModel(
             viewModelScope.launch {
                 val startTime = System.currentTimeMillis()
                 val sessionUniqueId = startTime
-                // 探测时间窗口梯度列表
-                val probeMilestones = listOf(3000L, 4200L, 5600L, 7200L, 9000L, 11200L, 13800L, 16600L, 19500L)
                 var nextProbeIndex = 0
-                val maxDurationMs = 20000L
 
                 var isSearching = false
                 var lastSearchFinishTime = 0L
@@ -95,13 +99,12 @@ class AcrTvViewModel(
 
                     val canLaunchProbe =
                         !isSearching &&
-                            nextProbeIndex < probeMilestones.size &&
-                            elapsedMs >= probeMilestones[nextProbeIndex] &&
-                            (System.currentTimeMillis() - lastSearchFinishTime >= 200L)
+                            nextProbeIndex < PROBE_MILESTONES.size &&
+                            elapsedMs >= PROBE_MILESTONES[nextProbeIndex] &&
+                            (System.currentTimeMillis() - lastSearchFinishTime >= MIN_REQUEST_GAP_MS)
 
-                    // 检查是否到达预定的切片探测检查点
                     if (canLaunchProbe) {
-                        val milestone = probeMilestones[nextProbeIndex]
+                        val milestone = PROBE_MILESTONES[nextProbeIndex]
                         nextProbeIndex++
                         isSearching = true
                         android.util.Log.i(
@@ -109,44 +112,39 @@ class AcrTvViewModel(
                             "Probe milestone reached: ${milestone}ms (elapsed: ${elapsedMs}ms, sessionId: $sessionUniqueId)",
                         )
 
-                        val samples =
-                            withContext(Dispatchers.Default) {
-                                recordingManager.getProcessedSnapshotSamples()
+                        val raw = withContext(Dispatchers.Default) { recordingManager.getRawSnapshotSamples() }
+                        val result =
+                            if (raw.isEmpty()) {
+                                null
+                            } else {
+                                val pcm8k =
+                                    withContext(Dispatchers.Default) {
+                                        AcousticFingerprintExtractor.downsample16kTo8k(raw)
+                                    }
+                                withContext(Dispatchers.IO) { recognizeClient.searchPcm(pcm8k, sessionUniqueId) }
                             }
 
-                        android.util.Log.i("AcrTvViewModel", "Snapshot samples count: ${samples.size}")
-                        if (samples.isNotEmpty()) {
-                            val feature =
-                                withContext(Dispatchers.Default) {
-                                    val pcm8k = AcousticFingerprintExtractor.downsample16kTo8k(samples)
-                                    val feat = AcousticFingerprintExtractor.extract(pcm8k)
-                                    android.util.Log.i(
-                                        "AcrTvViewModel",
-                                        "Extracted feature: dataSize=${feat?.data?.size ?: 0}, duration=${feat?.duration ?: 0f}",
+                        if (result != null) {
+                            android.util.Log.i(
+                                "AcrTvViewModel",
+                                "Search result: success=${result.success}, inlier=${result.inlier}, title=${result.title}, artist=${result.artist}, error=${result.errorMessage}",
+                            )
+
+                            val matchedSong = result.song
+                            val accepted =
+                                result.success &&
+                                    matchedSong != null &&
+                                    result.inlier >= MIN_INLIER
+
+                            if (accepted) {
+                                recordingManager.stop()
+                                _uiState.value =
+                                    AcrUiState.Success(
+                                        song = matchedSong,
+                                        offsetSeconds = result.offsetSeconds,
+                                        anchorRealtimeMs = recordStartRealtimeMs,
                                     )
-                                    feat
-                                }
-
-                            if (feature != null) {
-                                val result =
-                                    withContext(Dispatchers.IO) {
-                                        recognizeClient.search(feature, sessionUniqueId)
-                                    }
-                                android.util.Log.i(
-                                    "AcrTvViewModel",
-                                    "Search result: success=${result.success}, title=${result.title}, artist=${result.artist}, error=${result.errorMessage}",
-                                )
-
-                                if (result.success && result.song != null) {
-                                    recordingManager.stop()
-                                    _uiState.value =
-                                        AcrUiState.Success(
-                                            song = result.song!!,
-                                            offsetSeconds = result.offsetSeconds,
-                                            anchorRealtimeMs = recordStartRealtimeMs,
-                                        )
-                                    return@launch
-                                }
+                                return@launch
                             }
                         }
 
@@ -155,7 +153,7 @@ class AcrTvViewModel(
                     }
 
                     // 超时终止
-                    if (elapsedMs >= maxDurationMs) {
+                    if (elapsedMs >= MAX_DURATION_MS) {
                         recordingManager.stop()
                         _uiState.value = AcrUiState.Failed("未在当前环境录音中识别出匹配曲目，请靠近音源重试")
                         return@launch

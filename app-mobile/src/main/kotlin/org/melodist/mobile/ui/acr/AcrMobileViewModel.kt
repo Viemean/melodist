@@ -51,6 +51,13 @@ class AcrMobileViewModel(
     // 录音启动时的单调时间戳 (用于锚定云端返回的 offsetSeconds)
     private var recordStartRealtimeMs: Long = 0L
 
+    private companion object {
+        private val PROBE_MILESTONES = listOf(3000L, 5500L, 8500L, 12000L)
+        private const val MAX_DURATION_MS = 15000L
+        private const val MIN_INLIER = 10
+        private const val MIN_REQUEST_GAP_MS = 300L
+    }
+
     fun setPermissionRequired() {
         _uiState.value = AcrMobileUiState.PermissionRequired
     }
@@ -75,10 +82,7 @@ class AcrMobileViewModel(
             viewModelScope.launch {
                 val startTime = System.currentTimeMillis()
                 val sessionUniqueId = startTime
-                // 探测时间窗口梯度列表
-                val probeMilestones = listOf(3000L, 4200L, 5600L, 7200L, 9000L, 11200L, 13800L, 16600L, 19500L)
                 var nextProbeIndex = 0
-                val maxDurationMs = 20000L
 
                 var isSearching = false
                 var lastSearchFinishTime = 0L
@@ -94,61 +98,56 @@ class AcrMobileViewModel(
 
                     val canLaunchProbe =
                         !isSearching &&
-                            nextProbeIndex < probeMilestones.size &&
-                            elapsedMs >= probeMilestones[nextProbeIndex] &&
-                            (System.currentTimeMillis() - lastSearchFinishTime >= 200L)
+                            nextProbeIndex < PROBE_MILESTONES.size &&
+                            elapsedMs >= PROBE_MILESTONES[nextProbeIndex] &&
+                            (System.currentTimeMillis() - lastSearchFinishTime >= MIN_REQUEST_GAP_MS)
 
                     if (canLaunchProbe) {
-                        val milestone = probeMilestones[nextProbeIndex]
+                        val milestone = PROBE_MILESTONES[nextProbeIndex]
                         nextProbeIndex++
                         isSearching = true
-
-                        val samples =
-                            withContext(Dispatchers.Default) {
-                                recordingManager.getProcessedSnapshotSamples()
-                            }
-
-                        val sampleDurationSec = samples.size / 16000.0
                         android.util.Log.i(
                             "AcrMobileViewModel",
-                            "Probe milestone reached: ${milestone}ms (elapsed: ${elapsedMs}ms, pcmSamples: ${samples.size}, duration: %.2fs)".format(
-                                sampleDurationSec,
-                            ),
+                            "Probe milestone reached: ${milestone}ms (elapsed: ${elapsedMs}ms)",
                         )
 
-                        if (samples.isNotEmpty()) {
-                            val feature =
-                                withContext(Dispatchers.Default) {
-                                    val pcm8k = AcousticFingerprintExtractor.downsample16kTo8k(samples)
-                                    AcousticFingerprintExtractor.extract(pcm8k)
-                                }
-
-                            if (feature != null) {
-                                val t0 = System.currentTimeMillis()
-                                val result =
-                                    withContext(Dispatchers.IO) {
-                                        recognizeClient.search(feature, sessionUniqueId)
+                        val t0 = System.currentTimeMillis()
+                        val raw = withContext(Dispatchers.Default) { recordingManager.getRawSnapshotSamples() }
+                        val result =
+                            if (raw.isEmpty()) {
+                                null
+                            } else {
+                                val pcm8k =
+                                    withContext(Dispatchers.Default) {
+                                        AcousticFingerprintExtractor.downsample16kTo8k(raw)
                                     }
-                                val searchRtt = System.currentTimeMillis() - t0
+                                withContext(Dispatchers.IO) { recognizeClient.searchPcm(pcm8k, sessionUniqueId) }
+                            }
 
-                                android.util.Log.i(
-                                    "AcrMobileViewModel",
-                                    "Search finished in ${searchRtt}ms, success=${result.success}, title=${result.title}, offset=${result.offsetSeconds}",
-                                )
+                        if (result != null) {
+                            val searchRtt = System.currentTimeMillis() - t0
+                            android.util.Log.i(
+                                "AcrMobileViewModel",
+                                "Search finished in ${searchRtt}ms, success=${result.success}, inlier=${result.inlier}, title=${result.title}",
+                            )
 
-                                val matchedSong = result.song
-                                if (result.success && matchedSong != null) {
-                                    recordingManager.stop()
-                                    val durationSec = (System.currentTimeMillis() - startTime) / 1000f
-                                    _uiState.value =
-                                        AcrMobileUiState.Success(
-                                            song = matchedSong,
-                                            offsetSeconds = result.offsetSeconds,
-                                            anchorRealtimeMs = recordStartRealtimeMs,
-                                            matchDurationSeconds = durationSec,
-                                        )
-                                    return@launch
-                                }
+                            val matchedSong = result.song
+                            val accepted =
+                                result.success &&
+                                    matchedSong != null &&
+                                    result.inlier >= MIN_INLIER
+
+                            if (accepted) {
+                                recordingManager.stop()
+                                val durationSec = (System.currentTimeMillis() - startTime) / 1000f
+                                _uiState.value =
+                                    AcrMobileUiState.Success(
+                                        song = matchedSong,
+                                        offsetSeconds = result.offsetSeconds,
+                                        anchorRealtimeMs = recordStartRealtimeMs,
+                                        matchDurationSeconds = durationSec,
+                                    )
+                                return@launch
                             }
                         }
 
@@ -156,7 +155,7 @@ class AcrMobileViewModel(
                         isSearching = false
                     }
 
-                    if (elapsedMs >= maxDurationMs) {
+                    if (elapsedMs >= MAX_DURATION_MS) {
                         recordingManager.stop()
                         _uiState.value = AcrMobileUiState.Failed("未在录音中识别出匹配曲目，请靠近音源重试")
                         return@launch

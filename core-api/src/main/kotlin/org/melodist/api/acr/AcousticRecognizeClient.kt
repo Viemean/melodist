@@ -13,6 +13,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.api.MusicApiService
 import org.melodist.model.Song
 import java.security.MessageDigest
+import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import javax.crypto.Cipher
@@ -25,6 +26,7 @@ data class AcousticRecognizeResult(
     val album: String = "",
     val song: Song? = null,
     val offsetSeconds: Double = 0.0,
+    val inlier: Int = 0,
     val errorMessage: String = "",
 )
 
@@ -52,6 +54,7 @@ class AcousticRecognizeClient(
         private const val _pv = 201506
         private val _eData = byteArrayOf(27, 7, 7, 3, 73, 92, 92, 16, 93, 10, 93, 2, 2, 93, 16, 28, 30, 92, 10, 28, 6, 7, 6, 92, 27, 6, 30, 30, 26, 29, 20, 92, 0, 22, 18, 1, 16, 27)
         private val _ep get() = _dStr(_eData, 0x73.toByte())
+        private const val PCM_FP_TYPE = 5
         private val MEDIA_TYPE_FORM = "application/x-www-form-urlencoded".toMediaType()
 
         private val _os = byteArrayOf(41, 42, 40, 5, 34, 51, 59, 53, 55, 51, 5, 41, 42, 63, 63, 62, 5, 59, 52, 62, 40, 53, 51, 62)
@@ -202,8 +205,10 @@ class AcousticRecognizeClient(
             }
 
             var offset = 0.0
+            var inlier = 0
             root["results"]?.jsonArray?.firstOrNull()?.jsonObject?.let { firstRes ->
                 firstRes["offset"]?.jsonPrimitive?.doubleOrNull?.let { offset = it }
+                firstRes["inlier"]?.jsonPrimitive?.intOrNull?.let { inlier = it }
             }
 
             val songItem = root["songlist"]?.jsonArray?.firstOrNull()
@@ -231,6 +236,7 @@ class AcousticRecognizeClient(
                 album = parsedSong.album,
                 song = parsedSong,
                 offsetSeconds = offset,
+                inlier = inlier,
                 errorMessage = "",
             )
         } catch (e: Exception) {
@@ -240,4 +246,52 @@ class AcousticRecognizeClient(
             )
         }
     }
+
+    suspend fun searchPcm(
+        pcm8k: ShortArray,
+        sessionId: Long = System.currentTimeMillis(),
+    ): AcousticRecognizeResult =
+        withContext(Dispatchers.IO) {
+            if (pcm8k.isEmpty()) {
+                return@withContext AcousticRecognizeResult(
+                    success = false,
+                    errorMessage = "音频数据为空",
+                )
+            }
+
+            try {
+                val pcmBytes = ByteArray(pcm8k.size * 2)
+                for (i in pcm8k.indices) {
+                    val v = pcm8k[i].toInt()
+                    pcmBytes[i * 2] = (v and 0xFF).toByte()
+                    pcmBytes[i * 2 + 1] = ((v shr 8) and 0xFF).toByte()
+                }
+                val body = Base64.getEncoder().encode(pcmBytes)
+
+                val requestUrl = "$_ep?sessionid=$sessionId&recognizetype=1&fpType=$PCM_FP_TYPE"
+                val request =
+                    Request
+                        .Builder()
+                        .url(requestUrl)
+                        .addHeader("Cookie", _dStr(_ckData, 0x73.toByte()))
+                        .post(body.toRequestBody(MEDIA_TYPE_FORM))
+                        .build()
+
+                client.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful) {
+                        return@withContext AcousticRecognizeResult(
+                            success = false,
+                            errorMessage = "HTTP 请求失败: ${response.code}",
+                        )
+                    }
+
+                    parseResponse(response.body.string())
+                }
+            } catch (e: Exception) {
+                AcousticRecognizeResult(
+                    success = false,
+                    errorMessage = "网络异常: ${e.message}",
+                )
+            }
+        }
 }

@@ -13,21 +13,23 @@ import kotlin.math.max
 import kotlin.math.sqrt
 
 /**
- * Android TV 麦克风录音管理器
- * 基于 AudioRecord 实现 16000Hz 单声道 PCM 采集、动态 RMS 计算与音频前处理 (DC去除 / 预加重 / AGC)
+ * 麦克风录音管理器
+ * 基于 AudioRecord 实现 16000Hz 单声道 PCM 采集与动态 RMS 能量计算
  */
 class AudioRecordingManager {
     companion object {
         const val SAMPLE_RATE = 16000
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
+        private const val INITIAL_CAPACITY = SAMPLE_RATE * 8
     }
 
     private var audioRecord: AudioRecord? = null
     private var recordingThread: Thread? = null
     private val isRecording = AtomicBoolean(false)
 
-    private val pcmBuffer = mutableListOf<Short>()
+    private var pcmBuffer = ShortArray(INITIAL_CAPACITY)
+    private var pcmSize = 0
     private val lock = Any()
 
     private val _audioEnergy = MutableStateFlow(0f)
@@ -87,7 +89,7 @@ class AudioRecordingManager {
 
             try {
                 audioRecord = initializedRecord
-                pcmBuffer.clear()
+                synchronized(lock) { pcmSize = 0 }
                 audioRecord?.startRecording()
                 isRecording.set(true)
 
@@ -116,9 +118,13 @@ class AudioRecordingManager {
             if (readCount > 0) {
                 var sumSquares = 0L
                 synchronized(lock) {
+                    if (pcmSize + readCount > pcmBuffer.size) {
+                        pcmBuffer = pcmBuffer.copyOf(max(pcmBuffer.size * 2, pcmSize + readCount))
+                    }
+                    System.arraycopy(shortBuffer, 0, pcmBuffer, pcmSize, readCount)
+                    pcmSize += readCount
                     for (i in 0 until readCount) {
                         val s = shortBuffer[i]
-                        pcmBuffer.add(s)
                         sumSquares += s.toLong() * s.toLong()
                     }
                 }
@@ -140,7 +146,7 @@ class AudioRecordingManager {
      */
     fun hasMeaningfulSignal(): Boolean {
         synchronized(lock) {
-            val total = pcmBuffer.size
+            val total = pcmSize
             val windowSamples = 8000 // 0.5s @ 16000Hz
             val start = max(0, total - windowSamples)
             val count = total - start
@@ -157,81 +163,11 @@ class AudioRecordingManager {
     }
 
     /**
-     * 获取当前累积并经过高通滤波、FIR 预加重和双曲正切 AGC 增益处理后的 16000Hz PCM 采样切片
+     * 获取当前累积的 16000Hz 原始 PCM 采样快照（未经任何前处理）
      */
-    fun getProcessedSnapshotSamples(): ShortArray {
+    fun getRawSnapshotSamples(): ShortArray {
         synchronized(lock) {
-            val size = pcmBuffer.size
-            if (size == 0) return ShortArray(0)
-
-            val rawSamples = ShortArray(size)
-            for (i in 0 until size) {
-                rawSamples[i] = pcmBuffer[i]
-            }
-
-            if (size <= 1) return rawSamples
-
-            // DC 偏置去除
-            var sum = 0L
-            for (s in rawSamples) sum += s
-            val dcOffset = (sum / size).toInt()
-
-            // 120Hz 高通滤波 (滤除低频机身震动与环境手震杂音)
-            // y[n] = alpha * (y[n-1] + x[n] - x[n-1]), alpha = 0.953 @ 16kHz
-            val hpAlpha = 0.953f
-            val hpFiltered = FloatArray(size)
-            var prevX = (rawSamples[0].toInt() - dcOffset).toFloat()
-            var prevY = 0f
-            hpFiltered[0] = prevX
-
-            for (i in 1 until size) {
-                val curX = (rawSamples[i].toInt() - dcOffset).toFloat()
-                val curY = hpAlpha * (prevY + curX - prevX)
-                hpFiltered[i] = curY
-                prevX = curX
-                prevY = curY
-            }
-
-            // 标准一阶 FIR 预加重：y[n] = x[n] - preAlpha * x[n-1] (preAlpha = 0.93)
-            val preAlpha = 0.93f
-            val preEmphasized = FloatArray(size)
-            preEmphasized[0] = hpFiltered[0]
-            for (i in 1 until size) {
-                preEmphasized[i] = hpFiltered[i] - preAlpha * hpFiltered[i - 1]
-            }
-
-            // AGC 增益与限幅计算
-            val agcWindow = 24000
-            val agcStart = max(0, size - agcWindow)
-            val agcCount = size - agcStart
-            var sumSquares = 0.0
-            for (i in agcStart until size) {
-                val s = preEmphasized[i].toDouble()
-                sumSquares += s * s
-            }
-            val rms = if (agcCount > 0) sqrt(sumSquares / agcCount) else 0.0
-
-            val gain =
-                when {
-                    rms >= 15.0 && rms < 2800.0 -> (3600.0 / rms).toFloat().coerceIn(1.0f, 14.0f)
-                    else -> 1.0f
-                }
-
-            val result = ShortArray(size)
-            for (i in 0 until size) {
-                val amplified = preEmphasized[i] * gain
-                // 双曲正切软限幅：tanh(x / 32767.0) * 32767.0，消除硬削顶破音
-                val normalized = amplified / 32767.0
-                val softClipped =
-                    if (kotlin.math.abs(normalized) > 0.85) {
-                        kotlin.math.tanh(normalized) * 32767.0
-                    } else {
-                        amplified.toDouble()
-                    }
-                result[i] = softClipped.toInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
-            }
-
-            return result
+            return pcmBuffer.copyOf(pcmSize)
         }
     }
 
