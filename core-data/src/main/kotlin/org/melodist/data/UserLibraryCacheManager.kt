@@ -24,11 +24,13 @@ import org.melodist.api.addAlbumToFavorite
 import org.melodist.api.collectPlaylist
 import org.melodist.api.deletePlaylist
 import org.melodist.api.getFavoriteAlbums
+import org.melodist.api.getFavoriteSongCategories
 import org.melodist.api.getFavoriteSongsDetail
 import org.melodist.api.getPlaylistSongs
 import org.melodist.api.getPlaylists
 import org.melodist.api.removeAlbumFromFavorite
 import org.melodist.model.Album
+import org.melodist.model.FavoriteCategoryResult
 import org.melodist.model.Playlist
 import org.melodist.model.Song
 import java.io.File
@@ -52,6 +54,14 @@ data class FavoriteSongsCache(
 )
 
 @Serializable
+data class FavoriteCategoriesCache(
+    val signature: String = "",
+    val result: FavoriteCategoryResult = FavoriteCategoryResult(),
+    val fetchTimestamp: Long = 0L,
+    val accountUin: String = "",
+)
+
+@Serializable
 data class PlaylistSongsCache(
     val songs: List<Song> = emptyList(),
     val totalCount: Int = 0,
@@ -63,6 +73,7 @@ object UserLibraryCacheManager {
     private const val TAG = "UserLibraryCache"
     private const val CACHE_FILE_NAME = "user_library_cache.json"
     private const val FAV_SONGS_CACHE_FILE_NAME = "favorite_songs_cache.json"
+    private const val FAV_CATEGORIES_CACHE_FILE_NAME = "favorite_categories_cache.json"
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val json = org.melodist.model.MelodistJson.default
 
@@ -78,17 +89,25 @@ object UserLibraryCacheManager {
     private val _isFavSongsLoading = MutableStateFlow(false)
     val isFavSongsLoading: StateFlow<Boolean> = _isFavSongsLoading.asStateFlow()
 
+    private val _favoriteCategoriesFlow = MutableStateFlow(FavoriteCategoryResult())
+    val favoriteCategoriesFlow: StateFlow<FavoriteCategoryResult> = _favoriteCategoriesFlow.asStateFlow()
+
+    private val _isFavCategoriesLoading = MutableStateFlow(false)
+    val isFavCategoriesLoading: StateFlow<Boolean> = _isFavCategoriesLoading.asStateFlow()
+
     private val _eventFlow = MutableSharedFlow<String>(extraBufferCapacity = 64)
     val eventFlow: SharedFlow<String> = _eventFlow.asSharedFlow()
 
     private var cacheFile: File? = null
     private var favSongsCacheFile: File? = null
+    private var favCategoriesCacheFile: File? = null
     private var playlistCacheDir: File? = null
     private val playlistCacheMap = java.util.concurrent.ConcurrentHashMap<String, PlaylistSongsCache>()
     private val playlistMetadataMemoryCache = TimedLruCache<String, Playlist>(100, 24 * 60 * 60 * 1000L)
     private var isObservingUser = false
     private var periodicRefreshJob: Job? = null
     private var favSongsCache = FavoriteSongsCache()
+    private var favCategoriesCache = FavoriteCategoriesCache()
 
     private fun getCacheKey(
         dirId: Long,
@@ -104,9 +123,11 @@ object UserLibraryCacheManager {
         val appContext = context.applicationContext
         cacheFile = File(appContext.cacheDir, CACHE_FILE_NAME)
         favSongsCacheFile = File(appContext.cacheDir, FAV_SONGS_CACHE_FILE_NAME)
+        favCategoriesCacheFile = File(appContext.cacheDir, FAV_CATEGORIES_CACHE_FILE_NAME)
         playlistCacheDir = File(appContext.cacheDir, "playlist_cache").apply { mkdirs() }
         loadFromDisk()
         loadFavSongsFromDisk()
+        loadFavCategoriesFromDisk()
 
         if (!isObservingUser) {
             isObservingUser = true
@@ -121,20 +142,27 @@ object UserLibraryCacheManager {
                     if (currentUin != lastUin) {
                         lastUin = currentUin
                         playlistCacheMap.clear()
+                        playlistMetadataMemoryCache.clear()
                         playlistCacheDir?.deleteRecursively()
                         playlistCacheDir?.mkdirs()
                         if (currentUin.isBlank()) {
                             _libraryFlow.value = UserLibraryData()
                             _favoriteSongsFlow.value = emptyList()
+                            _favoriteCategoriesFlow.value = FavoriteCategoryResult()
                             favSongsCache = FavoriteSongsCache()
+                            favCategoriesCache = FavoriteCategoriesCache()
                             cacheFile?.delete()
                             favSongsCacheFile?.delete()
+                            favCategoriesCacheFile?.delete()
                         } else {
                             _libraryFlow.value = UserLibraryData(accountUin = currentUin)
                             _favoriteSongsFlow.value = emptyList()
+                            _favoriteCategoriesFlow.value = FavoriteCategoryResult()
                             favSongsCache = FavoriteSongsCache()
+                            favCategoriesCache = FavoriteCategoriesCache()
                             cacheFile?.delete()
                             favSongsCacheFile?.delete()
+                            favCategoriesCacheFile?.delete()
                             loadLibrary(MusicApiService(), forceRefresh = true)
                         }
                     }
@@ -149,7 +177,10 @@ object UserLibraryCacheManager {
                 val file = cacheFile ?: return@launch
                 if (file.exists() && file.length() > 0) {
                     val data = json.decodeFromString<UserLibraryData>(file.readText())
-                    _libraryFlow.value = data
+                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                    if (data.accountUin == currentUin) {
+                        _libraryFlow.value = data
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -237,6 +268,7 @@ object UserLibraryCacheManager {
         forceRefresh: Boolean = false,
     ): List<Song> {
         if (!UserSession.isLoggedIn) return emptyList()
+        val requestUin = UserSession.profile.uin
         if (!forceRefresh && isFavoriteSongsCacheValid()) return favSongsCache.songs
 
         return withContext(Dispatchers.IO) {
@@ -251,12 +283,14 @@ object UserLibraryCacheManager {
                     hasMore = result.hasMore
                     page++
                 }
-                val currentUin = UserSession.profile.uin
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                    return@withContext emptyList()
+                }
                 val cache =
                     FavoriteSongsCache(
                         songs = allSongs,
                         fetchTimestamp = System.currentTimeMillis(),
-                        accountUin = currentUin,
+                        accountUin = requestUin,
                     )
                 favSongsCache = cache
                 _favoriteSongsFlow.value = allSongs
@@ -293,13 +327,17 @@ object UserLibraryCacheManager {
      */
     suspend fun probeAndSyncFavoritesFirstPage(apiService: MusicApiService): List<Song> {
         if (!UserSession.isLoggedIn) return emptyList()
+        val requestUin = UserSession.profile.uin
         return withContext(Dispatchers.IO) {
             try {
                 val firstPageResult = apiService.getFavoriteSongsDetail(page = 1, pageSize = 30)
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                    return@withContext emptyList()
+                }
                 val remoteSongs = firstPageResult.songs
                 val remoteTotal = firstPageResult.total
                 val localSongs = favSongsCache.songs
-                val currentUin = UserSession.profile.uin
+                val currentUin = requestUin
 
                 // Case 1: 本地为空但远端有数据 -> 触发全量拉取
                 if (localSongs.isEmpty() && remoteSongs.isNotEmpty()) {
@@ -765,6 +803,9 @@ object UserLibraryCacheManager {
                         emptyList()
                     }
 
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != currentUin) {
+                    return@withContext _libraryFlow.value
+                }
                 val newData =
                     UserLibraryData(
                         playlists = lists,
@@ -1071,5 +1112,102 @@ object UserLibraryCacheManager {
             }
         }
         return all
+    }
+
+    private fun computeFavSongsSignature(songs: List<Song>): String {
+        val validIds =
+            songs
+                .asSequence()
+                .map { it.songId }
+                .filter { it > 0L }
+                .toList()
+        val head = validIds.take(10).joinToString(",")
+        val tail = validIds.takeLast(10).joinToString(",")
+        return "${validIds.size}:$head:$tail"
+    }
+
+    private fun loadFavCategoriesFromDisk() {
+        scope.launch {
+            try {
+                val file = favCategoriesCacheFile ?: return@launch
+                if (file.exists() && file.length() > 0) {
+                    val cache = json.decodeFromString<FavoriteCategoriesCache>(file.readText())
+                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                    if (cache.accountUin == currentUin && !cache.result.isEmpty) {
+                        favCategoriesCache = cache
+                        _favoriteCategoriesFlow.value = cache.result
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Failed to load favorite categories cache from disk", e)
+            }
+        }
+    }
+
+    private fun saveFavCategoriesToDisk(cache: FavoriteCategoriesCache) {
+        scope.launch {
+            try {
+                val file = favCategoriesCacheFile ?: return@launch
+                file.writeText(json.encodeToString(FavoriteCategoriesCache.serializer(), cache))
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.e(TAG, "Failed to save favorite categories cache to disk", e)
+            }
+        }
+    }
+
+    /**
+     * 加载“我喜欢”红心歌单的分类信息，按当前曲目列表签名命中持久化缓存。
+     */
+    suspend fun loadFavoriteCategories(
+        apiService: MusicApiService,
+        songs: List<Song>,
+        forceRefresh: Boolean = false,
+    ): FavoriteCategoryResult {
+        if (!UserSession.isLoggedIn || songs.isEmpty()) return FavoriteCategoryResult()
+        val currentUin = UserSession.profile.uin
+        val signature = computeFavSongsSignature(songs)
+
+        if (
+            !forceRefresh &&
+            favCategoriesCache.accountUin == currentUin &&
+            favCategoriesCache.signature == signature &&
+            !favCategoriesCache.result.isEmpty
+        ) {
+            _favoriteCategoriesFlow.value = favCategoriesCache.result
+            return favCategoriesCache.result
+        }
+
+        if (_isFavCategoriesLoading.value) {
+            return _favoriteCategoriesFlow.value
+        }
+
+        _isFavCategoriesLoading.value = true
+        return try {
+            val result = apiService.getFavoriteSongCategories(songs)
+            if (!UserSession.isLoggedIn || UserSession.profile.uin != currentUin) {
+                return _favoriteCategoriesFlow.value
+            }
+            if (!result.isEmpty) {
+                val newCache =
+                    FavoriteCategoriesCache(
+                        signature = signature,
+                        result = result,
+                        fetchTimestamp = System.currentTimeMillis(),
+                        accountUin = currentUin,
+                    )
+                favCategoriesCache = newCache
+                _favoriteCategoriesFlow.value = result
+                saveFavCategoriesToDisk(newCache)
+            }
+            result
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.w(TAG, "Failed to load favorite categories", e)
+            _favoriteCategoriesFlow.value
+        } finally {
+            _isFavCategoriesLoading.value = false
+        }
     }
 }

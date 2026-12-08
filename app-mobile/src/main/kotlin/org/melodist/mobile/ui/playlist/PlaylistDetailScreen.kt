@@ -87,6 +87,7 @@ import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.model.CommentTarget
 import org.melodist.model.CoverScenario
 import org.melodist.model.CoverUrlResolver
+import org.melodist.model.FavoriteCategoryFolder
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.Playlist
 import org.melodist.model.Song
@@ -217,6 +218,9 @@ fun PlaylistDetailScreen(
     // Observe cached favorite songs for the isMyFavorite playlist
     val cachedFavSongs by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()
     val isFavSongsLoading by UserLibraryCacheManager.isFavSongsLoading.collectAsState()
+    val favoriteCategories by UserLibraryCacheManager.favoriteCategoriesFlow.collectAsState()
+    var selectedFavCategory by remember(playlist.dirId) { mutableStateOf<FavoriteCategoryFolder?>(null) }
+    var showAllFavCategoriesSheet by remember { mutableStateOf(false) }
     val millionResult by MillionRecommendCacheManager.resultFlow.collectAsState()
     val isMillionLoading by MillionRecommendCacheManager.isLoadingFlow.collectAsState()
 
@@ -253,6 +257,9 @@ fun PlaylistDetailScreen(
                 totalCount = cachedFavSongs.size
                 hasMore = false
                 isLoading = false
+                withContext(Dispatchers.IO) {
+                    UserLibraryCacheManager.loadFavoriteCategories(apiService, cachedFavSongs)
+                }
             }
         }
         LaunchedEffect(playlist.dirId) {
@@ -400,7 +407,15 @@ fun PlaylistDetailScreen(
                 isLoading = false
             } else {
                 scope.launch(Dispatchers.IO) {
-                    val detail = apiService.getPlaylistDetail(playlist.dirId, playlist.tid, playlist.isFav, page = 1, pageSize = 1)
+                    val detail =
+                        apiService.getPlaylistDetail(
+                            playlist.dirId,
+                            playlist.tid,
+                            playlist.isFav,
+                            page = 1,
+                            pageSize = 1,
+                            ownerUin = playlist.ownerUin,
+                        )
                     if (detail != null) {
                         withContext(Dispatchers.Main) {
                             currentPlaylist = detail.playlist
@@ -519,6 +534,7 @@ fun PlaylistDetailScreen(
                                     isFav = playlist.isFav,
                                     page = p,
                                     pageSize = 100,
+                                    ownerUin = playlist.ownerUin,
                                 )
                             more = res.size >= 100
                             res
@@ -621,6 +637,10 @@ fun PlaylistDetailScreen(
                         isRefreshing = true
                         withContext(Dispatchers.IO) {
                             UserLibraryCacheManager.loadFavoriteSongs(apiService, forceRefresh = true)
+                            val refreshed = UserLibraryCacheManager.favoriteSongsFlow.value
+                            if (refreshed.isNotEmpty()) {
+                                UserLibraryCacheManager.loadFavoriteCategories(apiService, refreshed, forceRefresh = true)
+                            }
                         }
                         isRefreshing = false
                     }
@@ -634,6 +654,7 @@ fun PlaylistDetailScreen(
                     }
                 } else {
                     scope.launch {
+                        syncJob?.cancel()
                         isRefreshing = true
                         val detailResult =
                             withContext(Dispatchers.IO) {
@@ -643,21 +664,30 @@ fun PlaylistDetailScreen(
                                     isFav = playlist.isFav,
                                     page = 1,
                                     pageSize = 100,
+                                    ownerUin = playlist.ownerUin,
                                 )
                             }
                         if (detailResult != null) {
                             currentPlaylist = detailResult.playlist
                             UserLibraryCacheManager.saveCachedPlaylistMetadata(detailResult.playlist)
                             if (detailResult.songs.isNotEmpty()) {
+                                val effectiveTotal =
+                                    if (detailResult.playlist.songCount > 0) detailResult.playlist.songCount else detailResult.songs.size
+                                val mayHaveMore = detailResult.songs.size >= 100 && detailResult.songs.size < effectiveTotal
                                 songs = detailResult.songs
-                                totalCount = if (detailResult.playlist.songCount > 0) detailResult.playlist.songCount else detailResult.songs.size
-                                hasMore = false
-                                UserLibraryCacheManager.savePlaylistSongsCache(
-                                    playlist.dirId,
-                                    playlist.tid,
-                                    detailResult.songs,
-                                    detailResult.songs.size,
-                                )
+                                totalCount = effectiveTotal
+                                currentPage = 1
+                                hasMore = mayHaveMore
+                                if (!mayHaveMore) {
+                                    UserLibraryCacheManager.savePlaylistSongsCache(
+                                        playlist.dirId,
+                                        playlist.tid,
+                                        detailResult.songs,
+                                        detailResult.songs.size,
+                                    )
+                                } else if (PlaybackManager.queueTag.value == playlistTag) {
+                                    startBackgroundSyncRemaining()
+                                }
                             }
                         } else {
                             val fetched =
@@ -697,8 +727,18 @@ fun PlaylistDetailScreen(
                 }
             } else {
                 val canDelete = playlist.isMyFavorite || playlist.isCreated
+                val displayedSongs =
+                    remember(songs, playlist.isMyFavorite, selectedFavCategory) {
+                        val activeFolder = selectedFavCategory
+                        if (playlist.isMyFavorite && activeFolder != null) {
+                            val idSet = activeFolder.songIds.toHashSet()
+                            songs.filter { it.songId in idSet }
+                        } else {
+                            songs
+                        }
+                    }
                 CommonSongList(
-                    songs = songs,
+                    songs = displayedSongs,
                     state = listState,
                     paginationSource = playlistPaginationSource,
                     deleteType = if (canDelete) SongListDeleteType.PlaylistTrack else SongListDeleteType.None,
@@ -907,9 +947,9 @@ fun PlaylistDetailScreen(
                                 ) {
                                     Button(
                                         onClick = {
-                                            if (songs.isNotEmpty()) {
+                                            if (displayedSongs.isNotEmpty()) {
                                                 PlaybackManager.setPlaylist(
-                                                    songs,
+                                                    displayedSongs,
                                                     startIndex = 0,
                                                     paginationSource = playlistPaginationSource,
                                                     queueTag = playlistTag,
@@ -931,9 +971,9 @@ fun PlaylistDetailScreen(
 
                                     FilledTonalButton(
                                         onClick = {
-                                            if (songs.isNotEmpty()) {
+                                            if (displayedSongs.isNotEmpty()) {
                                                 PlaybackManager.setPlaylist(
-                                                    songs.shuffled(),
+                                                    displayedSongs.shuffled(),
                                                     startIndex = 0,
                                                     paginationSource = playlistPaginationSource,
                                                     queueTag = playlistTag,
@@ -953,6 +993,19 @@ fun PlaylistDetailScreen(
                                         Text("随机播放")
                                     }
                                 }
+                            }
+                        }
+
+                        if (playlist.isMyFavorite && !favoriteCategories.isEmpty) {
+                            item(key = "fav_category_filter_bar") {
+                                FavoriteCategoryFilterBar(
+                                    categories = favoriteCategories,
+                                    selectedFolder = selectedFavCategory,
+                                    totalSongCount = songs.size,
+                                    onSelectFolder = { selectedFavCategory = it },
+                                    onOpenAllCategories = { showAllFavCategoriesSheet = true },
+                                    modifier = Modifier.padding(bottom = 8.dp),
+                                )
                             }
                         }
                     },
@@ -1004,6 +1057,15 @@ fun PlaylistDetailScreen(
         SongCommentsBottomSheet(
             target = currentTarget,
             onDismissRequest = { showCommentSheet = false },
+        )
+    }
+
+    if (showAllFavCategoriesSheet && playlist.isMyFavorite && !favoriteCategories.isEmpty) {
+        FavoriteCategoryBottomSheet(
+            categories = favoriteCategories,
+            selectedFolder = selectedFavCategory,
+            onSelectFolder = { selectedFavCategory = it },
+            onDismissRequest = { showAllFavCategoriesSheet = false },
         )
     }
 }
