@@ -9,10 +9,12 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import org.melodist.api.LocalMatchQuery
 import org.melodist.api.MusicApiService
 import org.melodist.api.acr.AcousticRecognizeClient
 import org.melodist.api.acr.AcousticRecognizeResult
 import org.melodist.api.getLyrics
+import org.melodist.api.matchLocalSong
 import org.melodist.api.search
 import org.melodist.data.cache.CacheDirs
 import org.melodist.model.LyricLine
@@ -154,10 +156,39 @@ object LocalLyricAutoMatcher {
             var matchedTitle: String = ""
             var matchedArtist: String = ""
 
-            // 通道 1：快速文本搜索试探 (若标签清晰完整)
             val cleanTitle = cleanTrackNumber(song.name)
             val artist = if (song.singer.isNotBlank() && song.singer != "未知歌手" && song.singer != "Unknown") song.singer else ""
-            if (cleanTitle.isNotBlank() && artist.isNotBlank()) {
+            val album = if (song.album.isNotBlank() && song.album != "未知专辑" && song.album != "Unknown") song.album else ""
+
+            // 通道 0：官方本地元数据精准匹配（CID=205361338，免解码结合时长/专辑/文件名匹配）
+            if (cleanTitle.isNotBlank()) {
+                try {
+                    val matchedSong =
+                        apiService.matchLocalSong(
+                            LocalMatchQuery(
+                                keyId = 1,
+                                title = cleanTitle,
+                                artist = artist,
+                                album = album,
+                                durationSeconds = song.durationSeconds,
+                                fileName = audioFile?.name.orEmpty(),
+                                filePath = audioFile?.absolutePath ?: song.localFilePath.orEmpty(),
+                            ),
+                        )
+                    if (matchedSong != null && matchedSong.songMid.isNotBlank()) {
+                        matchedSongMid = matchedSong.songMid
+                        matchedTitle = matchedSong.name
+                        matchedArtist = matchedSong.singer
+                        Log.i(TAG, "Local metadata matched: ${matchedSong.name} - ${matchedSong.singer} (mid=${matchedSong.songMid})")
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Local metadata match failed for: ${song.name}", e)
+                }
+            }
+
+            // 通道 1：快速文本搜索试探 (若标签清晰完整)
+            if (matchedSongMid.isNullOrBlank() && cleanTitle.isNotBlank() && artist.isNotBlank()) {
                 try {
                     val query = "$cleanTitle $artist"
                     val candidates = apiService.search(query, page = 1, pageSize = 5)
@@ -296,8 +327,6 @@ object LocalLyricAutoMatcher {
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "Failed to calibrate lyric offset for ${song.name}", e)
-                org.melodist.data.LyricCacheManager
-                    .saveLyricOffsetMs(song.songMid, 0L)
                 return@withContext 0L
             }
         }

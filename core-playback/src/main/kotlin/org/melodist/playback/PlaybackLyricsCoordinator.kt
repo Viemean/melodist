@@ -80,6 +80,8 @@ class PlaybackLyricsCoordinator(
                             if (currentSongProvider()?.songMid == song.songMid) {
                                 onOffsetCalibrated(calibratedOffset)
                             }
+                        } else if (currentSongProvider()?.songMid == song.songMid) {
+                            onOffsetCalibrated(LyricCacheManager.getLyricOffsetMs(song.songMid))
                         }
                     } else if (!song.localFilePath.isNullOrBlank() || song.isLocal) {
                         val lrcText = LocalMusicManager.getSongLyrics(song)
@@ -98,7 +100,7 @@ class PlaybackLyricsCoordinator(
                             }
                         }
                         val path = song.localFilePath
-                        val directFile = if (!path.isNullOrBlank()) File(path) else null
+                        val directFile = if (!path.isNullOrBlank()) File(path.removePrefix("file://")) else null
                         val validFile = if (directFile != null && directFile.exists() && directFile.isFile) directFile else null
                         val matched = LocalLyricAutoMatcher.matchLyricsAsync(song, validFile, baseLyrics)
                         if (matched != null && matched.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
@@ -115,6 +117,8 @@ class PlaybackLyricsCoordinator(
                             if (currentSongProvider()?.songMid == song.songMid) {
                                 onOffsetCalibrated(calibratedOffset)
                             }
+                        } else if (currentSongProvider()?.songMid == song.songMid) {
+                            onOffsetCalibrated(LyricCacheManager.getLyricOffsetMs(song.songMid))
                         }
                     } else {
                         val onlineLyrics =
@@ -134,6 +138,7 @@ class PlaybackLyricsCoordinator(
                         }
                     }
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     Log.w("MelodistPlayback", "Error loading lyrics for ${song.name}", e)
                 }
             }
