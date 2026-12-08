@@ -2,6 +2,7 @@ package org.melodist.api
 
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.melodist.model.AudioQualityTier
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
 
@@ -55,7 +56,48 @@ class MusicApiPlayReportTest {
         assertTrue(xml.contains("""time="60""""))
         assertTrue(xml.contains("""audiotime="269""""))
         assertTrue(xml.contains("""play_duration_mi="60000""""))
+        assertTrue(xml.contains("""singerid="0""""))
+        assertTrue(xml.contains("""co_singer="""""))
+        assertTrue(xml.contains("""listen_together="0""""))
         assertTrue(xml.endsWith("</root>"))
+    }
+
+    @Test
+    fun `buildPlayStreamXml serializes singer, co_singer, playmode, speed and listen_together`() {
+        val deviceInfo =
+            DeviceReportInfo(
+                model = "TestDevice",
+                osVersion = "14",
+                sdkInt = 34,
+                androidId = "0123456789abcdef",
+                openUdid = "a1b2c3d4e5f60718293a4b5c6d7e8f9012345678",
+            )
+        val xml =
+            buildPlayStreamXml(
+                songId = 186016L,
+                durationSec = 269L,
+                playTimeSec = 90L,
+                deviceInfo = deviceInfo,
+                uin = "12345678",
+                authst = "Q_H_L_TEST",
+                optime = 1760246338L,
+                singerId = 4558L,
+                coSingerIds = listOf(4558L, 1001L, 2002L),
+                playMode = 3,
+                repeatTimes = 2,
+                playSpeed = 1.25f,
+                listenTogether = true,
+                qualityTier = AudioQualityTier.HiRes,
+            )
+
+        assertTrue(xml.contains("""singerid="4558""""))
+        assertTrue(xml.contains("""co_singer="1001,2002""""))
+        assertTrue(xml.contains("""playmode="3""""))
+        assertTrue(xml.contains("""repeat_times="2""""))
+        assertTrue(xml.contains("""play_speed="1.25""""))
+        assertTrue(xml.contains("""listen_together="1""""))
+        assertTrue(xml.contains("""filetype="8""""))
+        assertTrue(xml.contains("""music_quality="2400""""))
     }
 
     @Test

@@ -586,6 +586,10 @@ object PlaybackManager {
             getContext = { appContext },
             getSourceContext = { queueManager.sourceContext.value },
             getCurrentSong = { _currentSong.value },
+            getLoopMode = { queueManager.loopMode.value },
+            getPlaySpeed = { exoPlayer?.playbackParameters?.speed ?: 1.0f },
+            isListenTogetherActive = { ListenTogetherManager.isInRoom },
+            getCurrentQualityTier = { _currentTier.value },
         )
 
     private val progressTracker: PlaybackProgressTracker =
@@ -608,7 +612,9 @@ object PlaybackManager {
             onTriggerPrefetchNextSongRequest = { preloadCoordinator.triggerPrefetchNextSong() },
             onSongActivePlaybackQualified = { song -> analyticsReporter.onSongActivePlaybackQualified(song) },
             onContextActivePlaybackQualified = { analyticsReporter.onContextActivePlaybackQualified() },
-            onSongPlaybackSessionFinished = { song, playedMs -> analyticsReporter.onSongPlaybackSessionFinished(song, playedMs) },
+            onSongPlaybackSessionFinishedWithMeta = { song, playedMs, tier, isPauseFlush ->
+                analyticsReporter.onSongPlaybackSessionFinished(song, playedMs, tier, isPauseFlush)
+            },
         )
 
     private fun buildExoPlayer(context: Context): ExoPlayer = playerPipeline.buildExoPlayer(context)
@@ -1143,6 +1149,10 @@ object PlaybackManager {
             playerEventBridge.resetCurrentSongRetries()
             preloadCoordinator.onSongChanged(song.songMid)
         }
+        playJob?.cancel()
+        retryJob?.cancel()
+        switchQualityJob?.cancel()
+        _isSwitchingQuality.value = false
         exoPlayer?.let { player ->
             try {
                 player.volume = 0f
@@ -1152,10 +1162,6 @@ object PlaybackManager {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
         }
-        playJob?.cancel()
-        retryJob?.cancel()
-        switchQualityJob?.cancel()
-        _isSwitchingQuality.value = false
 
         var effectiveSong = song
         val coverFile =
@@ -1400,7 +1406,7 @@ object PlaybackManager {
         if (playbackInterceptor?.onInterceptPause() == true) return
         val player = exoPlayer ?: return
         player.pause()
-        progressTracker.flushActivePlaybackSession()
+        progressTracker.flushActivePlaybackSession(isPauseFlush = true)
         savePlaybackProgress(player.currentPosition.coerceAtLeast(0L))
         playbackEventListeners.forEach { it.onPause() }
     }
@@ -1781,14 +1787,15 @@ object PlaybackManager {
                                 try {
                                     apiService.getPlayUrl(current.songMid, mediaMid = current.mediaMid, preferredTier = effectiveTier)
                                 } catch (e: Exception) {
+                                    if (e is kotlinx.coroutines.CancellationException) throw e
                                     Log.w("MelodistPlayback", "Failed to fetch play url for quality $effectiveTier: ${e.message}", e)
                                     null
                                 }
                             }
                         }
 
-                    // 防竞态检查：若返回时已切歌，则丢弃本次结果
-                    if (_currentSong.value?.songMid != current.songMid) {
+                    // 防竞态检查：若返回时已切歌或已取消，则丢弃本次结果
+                    if (!kotlinx.coroutines.currentCoroutineContext().isActive || _currentSong.value?.songMid != current.songMid) {
                         return@launch
                     }
 
@@ -1838,6 +1845,7 @@ object PlaybackManager {
                         }
                     }
                 } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     _isSwitchingQuality.value = false
                     Log.e("MelodistPlayback", "Unexpected error during seamless quality switch to $effectiveTier", e)
                 }

@@ -32,20 +32,25 @@ class PlaybackProgressTracker(
     private val onSongActivePlaybackQualified: ((Song) -> Unit)? = null,
     private val onContextActivePlaybackQualified: (() -> Unit)? = null,
     private val onSongPlaybackSessionFinished: ((song: Song, playedDurationMs: Long) -> Unit)? = null,
+    private val onSongPlaybackSessionFinishedWithMeta: ((song: Song, playedDurationMs: Long, tier: AudioQualityTier?, isPauseFlush: Boolean) -> Unit)? = null,
 ) {
     private var progressJob: Job? = null
     private var trackedSong: Song? = null
+    private var trackedTier: AudioQualityTier? = null
     private var activePlayDurationMs: Long = 0L
 
     /**
      * 结算并触发当前正在追踪的曲目播放有效时长，重置累计计时器。
      */
-    fun flushActivePlaybackSession() {
+    fun flushActivePlaybackSession(isPauseFlush: Boolean = false) {
         val song = trackedSong
+        val tier = trackedTier
         val durationMs = activePlayDurationMs
         trackedSong = null
+        trackedTier = null
         activePlayDurationMs = 0L
         if (song != null && durationMs > 0L) {
+            onSongPlaybackSessionFinishedWithMeta?.invoke(song, durationMs, tier, isPauseFlush)
             onSongPlaybackSessionFinished?.invoke(song, durationMs)
         }
     }
@@ -81,17 +86,23 @@ class PlaybackProgressTracker(
                         val mid = currSong?.songMid
                         if (mid != lastTrackedSongMid) {
                             val prevSong = trackedSong
+                            val prevTier = trackedTier
                             val prevDuration = activePlayDurationMs
                             if (prevSong != null && prevDuration > 0L) {
+                                onSongPlaybackSessionFinishedWithMeta?.invoke(prevSong, prevDuration, prevTier, false)
                                 onSongPlaybackSessionFinished?.invoke(prevSong, prevDuration)
                             }
 
                             lastTrackedSongMid = mid
                             trackedSong = currSong
+                            trackedTier = if (currSong != null) getCurrentTier() else null
                             activePlayDurationMs = 0L
                             hasReportedCurrentSong = false
                         } else if (trackedSong == null && currSong != null) {
                             trackedSong = currSong
+                            trackedTier = getCurrentTier()
+                        } else if (currSong != null) {
+                            trackedTier = getCurrentTier()
                         }
 
                         if (!mid.isNullOrBlank()) {

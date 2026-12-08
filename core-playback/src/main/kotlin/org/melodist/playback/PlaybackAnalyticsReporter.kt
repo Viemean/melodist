@@ -12,6 +12,7 @@ import org.melodist.api.UserSession
 import org.melodist.api.reportPlayStream
 import org.melodist.api.reportRecentHistory
 import org.melodist.data.ListeningStatsManager
+import org.melodist.model.AudioQualityTier
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.model.Song
 
@@ -24,8 +25,14 @@ class PlaybackAnalyticsReporter(
     private val getContext: () -> Context?,
     private val getSourceContext: () -> PlaybackSourceContext?,
     private val getCurrentSong: () -> Song?,
+    private val getLoopMode: () -> PlaybackLoopMode = { PlaybackLoopMode.ListRepeat },
+    private val getPlaySpeed: () -> Float = { 1.0f },
+    private val isListenTogetherActive: () -> Boolean = { false },
+    private val getCurrentQualityTier: () -> AudioQualityTier? = { null },
 ) {
     private var hasReportedCurrentContext: Boolean = false
+    private var lastReportedSongId: Long = 0L
+    private var consecutiveRepeatCount: Int = 0
 
     /**
      * 重置当前播放上下文上报标志位。
@@ -43,6 +50,8 @@ class PlaybackAnalyticsReporter(
     fun onSongPlaybackSessionFinished(
         song: Song,
         playedDurationMs: Long,
+        qualityTierSnapshot: AudioQualityTier? = null,
+        isPauseFlush: Boolean = false,
     ) {
         if (song.isLocal || song.isWebDav || song.songMid.startsWith("local_") || song.songMid.startsWith("webdav_")) {
             return
@@ -67,6 +76,28 @@ class PlaybackAnalyticsReporter(
 
         ListeningStatsManager.recordPlaybackDelta(song, effectivePlaySec)
 
+        val repeatTimes =
+            if (isPauseFlush) {
+                consecutiveRepeatCount
+            } else if (lastReportedSongId == song.songId) {
+                ++consecutiveRepeatCount
+            } else {
+                lastReportedSongId = song.songId
+                consecutiveRepeatCount = 0
+                0
+            }
+        val singerId = song.singerList.firstOrNull { it.id > 0L }?.id ?: 0L
+        val coSingerIds = song.singerList.map { it.id }.filter { it > 0L && it != singerId }
+        val playMode =
+            when (getLoopMode()) {
+                PlaybackLoopMode.ListRepeat -> 1
+                PlaybackLoopMode.Shuffle -> 2
+                PlaybackLoopMode.SingleRepeat -> 3
+            }
+        val playSpeed = getPlaySpeed()
+        val listenTogether = isListenTogetherActive()
+        val qualityTier = qualityTierSnapshot ?: getCurrentQualityTier() ?: song.currentTier
+
         scope.launch(Dispatchers.IO) {
             try {
                 apiService.reportPlayStream(
@@ -74,6 +105,13 @@ class PlaybackAnalyticsReporter(
                     durationSec = durationSec,
                     playTimeSec = effectivePlaySec,
                     deviceInfo = deviceInfo,
+                    singerId = singerId,
+                    coSingerIds = coSingerIds,
+                    playMode = playMode,
+                    repeatTimes = repeatTimes,
+                    playSpeed = playSpeed,
+                    listenTogether = listenTogether,
+                    qualityTier = qualityTier,
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
