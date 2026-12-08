@@ -1,6 +1,7 @@
 package org.melodist.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +38,9 @@ object RecentPlaybackManager {
     private const val TAG = "RecentPlaybackManager"
     const val MAX_RECENT_ITEMS = 500
     private const val FILE_NAME = "recent_playback_history.json"
+    private const val SYNC_META_PREFS = "melodist_recent_sync_meta"
+    private const val KEY_SYNCED_UIN = "synced_uin"
+    private const val KEY_SONGS_UPDATE_TIME = "songs_update_time"
     private const val SYNC_THROTTLE_MS = 30_000L
 
     private val json = org.melodist.model.MelodistJson.default
@@ -55,16 +59,64 @@ object RecentPlaybackManager {
     private val _isSyncingFlow = MutableStateFlow(false)
     val isSyncingFlow: StateFlow<Boolean> = _isSyncingFlow.asStateFlow()
 
+    private val entriesLock = Any()
     private var recentEntries = mutableListOf<RecentSongEntry>()
     private var historyFile: File? = null
+    private var syncMetaPrefs: SharedPreferences? = null
     private var lastSyncTimeMs: Long = 0L
+    private var lastSyncedUin: String = ""
+    private var songsUpdateTime: Long = 0L
+    private var albumsUpdateTime: Long = 0L
+    private var playlistsUpdateTime: Long = 0L
 
-    fun getRecentSongEntries(): List<RecentSongEntry> = synchronized(this) { recentEntries.toList() }
+    fun getRecentSongEntries(): List<RecentSongEntry> = synchronized(entriesLock) { recentEntries.toList() }
+
+    private fun isOnlineSong(song: Song): Boolean = !song.isLocal && !song.isWebDav && !song.songMid.startsWith("local_") && !song.songMid.startsWith("webdav_")
+
+    fun onAccountChanged(newUin: String) {
+        if (newUin == lastSyncedUin && newUin.isNotBlank()) return
+        synchronized(entriesLock) {
+            recentEntries = recentEntries.filter { !isOnlineSong(it.song) }.toMutableList()
+            _recentSongsFlow.value = recentEntries.map { it.song }
+        }
+        _recentAlbumsFlow.value = emptyList()
+        _recentPlaylistsFlow.value = emptyList()
+        lastSyncTimeMs = 0L
+        lastSyncedUin = newUin
+        songsUpdateTime = 0L
+        albumsUpdateTime = 0L
+        playlistsUpdateTime = 0L
+        syncMetaPrefs
+            ?.edit()
+            ?.putString(KEY_SYNCED_UIN, newUin)
+            ?.putLong(KEY_SONGS_UPDATE_TIME, 0L)
+            ?.apply()
+        saveToDisk()
+    }
 
     fun init(context: Context) {
         val appContext = context.applicationContext
         historyFile = File(appContext.filesDir, FILE_NAME)
+        val prefs = appContext.getSharedPreferences(SYNC_META_PREFS, Context.MODE_PRIVATE)
+        syncMetaPrefs = prefs
+        lastSyncedUin = prefs.getString(KEY_SYNCED_UIN, "").orEmpty()
+        songsUpdateTime = prefs.getLong(KEY_SONGS_UPDATE_TIME, 0L)
         loadFromDisk()
+    }
+
+    private fun ensureSyncAccount(currentUin: String) {
+        if (currentUin != lastSyncedUin) {
+            onAccountChanged(currentUin)
+        }
+    }
+
+    private fun persistSongsUpdateTime(updateTime: Long) {
+        songsUpdateTime = updateTime
+        syncMetaPrefs
+            ?.edit()
+            ?.putString(KEY_SYNCED_UIN, lastSyncedUin)
+            ?.putLong(KEY_SONGS_UPDATE_TIME, updateTime)
+            ?.apply()
     }
 
     private fun loadFromDisk() {
@@ -84,8 +136,18 @@ object RecentPlaybackManager {
                                 RecentSongEntry(song = song, lastTime = now - (idx + 1) * 3600)
                             }
                         }
-                    recentEntries = entries.take(MAX_RECENT_ITEMS).toMutableList()
-                    _recentSongsFlow.value = recentEntries.map { it.song }
+                    val loaded = entries.take(MAX_RECENT_ITEMS)
+                    val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                    val sanitized =
+                        if (!UserSession.isLoggedIn || (lastSyncedUin.isNotBlank() && lastSyncedUin != currentUin)) {
+                            loaded.filter { !isOnlineSong(it.song) }
+                        } else {
+                            loaded
+                        }
+                    synchronized(entriesLock) {
+                        recentEntries = sanitized.toMutableList()
+                        _recentSongsFlow.value = recentEntries.map { it.song }
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -98,11 +160,17 @@ object RecentPlaybackManager {
     }
 
     private fun saveToDisk() {
+        val snapshot = synchronized(entriesLock) { recentEntries.toList() }
         scope.launch {
             val file = historyFile ?: return@launch
             try {
-                val content = json.encodeToString(recentEntries)
-                file.writeText(content)
+                val content = json.encodeToString(snapshot)
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(content)
+                if (!tmp.renameTo(file)) {
+                    file.writeText(content)
+                    tmp.delete()
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save recent playback history to disk", e)
@@ -114,16 +182,18 @@ object RecentPlaybackManager {
         if (song.songMid.isBlank() && song.name.isBlank()) return
         val now = System.currentTimeMillis() / 1000
 
-        val current = recentEntries.toMutableList()
-        current.removeAll { it.song.songMid.isNotBlank() && it.song.songMid == song.songMid }
-        if (song.songMid.isBlank()) {
-            current.removeAll { it.song.name == song.name && it.song.singer == song.singer }
-        }
+        synchronized(entriesLock) {
+            val current = recentEntries.toMutableList()
+            current.removeAll { it.song.songMid.isNotBlank() && it.song.songMid == song.songMid }
+            if (song.songMid.isBlank()) {
+                current.removeAll { it.song.name == song.name && it.song.singer == song.singer }
+            }
 
-        current.add(0, RecentSongEntry(song = song, lastTime = now))
-        val trimmed = if (current.size > MAX_RECENT_ITEMS) current.take(MAX_RECENT_ITEMS) else current
-        recentEntries = trimmed.toMutableList()
-        _recentSongsFlow.value = recentEntries.map { it.song }
+            current.add(0, RecentSongEntry(song = song, lastTime = now))
+            val trimmed = if (current.size > MAX_RECENT_ITEMS) current.take(MAX_RECENT_ITEMS) else current
+            recentEntries = trimmed.toMutableList()
+            _recentSongsFlow.value = recentEntries.map { it.song }
+        }
         saveToDisk()
     }
 
@@ -139,53 +209,89 @@ object RecentPlaybackManager {
             if (_isSyncingFlow.value && !force) return@launch
             _isSyncingFlow.value = true
             try {
+                val requestUin = UserSession.profile.uin
                 lastSyncTimeMs = now
+                ensureSyncAccount(requestUin)
                 val shouldSyncSongs = type == null || type == RecentHistoryType.Song
                 val shouldSyncAlbums = type == null || type == RecentHistoryType.Album
                 val shouldSyncPlaylists = type == null || type == RecentHistoryType.Playlist
 
                 if (shouldSyncSongs) {
-                    val songsResult = apiService.getRecentSongs()
-                    Log.i("MelodistRecent", "getRecentSongs returned ${songsResult.items.size} songs")
-                    if (songsResult.items.isNotEmpty()) {
-                        val nonOnlineEntries =
-                            recentEntries.filter {
-                                val s = it.song
-                                s.isLocal || s.isWebDav || s.songMid.startsWith("local_") || s.songMid.startsWith("webdav_")
+                    val hasOnlineSongs =
+                        synchronized(entriesLock) {
+                            recentEntries.any { isOnlineSong(it.song) }
+                        }
+                    val reqUpdateTime = if (hasOnlineSongs) songsUpdateTime else 0L
+                    val songsResult = apiService.getRecentSongs(updateTime = reqUpdateTime)
+                    if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                        return@launch
+                    }
+                    if (songsResult.notModified) {
+                        Log.i("MelodistRecent", "getRecentSongs not modified (updateTime=${songsResult.updateTime})")
+                        if (songsResult.updateTime > 0L) {
+                            persistSongsUpdateTime(songsResult.updateTime)
+                        }
+                    } else {
+                        Log.i("MelodistRecent", "getRecentSongs returned ${songsResult.items.size} songs")
+                        if (songsResult.items.isNotEmpty() || reqUpdateTime == 0L) {
+                            synchronized(entriesLock) {
+                                val nonOnlineEntries = recentEntries.filter { !isOnlineSong(it.song) }
+                                val cloudEntries =
+                                    songsResult.items.map {
+                                        RecentSongEntry(song = it.song, lastTime = it.lastTime)
+                                    }
+                                val mergedEntries = mutableListOf<RecentSongEntry>()
+                                val seenMids = mutableSetOf<String>()
+                                for (entry in nonOnlineEntries + cloudEntries) {
+                                    val mid = entry.song.songMid
+                                    if (mid.isNotBlank() && seenMids.add(mid)) {
+                                        mergedEntries.add(entry)
+                                    }
+                                }
+                                val sorted = mergedEntries.sortedByDescending { it.lastTime }.take(MAX_RECENT_ITEMS)
+                                recentEntries = sorted.toMutableList()
+                                _recentSongsFlow.value = recentEntries.map { it.song }
                             }
-
-                        val cloudEntries =
-                            songsResult.items.map {
-                                RecentSongEntry(song = it.song, lastTime = it.lastTime)
-                            }
-
-                        val mergedEntries = mutableListOf<RecentSongEntry>()
-                        val seenMids = mutableSetOf<String>()
-
-                        for (entry in nonOnlineEntries + cloudEntries) {
-                            val mid = entry.song.songMid
-                            if (mid.isNotBlank() && seenMids.add(mid)) {
-                                mergedEntries.add(entry)
+                            saveToDisk()
+                            if (songsResult.updateTime > 0L) {
+                                persistSongsUpdateTime(songsResult.updateTime)
                             }
                         }
-
-                        val sorted = mergedEntries.sortedByDescending { it.lastTime }.take(MAX_RECENT_ITEMS)
-                        recentEntries = sorted.toMutableList()
-                        _recentSongsFlow.value = recentEntries.map { it.song }
-                        saveToDisk()
                     }
                 }
 
                 if (shouldSyncAlbums) {
-                    val albumsResult = apiService.getRecentAlbums()
-                    Log.i("MelodistRecent", "getRecentAlbums returned ${albumsResult.items.size} albums")
-                    _recentAlbumsFlow.value = albumsResult.items
+                    val reqUpdateTime = if (_recentAlbumsFlow.value.isNotEmpty()) albumsUpdateTime else 0L
+                    val albumsResult = apiService.getRecentAlbums(updateTime = reqUpdateTime)
+                    if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                        return@launch
+                    }
+                    if (albumsResult.notModified) {
+                        Log.i("MelodistRecent", "getRecentAlbums not modified (updateTime=${albumsResult.updateTime})")
+                    } else {
+                        Log.i("MelodistRecent", "getRecentAlbums returned ${albumsResult.items.size} albums")
+                        _recentAlbumsFlow.value = albumsResult.items
+                        if (albumsResult.updateTime > 0L) {
+                            albumsUpdateTime = albumsResult.updateTime
+                        }
+                    }
                 }
 
                 if (shouldSyncPlaylists) {
-                    val playlistsResult = apiService.getRecentPlaylists()
-                    Log.i("MelodistRecent", "getRecentPlaylists returned ${playlistsResult.items.size} playlists")
-                    _recentPlaylistsFlow.value = playlistsResult.items
+                    val reqUpdateTime = if (_recentPlaylistsFlow.value.isNotEmpty()) playlistsUpdateTime else 0L
+                    val playlistsResult = apiService.getRecentPlaylists(updateTime = reqUpdateTime)
+                    if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                        return@launch
+                    }
+                    if (playlistsResult.notModified) {
+                        Log.i("MelodistRecent", "getRecentPlaylists not modified (updateTime=${playlistsResult.updateTime})")
+                    } else {
+                        Log.i("MelodistRecent", "getRecentPlaylists returned ${playlistsResult.items.size} playlists")
+                        _recentPlaylistsFlow.value = playlistsResult.items
+                        if (playlistsResult.updateTime > 0L) {
+                            playlistsUpdateTime = playlistsResult.updateTime
+                        }
+                    }
                 }
             } catch (e: Exception) {
                 Log.e("MelodistRecent", "syncFromCloud error", e)
@@ -197,9 +303,13 @@ object RecentPlaybackManager {
 
     fun removeSong(songMid: String) {
         if (songMid.isBlank()) return
-        val target = recentEntries.find { it.song.songMid == songMid }?.song
-        recentEntries.removeAll { it.song.songMid == songMid }
-        _recentSongsFlow.value = recentEntries.map { it.song }
+        val target =
+            synchronized(entriesLock) {
+                val found = recentEntries.find { it.song.songMid == songMid }?.song
+                recentEntries.removeAll { it.song.songMid == songMid }
+                _recentSongsFlow.value = recentEntries.map { it.song }
+                found
+            }
         saveToDisk()
 
         if (target != null &&
@@ -224,8 +334,10 @@ object RecentPlaybackManager {
     fun removeSongs(songs: List<Song>) {
         if (songs.isEmpty()) return
         val removedMids = songs.map { it.songMid }.toSet()
-        recentEntries.removeAll { removedMids.contains(it.song.songMid) }
-        _recentSongsFlow.value = recentEntries.map { it.song }
+        synchronized(entriesLock) {
+            recentEntries.removeAll { removedMids.contains(it.song.songMid) }
+            _recentSongsFlow.value = recentEntries.map { it.song }
+        }
         saveToDisk()
 
         if (UserSession.isLoggedIn) {
@@ -266,11 +378,10 @@ object RecentPlaybackManager {
 
     fun removePlaylist(item: RecentPlaylistItem) {
         _recentPlaylistsFlow.value = _recentPlaylistsFlow.value.filter { it.tid != item.tid }
-        if (UserSession.isLoggedIn) {
+        if (UserSession.isLoggedIn && item.tid > 0L) {
             scope.launch {
                 try {
-                    val id = if (item.tid > 0L) item.tid.toString() else item.tid.toString()
-                    apiService.deleteRecentHistory(id, RecentHistoryType.Playlist)
+                    apiService.deleteRecentHistory(item.tid.toString(), RecentHistoryType.Playlist)
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.w(TAG, "Failed to delete remote playlist recent history", e)
@@ -280,9 +391,14 @@ object RecentPlaybackManager {
     }
 
     fun clear() {
-        val current = _recentSongsFlow.value
-        recentEntries.clear()
-        _recentSongsFlow.value = emptyList()
+        val current =
+            synchronized(entriesLock) {
+                val snap = _recentSongsFlow.value
+                recentEntries.clear()
+                _recentSongsFlow.value = emptyList()
+                snap
+            }
+        persistSongsUpdateTime(0L)
         scope.launch {
             try {
                 historyFile?.delete()

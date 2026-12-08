@@ -19,10 +19,13 @@ enum class RecentHistoryType(
     Video(6),
 }
 
+private const val RECENT_HISTORY_NOT_MODIFIED_CODE = -300
+
 data class RecentHistoryResult<T>(
     val items: List<T>,
     val updateTime: Long,
     val total: Int = items.size,
+    val notModified: Boolean = false,
 )
 
 data class RecentSongItem(
@@ -72,31 +75,37 @@ fun buildGetRecentHistoryPayload(
     updateTime: Long = 0L,
     uin: String = "",
     authst: String = "",
-): String {
-    val loginType = if (authst.startsWith("W_X")) 1 else 2
-    return """
-        {
-          "comm": {
-            "ct": 11,
-            "cv": 14090008,
-            "v": 14090008,
-            "tmeAppID": "qqmusic",
-            "tmeLoginType": $loginType,
-            "format": "json",
-            "qq": "$uin",
-            "authst": "$authst"
-          },
-          "req_recent": {
-            "module": "music.musicasset.PlayRecentlyRead",
-            "method": "GetPlayRecentlyInfo",
-            "param": {
-              "type": $type,
-              "updateTime": $updateTime
-            }
-          }
+    loginType: Int =
+        if (UserSession.isLoggedIn) {
+            UserSession.loginType
+        } else if (authst.startsWith("W_X")) {
+            1
+        } else {
+            2
+        },
+): String =
+    """
+    {
+      "comm": {
+        "ct": 11,
+        "cv": 14090008,
+        "v": 14090008,
+        "tmeAppID": "qqmusic",
+        "tmeLoginType": $loginType,
+        "format": "json",
+        "qq": "$uin",
+        "authst": "$authst"
+      },
+      "req_recent": {
+        "module": "music.musicasset.PlayRecentlyRead",
+        "method": "GetPlayRecentlyInfo",
+        "param": {
+          "type": $type,
+          "updateTime": $updateTime
         }
-        """.trimIndent()
-}
+      }
+    }
+    """.trimIndent()
 
 /**
  * 构建上报最近播放的 RPC 请求 Payload
@@ -105,8 +114,15 @@ fun buildReportRecentHistoryPayload(
     items: List<RecentReportItem>,
     uin: String = "",
     authst: String = "",
+    loginType: Int =
+        if (UserSession.isLoggedIn) {
+            UserSession.loginType
+        } else if (authst.startsWith("W_X")) {
+            1
+        } else {
+            2
+        },
 ): String {
-    val loginType = if (authst.startsWith("W_X")) 1 else 2
     val dataJsonArray =
         buildJsonArray {
             for (item in items) {
@@ -150,8 +166,15 @@ fun buildDeleteRecentHistoryBatchPayload(
     items: List<RecentDeleteItem>,
     uin: String = "",
     authst: String = "",
+    loginType: Int =
+        if (UserSession.isLoggedIn) {
+            UserSession.loginType
+        } else if (authst.startsWith("W_X")) {
+            1
+        } else {
+            2
+        },
 ): String {
-    val loginType = if (authst.startsWith("W_X")) 1 else 2
     val dataJsonArray =
         buildJsonArray {
             for (item in items) {
@@ -187,15 +210,17 @@ fun buildDeleteRecentHistoryBatchPayload(
 private fun extractDataContainer(jsonStr: String): Pair<JsonObject, JsonObject>? {
     val root =
         try {
-            Json.parseToJsonElement(jsonStr).jsonObject
+            Json.parseToJsonElement(jsonStr) as? JsonObject ?: return null
         } catch (_: Exception) {
             return null
         }
-    val reqRecent = root["req_recent"]?.jsonObject ?: root
-    val outerData = reqRecent["data"]?.jsonObject ?: return null
-    val innerData = outerData["data"]?.jsonObject ?: outerData
+    val reqRecent = root["req_recent"] as? JsonObject ?: root
+    val outerData = reqRecent["data"] as? JsonObject ?: return null
+    val innerData = outerData["data"] as? JsonObject ?: outerData
     return Pair(outerData, innerData)
 }
+
+private fun isNotModifiedResponse(outerData: JsonObject): Boolean = outerData["code"]?.jsonPrimitive?.intOrNull == RECENT_HISTORY_NOT_MODIFIED_CODE
 
 /**
  * 解析单曲历史回包
@@ -207,9 +232,12 @@ fun parseRecentSongsResponse(jsonStr: String): RecentHistoryResult<RecentSongIte
         innerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: outerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: 0L
+    if (isNotModifiedResponse(outerData)) {
+        return RecentHistoryResult(items = emptyList(), updateTime = updateTime, notModified = true)
+    }
     val songList =
-        innerData["songList"]?.jsonArray
-            ?: outerData["songList"]?.jsonArray
+        innerData["songList"] as? JsonArray
+            ?: outerData["songList"] as? JsonArray
             ?: return RecentHistoryResult(emptyList(), updateTime)
 
     val items =
@@ -234,11 +262,14 @@ fun parseRecentAlbumsResponse(jsonStr: String): RecentHistoryResult<RecentAlbumI
         innerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: outerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: 0L
+    if (isNotModifiedResponse(outerData)) {
+        return RecentHistoryResult(items = emptyList(), updateTime = updateTime, notModified = true)
+    }
     val albumList =
-        innerData["albumList"]?.jsonArray
-            ?: innerData["allItems"]?.jsonObject?.get("albumList")?.jsonArray
-            ?: outerData["albumList"]?.jsonArray
-            ?: outerData["allItems"]?.jsonObject?.get("albumList")?.jsonArray
+        innerData["albumList"] as? JsonArray
+            ?: (innerData["allItems"] as? JsonObject)?.get("albumList") as? JsonArray
+            ?: outerData["albumList"] as? JsonArray
+            ?: (outerData["allItems"] as? JsonObject)?.get("albumList") as? JsonArray
             ?: return RecentHistoryResult(emptyList(), updateTime)
 
     val items =
@@ -322,13 +353,16 @@ fun parseRecentPlaylistsResponse(jsonStr: String): RecentHistoryResult<RecentPla
         innerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: outerData["updateTime"]?.jsonPrimitive?.longOrNull
             ?: 0L
+    if (isNotModifiedResponse(outerData)) {
+        return RecentHistoryResult(items = emptyList(), updateTime = updateTime, notModified = true)
+    }
     val folderList =
-        innerData["geDanList"]?.jsonArray
-            ?: innerData["folderList"]?.jsonArray
-            ?: innerData["allItems"]?.jsonObject?.get("geDanList")?.jsonArray
-            ?: outerData["geDanList"]?.jsonArray
-            ?: outerData["folderList"]?.jsonArray
-            ?: outerData["allItems"]?.jsonObject?.get("geDanList")?.jsonArray
+        innerData["geDanList"] as? JsonArray
+            ?: innerData["folderList"] as? JsonArray
+            ?: (innerData["allItems"] as? JsonObject)?.get("geDanList") as? JsonArray
+            ?: outerData["geDanList"] as? JsonArray
+            ?: outerData["folderList"] as? JsonArray
+            ?: (outerData["allItems"] as? JsonObject)?.get("geDanList") as? JsonArray
             ?: return RecentHistoryResult(emptyList(), updateTime)
 
     val items =

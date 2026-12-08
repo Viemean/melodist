@@ -301,6 +301,44 @@ class MusicApiHistoryTest {
     }
 
     @Test
+    fun `parseRecentResponses detect notModified when data code is -300`() {
+        val notModifiedJson =
+            """
+            {
+              "code": 0,
+              "req_recent": {
+                "code": 0,
+                "data": {
+                  "code": -300,
+                  "type": 2,
+                  "updateTime": 1796758687,
+                  "data": {
+                    "songList": null,
+                    "albumList": null,
+                    "geDanList": null
+                  }
+                }
+              }
+            }
+            """.trimIndent()
+
+        val songResult = parseRecentSongsResponse(notModifiedJson)
+        assertTrue(songResult.notModified)
+        assertTrue(songResult.items.isEmpty())
+        assertEquals(1796758687L, songResult.updateTime)
+
+        val albumResult = parseRecentAlbumsResponse(notModifiedJson)
+        assertTrue(albumResult.notModified)
+        assertTrue(albumResult.items.isEmpty())
+        assertEquals(1796758687L, albumResult.updateTime)
+
+        val playlistResult = parseRecentPlaylistsResponse(notModifiedJson)
+        assertTrue(playlistResult.notModified)
+        assertTrue(playlistResult.items.isEmpty())
+        assertEquals(1796758687L, playlistResult.updateTime)
+    }
+
+    @Test
     fun `gateway rejects unauthenticated PlayRecentlyRead with auth code instead of unknown module`() =
         kotlinx.coroutines.runBlocking {
             val service = MusicApiService()

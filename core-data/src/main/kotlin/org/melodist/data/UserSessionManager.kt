@@ -41,6 +41,8 @@ object UserSessionManager {
                         lastUin = currentUin
                         ListeningStatsManager.clearCache()
                         SongDiaryCacheManager.clear()
+                        ArtistAlbumCacheManager.clearCache()
+                        RecentPlaybackManager.onAccountChanged(currentUin)
                     }
                     try {
                         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
