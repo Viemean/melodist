@@ -61,6 +61,16 @@ fun LyricsPanel(menuRequester: FocusRequester) {
             },
         )
 
+        SettingSwitchCard(
+            title = "显示歌词音译",
+            subtitle = "显示日韩等外语歌曲罗马音 / 音译",
+            checked = settings.showRomajiLyrics,
+            menuRequester = menuRequester,
+            onToggle = {
+                AppSettingsManager.updateShowRomajiLyrics(!settings.showRomajiLyrics)
+            },
+        )
+
         if (BuildConfig.FLAVOR == "qqtv" && settings.showBilingualLyrics) {
             SettingSwitchCard(
                 title = "仅发送翻译",
@@ -219,6 +229,16 @@ fun LyricsPanel(menuRequester: FocusRequester) {
                     textAlign = TextAlign.Center,
                     lineHeight = (settings.effectiveLyricTitleSp * 1.42f).sp,
                 )
+                if (settings.showRomajiLyrics) {
+                    Text(
+                        text = "shi li ge ci yin yi",
+                        fontSize = (settings.effectiveLyricSubSp * 0.92f).sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.White.copy(alpha = 0.62f),
+                        textAlign = TextAlign.Center,
+                        lineHeight = (settings.effectiveLyricTitleSp * 0.95f).sp,
+                    )
+                }
                 if (settings.showBilingualLyrics) {
                     Text(
                         text = "示例翻译",

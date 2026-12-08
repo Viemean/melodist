@@ -28,6 +28,7 @@ suspend fun MusicApiService.getLyrics(
         if (songMid.isBlank() && songId <= 0L && songName.isBlank()) return@withContext emptyList()
         var rawLyric = ""
         var rawTrans = ""
+        var rawRoma = ""
 
         if (songMid.isNotBlank() || songId > 0L) {
             val payload =
@@ -44,6 +45,7 @@ suspend fun MusicApiService.getLyrics(
                     val data = playLyricInfo?.get("data")?.jsonObject
                     val lyricField = data?.get("lyric")?.jsonPrimitive?.contentOrNull
                     val transField = data?.get("trans")?.jsonPrimitive?.contentOrNull
+                    val romaField = data?.get("roma")?.jsonPrimitive?.contentOrNull
 
                     fun isHexCipher(s: String) = s.length > 100 && s.all { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }
 
@@ -64,6 +66,15 @@ suspend fun MusicApiService.getLyrics(
                                 decodeBase64(transField).ifBlank { transField }
                             }
                     }
+
+                    if (!romaField.isNullOrBlank()) {
+                        rawRoma =
+                            if (isHexCipher(romaField)) {
+                                QrcDecoder.decodeQrc(romaField)
+                            } else {
+                                decodeBase64(romaField).ifBlank { romaField }
+                            }
+                    }
                 }
 
                 // 若主网关返回空，尝试传统歌词接口降级拉取
@@ -76,7 +87,8 @@ suspend fun MusicApiService.getLyrics(
                         }
                     }
                 }
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 try {
                     if (songMid.isNotBlank()) {
                         val fallback = fetchLegacyLyric(songMid)
@@ -133,7 +145,7 @@ suspend fun MusicApiService.getLyrics(
         }
 
         if (rawLyric.isNotBlank()) {
-            LyricParser.parseMergedLyrics(rawLyric, rawTrans)
+            LyricParser.parseMergedLyrics(rawLyric, rawTrans, rawRoma)
         } else {
             emptyList()
         }
@@ -149,7 +161,8 @@ private suspend fun MusicApiService.fetchLegacyLyric(songMid: String): Pair<Stri
             val rawLyric = decodeBase64(root["lyric"]?.jsonPrimitive?.contentOrNull)
             val rawTrans = decodeBase64(root["trans"]?.jsonPrimitive?.contentOrNull)
             Pair(rawLyric, rawTrans)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             Pair("", "")
         }
     }

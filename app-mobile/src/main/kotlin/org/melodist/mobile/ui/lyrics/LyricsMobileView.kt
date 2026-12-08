@@ -295,6 +295,7 @@ fun LyricsMobileView(
                     transLineHeight = transLineHeight,
                     enableWordByWordAnim = settings.enableWordByWordAnim,
                     showBilingualLyrics = settings.showBilingualLyrics,
+                    showRomajiLyrics = settings.showRomajiLyrics,
                     onClick =
                         if (isUntimed) {
                             null
@@ -330,6 +331,7 @@ private fun LyricLineItem(
     transLineHeight: TextUnit,
     enableWordByWordAnim: Boolean,
     showBilingualLyrics: Boolean,
+    showRomajiLyrics: Boolean,
     onClick: (() -> Unit)?,
 ) {
     val currentLineElapsedMs = if (isCurrent) (currentPositionMs - line.timestampMs).coerceAtLeast(0L) else 0L
@@ -382,6 +384,19 @@ private fun LyricLineItem(
                 fontSize = fontSize,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 lineHeight = lineHeight,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (showRomajiLyrics && line.hasRomaji) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = line.romaText,
+                color = animatedTransColor.copy(alpha = animatedTransColor.alpha * 0.85f),
+                fontSize = (transFontSize.value * 0.92f).sp,
+                lineHeight = (transLineHeight.value * 0.92f).sp,
+                fontWeight = FontWeight.Normal,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )

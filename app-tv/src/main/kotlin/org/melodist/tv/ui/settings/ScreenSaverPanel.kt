@@ -725,6 +725,19 @@ fun ScreenSaverOverlay(
                                             )
                                         }
 
+                                        if (currentActiveLine.hasRomaji && settings.showRomajiLyrics) {
+                                            Text(
+                                                text = currentActiveLine.romaText,
+                                                color = animatedLyricHighlightColor.copy(alpha = 0.68f),
+                                                fontSize = (transFontSp.value * 0.92f).sp,
+                                                fontWeight = FontWeight.Normal,
+                                                textAlign = TextAlign.Center,
+                                                lineHeight = (transLineHeightSp.value * 0.92f).sp,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+
                                         if (currentActiveLine.hasTranslation && settings.showBilingualLyrics) {
                                             Text(
                                                 text = currentActiveLine.transText,

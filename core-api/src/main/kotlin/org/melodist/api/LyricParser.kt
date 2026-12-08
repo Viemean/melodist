@@ -96,9 +96,18 @@ object LyricParser {
     }
 
     /**
-     * 合并原文（LRC 或 QRC）与译文歌词列表为 LyricLine 列表
+     * 合并原文（LRC 或 QRC）、译文与音译歌词列表为 LyricLine 列表
      */
     fun parseMergedLyrics(
+        origLrc: String?,
+        transLrc: String?,
+        romaLrc: String? = null,
+    ): List<LyricLine> {
+        val merged = parseMergedOrigAndTrans(origLrc, transLrc)
+        return attachRomaLyrics(merged, romaLrc)
+    }
+
+    private fun parseMergedOrigAndTrans(
         origLrc: String?,
         transLrc: String?,
     ): List<LyricLine> {
@@ -226,6 +235,58 @@ object LyricParser {
 
         return result
     }
+
+    private fun attachRomaLyrics(
+        lines: List<LyricLine>,
+        romaLrc: String?,
+    ): List<LyricLine> {
+        if (lines.isEmpty() || romaLrc.isNullOrBlank()) return lines
+        val romaItems = parseAuxiliaryLyricItems(romaLrc)
+        if (romaItems.isEmpty()) return lines
+
+        val usedSet = mutableSetOf<Pair<Long, String>>()
+        return lines.mapIndexed { index, line ->
+            if (!line.isTimed || isMetaInfoLine(line.timestampMs, line.text)) {
+                return@mapIndexed line
+            }
+            val exact = romaItems.find { it !in usedSet && abs(it.first - line.timestampMs) < 150 }
+            val matched =
+                exact ?: run {
+                    val candidates =
+                        romaItems.filter { cand ->
+                            cand !in usedSet &&
+                                abs(cand.first - line.timestampMs) <= 600 &&
+                                !lines.drop(index + 1).any { nextOrig ->
+                                    nextOrig.isTimed &&
+                                        abs(cand.first - nextOrig.timestampMs) < abs(cand.first - line.timestampMs)
+                                }
+                        }
+                    candidates.minByOrNull { abs(it.first - line.timestampMs) }
+                        ?: romaItems.getOrNull(index)?.takeIf { romaItems.size == lines.size && it !in usedSet }
+                }
+            if (matched != null) {
+                usedSet.add(matched)
+                line.copy(romaText = matched.second)
+            } else {
+                line
+            }
+        }
+    }
+
+    private fun parseAuxiliaryLyricItems(rawText: String): List<Pair<Long, String>> {
+        val items =
+            if (isQrcContent(rawText)) {
+                parseQrcLyrics(rawText).map { it.timestampMs to it.text }
+            } else {
+                parseLrc(rawText)
+            }
+        return items.filter { (_, text) ->
+            val cleaned = text.trim()
+            cleaned.isNotEmpty() && cleaned != "//" && !isMetaStatement(cleaned)
+        }
+    }
+
+    private fun isMetaStatement(text: String): Boolean = META_STATEMENT_KEYWORDS.any { keyword -> text.contains(keyword) }
 
     /**
      * 解析无时间戳的纯文本静态歌词，若为纯音乐占位文案则返回空列表

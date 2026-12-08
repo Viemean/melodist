@@ -145,6 +145,7 @@ data class AppSettings(
     val ignoreEmbeddedLyrics: Boolean = false,
     // 播放与歌词
     val showBilingualLyrics: Boolean = true,
+    val showRomajiLyrics: Boolean = false,
     val islandLyricTransOnly: Boolean = false,
     val enableLiveUpdateLyrics: Boolean = false,
     val enableHyperSuperIsland: Boolean = true,
@@ -212,6 +213,7 @@ object AppSettingsManager {
     private const val KEY_AUTO_MATCH_LYRICS = "auto_match_lyrics"
     private const val KEY_IGNORE_EMBEDDED_LYRICS = "ignore_embedded_lyrics"
     private const val KEY_BILINGUAL_TRANS = "bilingual_translation"
+    private const val KEY_SHOW_ROMAJI_LYRICS = "show_romaji_lyrics"
     private const val KEY_ISLAND_LYRIC_TRANS_ONLY = "island_lyric_trans_only"
     private const val KEY_LIVE_UPDATE_LYRICS = "live_update_lyrics"
     private const val KEY_HYPER_SUPER_ISLAND = "hyper_super_island"
@@ -289,6 +291,7 @@ object AppSettingsManager {
         val autoLyrics = p.getBoolean(KEY_AUTO_MATCH_LYRICS, true)
         val ignoreEmbedded = p.getBoolean(KEY_IGNORE_EMBEDDED_LYRICS, false)
         val bilingual = p.getBoolean(KEY_BILINGUAL_TRANS, true)
+        val romaji = p.getBoolean(KEY_SHOW_ROMAJI_LYRICS, false)
         val islandLyricTransOnly = p.getBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, false)
         val liveUpdateLyrics = p.getBoolean(KEY_LIVE_UPDATE_LYRICS, false)
         val hyperSuperIsland = p.getBoolean(KEY_HYPER_SUPER_ISLAND, true)
@@ -360,6 +363,7 @@ object AppSettingsManager {
                 enableAutoMatchLyrics = autoLyrics,
                 ignoreEmbeddedLyrics = ignoreEmbedded,
                 showBilingualLyrics = bilingual,
+                showRomajiLyrics = romaji,
                 islandLyricTransOnly = islandLyricTransOnly,
                 enableLiveUpdateLyrics = liveUpdateLyrics,
                 enableHyperSuperIsland = hyperSuperIsland,
@@ -485,6 +489,13 @@ object AppSettingsManager {
     }
 
     fun updateShowBilingualLyrics(enable: Boolean) = setShowBilingualTranslation(enable)
+
+    fun setShowRomajiLyrics(enable: Boolean) {
+        _settings.value = _settings.value.copy(showRomajiLyrics = enable)
+        prefs?.edit()?.putBoolean(KEY_SHOW_ROMAJI_LYRICS, enable)?.apply()
+    }
+
+    fun updateShowRomajiLyrics(enable: Boolean) = setShowRomajiLyrics(enable)
 
     fun setIslandLyricTransOnly(enable: Boolean) {
         _settings.value = _settings.value.copy(islandLyricTransOnly = enable)

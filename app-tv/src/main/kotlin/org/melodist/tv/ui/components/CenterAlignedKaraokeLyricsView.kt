@@ -41,6 +41,7 @@ fun CenterAlignedKaraokeLyricsView(
     val baseFontSize = settings.effectiveLyricTitleSp
     val enableWordAnim = settings.enableWordByWordAnim
     val showBilingual = settings.showBilingualLyrics
+    val showRomaji = settings.showRomajiLyrics
 
     if (lyrics.isEmpty()) {
         Box(
@@ -170,6 +171,7 @@ fun CenterAlignedKaraokeLyricsView(
                 baseFontSize = baseFontSize,
                 enableWordAnim = enableWordAnim,
                 showBilingual = showBilingual,
+                showRomaji = showRomaji,
                 highlightColor = highlightColor,
             )
         }
@@ -187,6 +189,7 @@ private fun LyricLineItem(
     baseFontSize: Int = 24,
     enableWordAnim: Boolean = true,
     showBilingual: Boolean = true,
+    showRomaji: Boolean = false,
     highlightColor: Color = MelodistColors.AccentGreen,
 ) {
     // 渲染逐字或整行
@@ -249,6 +252,18 @@ private fun LyricLineItem(
                 textAlign = TextAlign.Center,
                 lineHeight = lineHeightSp,
                 modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        if (line.hasRomaji && showRomaji) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = line.romaText,
+                color = transColor.copy(alpha = transColor.alpha * 0.85f),
+                fontSize = (baseFontSize * 0.62f).sp,
+                fontWeight = FontWeight.Normal,
+                textAlign = TextAlign.Center,
+                lineHeight = (baseFontSize * 0.92f).sp,
             )
         }
 

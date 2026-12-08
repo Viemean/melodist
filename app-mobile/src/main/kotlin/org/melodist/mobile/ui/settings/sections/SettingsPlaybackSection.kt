@@ -290,6 +290,14 @@ fun SettingsPlaybackSection(
                 onCheckedChange = { AppSettingsManager.setShowBilingualTranslation(it) },
             )
 
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Translate,
+                title = "歌词音译",
+                subtitle = "显示日韩等外语歌曲罗马音 / 音译",
+                checked = settings.showRomajiLyrics,
+                onCheckedChange = { AppSettingsManager.setShowRomajiLyrics(it) },
+            )
+
             if (settings.showBilingualLyrics) {
                 SettingsSwitchRow(
                     icon = Icons.Rounded.Translate,
