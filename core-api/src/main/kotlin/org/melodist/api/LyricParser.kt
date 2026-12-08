@@ -8,6 +8,8 @@ import kotlin.math.abs
 object LyricParser {
     private val TIMESTAMP_REGEX = Regex("""\[(\d{1,2}):(\d{1,2})(?:[\.:](\d{1,3}))?\]""")
     private val QRC_WORD_REGEX = Regex("""\((\d+),(\d+)\)([^(]*)""")
+    private val OFFSET_TAG_REGEX = Regex("""\[offset\s*:\s*([+-]?\d+)\s*\]""", RegexOption.IGNORE_CASE)
+    private val QRC_CONTROL_PREFIXES = charArrayOf('^', '↑', '↓', '`', '_')
 
     // 标准 LRC ID 标签正则 (如 ti:, ar:, al:, by:, offset:)
     private val LRC_TAG_REGEX = Regex("""^(?:ti|ar|al|by|offset)\s*[:：]""", RegexOption.IGNORE_CASE)
@@ -54,6 +56,7 @@ object LyricParser {
         if (lrcText.isNullOrBlank()) return emptyList()
 
         val lines = lrcText.lines()
+        val offsetMs = extractOffsetMs(lines)
         val rawList = mutableListOf<Triple<Long, String, Int>>()
         var lineOrder = 0
 
@@ -81,7 +84,7 @@ object LyricParser {
                         ?.take(3) ?: "000"
                 val ms = msStr.toIntOrNull() ?: 0
 
-                val timestampMs = min * 60_000L + sec * 1_000L + ms
+                val timestampMs = (min * 60_000L + sec * 1_000L + ms - offsetMs).coerceAtLeast(0L)
                 rawList.add(Triple(timestampMs, content, lineOrder++))
             }
         }
@@ -283,6 +286,7 @@ object LyricParser {
         if (content.isBlank()) return emptyList()
 
         val lines = content.lines()
+        val offsetMs = extractOffsetMs(lines)
         val result = mutableListOf<LyricLine>()
 
         for (line in lines) {
@@ -290,10 +294,34 @@ object LyricParser {
             if (trimmed.isEmpty()) continue
             val parsed = parseQrcLine(trimmed)
             if (parsed != null) {
-                result.add(parsed)
+                val adjusted =
+                    if (offsetMs != 0L) {
+                        parsed.copy(timestampMs = (parsed.timestampMs - offsetMs).coerceAtLeast(0L))
+                    } else {
+                        parsed
+                    }
+                result.add(adjusted)
             }
         }
         return result
+    }
+
+    private fun extractOffsetMs(lines: List<String>): Long {
+        for (line in lines) {
+            val match = OFFSET_TAG_REGEX.find(line)
+            if (match != null) {
+                return match.groupValues[1].toLongOrNull() ?: 0L
+            }
+        }
+        return 0L
+    }
+
+    private fun stripQrcControlPrefixes(word: String): String {
+        var idx = 0
+        while (idx < word.length && word[idx] in QRC_CONTROL_PREFIXES) {
+            idx++
+        }
+        return if (idx > 0) word.substring(idx) else word
     }
 
     /**
@@ -333,17 +361,20 @@ object LyricParser {
                 return if (text.isNotEmpty()) LyricLine(lineTimestampMs, text) else null
             }
             val firstStart = leadingMatches.first().groupValues[1].toLongOrNull() ?: 0L
-            val isAbsolute = firstStart >= lineTimestampMs
+            val isAbsolute = firstStart >= lineTimestampMs || (lineTimestampMs > 1000L && firstStart >= lineTimestampMs - 500L)
             val words = mutableListOf<WordSpan>()
             val fullTextBuilder = StringBuilder()
             for (wm in leadingMatches) {
                 val offsetOrAbsStart = wm.groupValues[1].toLongOrNull() ?: 0L
                 val dur = wm.groupValues[2].toLongOrNull() ?: 0L
-                val word = wm.groupValues[3]
+                val word = stripQrcControlPrefixes(wm.groupValues[3])
                 val relOffset = if (isAbsolute) (offsetOrAbsStart - lineTimestampMs).coerceAtLeast(0L) else offsetOrAbsStart
-                words.add(WordSpan(word = word, offsetMs = relOffset, durationMs = dur))
-                fullTextBuilder.append(word)
+                if (word.isNotEmpty()) {
+                    words.add(WordSpan(word = word, offsetMs = relOffset, durationMs = dur))
+                    fullTextBuilder.append(word)
+                }
             }
+            if (fullTextBuilder.isEmpty()) return null
             return LyricLine(
                 timestampMs = lineTimestampMs,
                 text = fullTextBuilder.toString(),
@@ -356,12 +387,12 @@ object LyricParser {
                 return if (text.isNotEmpty()) LyricLine(lineTimestampMs, text) else null
             }
             val firstStart = tagMatches.first().groupValues[1].toLongOrNull() ?: 0L
-            val isAbsolute = firstStart >= lineTimestampMs
+            val isAbsolute = firstStart >= lineTimestampMs || (lineTimestampMs > 1000L && firstStart >= lineTimestampMs - 500L)
             val words = mutableListOf<WordSpan>()
             val fullTextBuilder = StringBuilder()
             var lastEnd = 0
             for (tm in tagMatches) {
-                val word = afterTimestamp.substring(lastEnd, tm.range.first)
+                val word = stripQrcControlPrefixes(afterTimestamp.substring(lastEnd, tm.range.first))
                 val offsetOrAbsStart = tm.groupValues[1].toLongOrNull() ?: 0L
                 val dur = tm.groupValues[2].toLongOrNull() ?: 0L
                 val relOffset = if (isAbsolute) (offsetOrAbsStart - lineTimestampMs).coerceAtLeast(0L) else offsetOrAbsStart
@@ -371,6 +402,7 @@ object LyricParser {
                 }
                 lastEnd = tm.range.last + 1
             }
+            if (fullTextBuilder.isEmpty()) return null
             return LyricLine(
                 timestampMs = lineTimestampMs,
                 text = fullTextBuilder.toString(),

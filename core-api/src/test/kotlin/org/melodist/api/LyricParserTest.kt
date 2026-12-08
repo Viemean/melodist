@@ -364,4 +364,42 @@ class LyricParserTest {
         val placeholder = "此歌曲为没有填词的纯音乐，请您欣赏"
         assertTrue(LyricParser.parseMergedLyrics(placeholder, null).isEmpty())
     }
+
+    @Test
+    fun `parseLrc and parseQrcLyrics apply offset tag correctly`() {
+        val lrcWithPositiveOffset =
+            """
+            [offset:500]
+            [00:01.00]First line
+            [00:00.20]Clamped line
+            """.trimIndent()
+        val parsedLrc = LyricParser.parseLrc(lrcWithPositiveOffset)
+        assertEquals(2, parsedLrc.size)
+        assertEquals(0L, parsedLrc[0].first)
+        assertEquals("Clamped line", parsedLrc[0].second)
+        assertEquals(500L, parsedLrc[1].first)
+        assertEquals("First line", parsedLrc[1].second)
+
+        val qrcWithNegativeOffset =
+            """
+            [offset:-300]
+            [1000,500]旋(1000,250)律(1250,250)
+            """.trimIndent()
+        val parsedQrc = LyricParser.parseQrcLyrics(qrcWithNegativeOffset)
+        assertEquals(1, parsedQrc.size)
+        assertEquals(1300L, parsedQrc[0].timestampMs)
+        assertEquals("旋律", parsedQrc[0].text)
+        assertEquals(0L, parsedQrc[0].words[0].offsetMs)
+        assertEquals(250L, parsedQrc[0].words[1].offsetMs)
+    }
+
+    @Test
+    fun `parseQrcLine strips singing technique control prefixes`() {
+        val line = requireNotNull(LyricParser.parseQrcLine("[2000,1200]^↑旋(2000,300)↓`律(2300,400)_家(2700,500)"))
+        assertEquals("旋律家", line.text)
+        assertEquals(3, line.words.size)
+        assertEquals("旋", line.words[0].word)
+        assertEquals("律", line.words[1].word)
+        assertEquals("家", line.words[2].word)
+    }
 }
