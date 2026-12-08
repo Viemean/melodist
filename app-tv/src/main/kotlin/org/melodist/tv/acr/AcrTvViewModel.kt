@@ -93,7 +93,7 @@ class AcrTvViewModel(
                     val elapsedMs = System.currentTimeMillis() - startTime
                     val elapsedSeconds = elapsedMs / 1000f
 
-                    if (!isSearching && _uiState.value !is AcrUiState.Success) {
+                    if (_uiState.value is AcrUiState.Listening) {
                         _uiState.value = AcrUiState.Listening(elapsedSeconds)
                     }
 
@@ -112,50 +112,56 @@ class AcrTvViewModel(
                             "Probe milestone reached: ${milestone}ms (elapsed: ${elapsedMs}ms, sessionId: $sessionUniqueId)",
                         )
 
-                        val raw = withContext(Dispatchers.Default) { recordingManager.getRawSnapshotSamples() }
-                        val result =
-                            if (raw.isEmpty()) {
-                                null
-                            } else {
-                                val pcm8k =
-                                    withContext(Dispatchers.Default) {
-                                        AcousticFingerprintExtractor.downsample16kTo8k(raw)
+                        launch {
+                            try {
+                                val raw = withContext(Dispatchers.Default) { recordingManager.getRawSnapshotSamples() }
+                                val result =
+                                    if (raw.isEmpty()) {
+                                        null
+                                    } else {
+                                        val pcm8k =
+                                            withContext(Dispatchers.Default) {
+                                                AcousticFingerprintExtractor.downsample16kTo8k(raw)
+                                            }
+                                        withContext(Dispatchers.IO) { recognizeClient.searchPcm(pcm8k, sessionUniqueId) }
                                     }
-                                withContext(Dispatchers.IO) { recognizeClient.searchPcm(pcm8k, sessionUniqueId) }
-                            }
 
-                        if (result != null) {
-                            android.util.Log.i(
-                                "AcrTvViewModel",
-                                "Search result: success=${result.success}, inlier=${result.inlier}, title=${result.title}, artist=${result.artist}, error=${result.errorMessage}",
-                            )
-
-                            val matchedSong = result.song
-                            val accepted =
-                                result.success &&
-                                    matchedSong != null &&
-                                    result.inlier >= MIN_INLIER
-
-                            if (accepted) {
-                                recordingManager.stop()
-                                _uiState.value =
-                                    AcrUiState.Success(
-                                        song = matchedSong,
-                                        offsetSeconds = result.offsetSeconds,
-                                        anchorRealtimeMs = recordStartRealtimeMs,
+                                if (result != null) {
+                                    android.util.Log.i(
+                                        "AcrTvViewModel",
+                                        "Search result: success=${result.success}, inlier=${result.inlier}, title=${result.title}, artist=${result.artist}, error=${result.errorMessage}",
                                     )
-                                return@launch
+
+                                    val matchedSong = result.song
+                                    val accepted =
+                                        result.success &&
+                                            matchedSong != null &&
+                                            result.inlier >= MIN_INLIER
+
+                                    if (accepted) {
+                                        recordingManager.stop()
+                                        _uiState.value =
+                                            AcrUiState.Success(
+                                                song = matchedSong,
+                                                offsetSeconds = result.offsetSeconds,
+                                                anchorRealtimeMs = recordStartRealtimeMs,
+                                            )
+                                        recognitionJob?.cancel()
+                                        return@launch
+                                    }
+                                }
+                            } finally {
+                                lastSearchFinishTime = System.currentTimeMillis()
+                                isSearching = false
                             }
                         }
-
-                        lastSearchFinishTime = System.currentTimeMillis()
-                        isSearching = false
                     }
 
                     // 超时终止
                     if (elapsedMs >= MAX_DURATION_MS) {
                         recordingManager.stop()
                         _uiState.value = AcrUiState.Failed("未在当前环境录音中识别出匹配曲目，请靠近音源重试")
+                        recognitionJob?.cancel()
                         return@launch
                     }
                 }
