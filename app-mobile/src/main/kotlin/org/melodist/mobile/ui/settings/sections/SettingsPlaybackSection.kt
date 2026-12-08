@@ -189,6 +189,8 @@ fun SettingsPlaybackSection(
                     }
                 },
             )
+
+            SettingsFloatingAcrRow()
         }
 
         Spacer(modifier = Modifier.height(16.dp))

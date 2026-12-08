@@ -100,7 +100,7 @@ object PlaybackEngineFactory {
                 .Builder()
                 .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                 .setUsage(C.USAGE_MEDIA)
-                .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_NONE)
+                .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
                 .build()
 
         val httpDataSourceFactory =

@@ -286,6 +286,36 @@ fun isAppInDarkTheme(): Boolean = LocalDarkTheme.current
 @Composable
 fun isAppInAmoledDark(): Boolean = LocalAmoledDark.current
 
+fun resolveMobileColorScheme(
+    context: android.content.Context,
+    themeMode: ThemeMode = ThemeMode.System,
+    dynamicColor: Boolean = true,
+    colorTheme: AppColorTheme = AppColorTheme.Default,
+    customColorHex: String = "#1A73E8",
+    amoledDark: Boolean = false,
+): ColorScheme {
+    val systemDark =
+        (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+    val darkTheme =
+        when (themeMode) {
+            ThemeMode.System -> systemDark
+            ThemeMode.Light -> false
+            ThemeMode.Dark -> true
+        }
+    val baseScheme =
+        when {
+            dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+            }
+
+            else -> {
+                getPresetColorScheme(colorTheme, darkTheme, customColorHex)
+            }
+        }
+    return if (darkTheme && amoledDark) baseScheme.withAmoled() else baseScheme
+}
+
 @Composable
 fun MelodistMobileTheme(
     themeMode: ThemeMode = ThemeMode.System,

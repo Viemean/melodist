@@ -1,14 +1,20 @@
 package org.melodist.data.acr
 
 import android.annotation.SuppressLint
+import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.media.projection.MediaProjection
+import android.os.Build
 import android.util.Log
+import androidx.annotation.RequiresApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.max
 import kotlin.math.sqrt
 
@@ -24,11 +30,13 @@ class AudioRecordingManager {
         private const val INITIAL_CAPACITY = SAMPLE_RATE * 8
     }
 
+    @Volatile
     private var audioRecord: AudioRecord? = null
     private var recordingThread: Thread? = null
     private val isRecording = AtomicBoolean(false)
+    private val sessionGeneration = AtomicLong(0L)
 
-    private var pcmBuffer = ShortArray(INITIAL_CAPACITY)
+    private var pcmBuffer = ShortArray(0)
     private var pcmSize = 0
     private val lock = Any()
 
@@ -88,13 +96,15 @@ class AudioRecordingManager {
             }
 
             try {
+                val gen = sessionGeneration.incrementAndGet()
                 audioRecord = initializedRecord
-                synchronized(lock) { pcmSize = 0 }
+                pcmBuffer = ShortArray(INITIAL_CAPACITY)
+                pcmSize = 0
                 audioRecord?.startRecording()
                 isRecording.set(true)
 
                 recordingThread =
-                    Thread({ recordLoop(bufferSize) }, "MicRecordThread").apply {
+                    Thread({ recordLoop(bufferSize, initializedRecord, gen) }, "MicRecordThread").apply {
                         isDaemon = true
                         start()
                     }
@@ -104,20 +114,106 @@ class AudioRecordingManager {
                 android.util.Log.e("AudioRecordingManager", "AudioRecord start failed: ${e.message}", e)
                 initializedRecord.release()
                 audioRecord = null
+                pcmBuffer = ShortArray(0)
+                pcmSize = 0
                 isRecording.set(false)
                 return false
             }
         }
     }
 
-    private fun recordLoop(bufferSize: Int) {
+    /**
+     * 基于 MediaProjection 启动系统内部音频采集；MediaProjection 生命周期由调用方管理。
+     */
+    @RequiresApi(Build.VERSION_CODES.Q)
+    @SuppressLint("MissingPermission")
+    fun startWithMediaProjection(mediaProjection: MediaProjection): Boolean {
+        synchronized(lock) {
+            if (isRecording.get()) return true
+
+            val minBufferSize = AudioRecord.getMinBufferSize(SAMPLE_RATE, CHANNEL_CONFIG, AUDIO_FORMAT)
+            val bufferSize = max(minBufferSize, 4096)
+
+            val captureConfig =
+                try {
+                    AudioPlaybackCaptureConfiguration
+                        .Builder(mediaProjection)
+                        .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                        .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                        .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                        .build()
+                } catch (e: Exception) {
+                    Log.e("AudioRecordingManager", "AudioPlaybackCaptureConfiguration build failed: ${e.message}", e)
+                    return false
+                }
+
+            val audioFormat =
+                AudioFormat
+                    .Builder()
+                    .setEncoding(AUDIO_FORMAT)
+                    .setSampleRate(SAMPLE_RATE)
+                    .setChannelMask(CHANNEL_CONFIG)
+                    .build()
+
+            val initializedRecord =
+                try {
+                    AudioRecord
+                        .Builder()
+                        .setAudioFormat(audioFormat)
+                        .setBufferSizeInBytes(bufferSize)
+                        .setAudioPlaybackCaptureConfig(captureConfig)
+                        .build()
+                } catch (e: Exception) {
+                    Log.e("AudioRecordingManager", "Internal AudioRecord build failed: ${e.message}", e)
+                    return false
+                }
+
+            if (initializedRecord.state != AudioRecord.STATE_INITIALIZED) {
+                Log.e("AudioRecordingManager", "Internal AudioRecord not initialized")
+                initializedRecord.release()
+                return false
+            }
+
+            try {
+                val gen = sessionGeneration.incrementAndGet()
+                audioRecord = initializedRecord
+                pcmBuffer = ShortArray(INITIAL_CAPACITY)
+                pcmSize = 0
+                audioRecord?.startRecording()
+                isRecording.set(true)
+
+                recordingThread =
+                    Thread({ recordLoop(bufferSize, initializedRecord, gen) }, "InternalAudioCaptureThread").apply {
+                        isDaemon = true
+                        start()
+                    }
+                Log.i("AudioRecordingManager", "AudioPlaybackCapture started, bufferSize=$bufferSize")
+                return true
+            } catch (e: Exception) {
+                Log.e("AudioRecordingManager", "Internal AudioRecord start failed: ${e.message}", e)
+                initializedRecord.release()
+                audioRecord = null
+                pcmBuffer = ShortArray(0)
+                pcmSize = 0
+                isRecording.set(false)
+                return false
+            }
+        }
+    }
+
+    private fun recordLoop(
+        bufferSize: Int,
+        record: AudioRecord,
+        generation: Long,
+    ) {
         val shortBuffer = ShortArray(bufferSize / 2)
-        while (isRecording.get()) {
-            val record = audioRecord ?: break
+        while (isRecording.get() && sessionGeneration.get() == generation) {
             val readCount = record.read(shortBuffer, 0, shortBuffer.size)
             if (readCount > 0) {
+                if (sessionGeneration.get() != generation || !isRecording.get()) break
                 var sumSquares = 0L
                 synchronized(lock) {
+                    if (sessionGeneration.get() != generation || !isRecording.get()) return
                     if (pcmSize + readCount > pcmBuffer.size) {
                         pcmBuffer = pcmBuffer.copyOf(max(pcmBuffer.size * 2, pcmSize + readCount))
                     }
@@ -175,6 +271,7 @@ class AudioRecordingManager {
      * 停止录音并释放资源
      */
     fun stop() {
+        sessionGeneration.incrementAndGet()
         isRecording.set(false)
         _audioEnergy.value = 0f
 
@@ -199,6 +296,8 @@ class AudioRecordingManager {
                 Log.w("AudioRecordingManager", "Operation failed", e)
             }
             audioRecord = null
+            pcmBuffer = ShortArray(0)
+            pcmSize = 0
         }
     }
 }
