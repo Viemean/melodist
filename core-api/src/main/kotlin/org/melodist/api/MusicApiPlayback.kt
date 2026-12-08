@@ -37,23 +37,29 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
         val cookieHeader = PlaybackCredentialsManager.getActiveCookieHeader()
         val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
 
-        val sb = StringBuilder(1536)
+        val sb = StringBuilder(1024)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
         sb.append(""", "songinfo":{"module":"music.pf_song_detail_svr","method":"get_song_detail_yqq","param":{"song_mid":"$songMid"}}""")
-
-        for (req in activeRequests) {
-            val key = req.first
-            val prefix = req.third.first
-            val ext = req.third.second
-            sb.append(
-                """, "$key":{"module":"vkey.GetVkeyServer","method":"CgiGetVkey","param":{"guid":"10000","songmid":["$songMid"],"songtype":[0],"uin":"$uin","loginflag":1,"platform":"20","filename":["$prefix$targetMediaMid$ext"]}}""",
-            )
-        }
+        sb.append(""", "req_vkey":""")
+        sb.append(
+            buildBatchVkeyRequestJson(
+                songMid = songMid,
+                filenames = activeRequests.map { "${it.third.first}$targetMediaMid${it.third.second}" },
+                uin = uin,
+            ),
+        )
         sb.append("}")
 
         try {
             val respJson = postGateway(sb.toString(), customCookieHeader = cookieHeader)
             val root = Json.parseToJsonElement(respJson).jsonObject
+            val vkeyEntries =
+                parseBatchVkeyResponse(
+                    root = root,
+                    reqKey = "req_vkey",
+                    expectedPrefixes = activeRequests.map { it.third.first },
+                )
+            val keyToIndex = activeRequests.mapIndexed { idx, req -> req.first to idx }.toMap()
 
             val trackInfo =
                 root["songinfo"]
@@ -80,12 +86,12 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     null
                 }
             val needsDolbyProbe = dolbyCandidates.isNotEmpty() && dolbySize > 0L
-            val (fallbackPremiumUrl, resolvedDolby) =
+            val (fallbackPremiumEntry, resolvedDolby) =
                 if (v3Mid != null && needsDolbyProbe) {
                     coroutineScope {
                         val premiumDeferred =
                             async {
-                                fetchSingleVkeyUrl(
+                                fetchSingleVkeyEntry(
                                     songMid = songMid,
                                     mediaMid = v3Mid,
                                     prefix = "Q000",
@@ -95,13 +101,13 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                                     cookieHeader = cookieHeader,
                                 )
                             }
-                        val dolbyDeferred = async { resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta) }
+                        val dolbyDeferred = async { resolveFirstReachableDolbyUrl(vkeyEntries, keyToIndex, dolbyCandidates, meta) }
                         premiumDeferred.await() to dolbyDeferred.await()
                     }
                 } else {
-                    val premiumUrl =
+                    val premiumEntry =
                         if (v3Mid != null) {
-                            fetchSingleVkeyUrl(
+                            fetchSingleVkeyEntry(
                                 songMid = songMid,
                                 mediaMid = v3Mid,
                                 prefix = "Q000",
@@ -113,20 +119,18 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                         } else {
                             null
                         }
-                    val dolby = if (needsDolbyProbe) resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta) else null
-                    premiumUrl to dolby
+                    val dolby = if (needsDolbyProbe) resolveFirstReachableDolbyUrl(vkeyEntries, keyToIndex, dolbyCandidates, meta) else null
+                    premiumEntry to dolby
                 }
 
             val resultList = mutableListOf<QualityOption>()
             var dolbyProcessed = false
-            for (req in activeRequests) {
-                val key = req.first
+            for ((reqIndex, req) in activeRequests.withIndex()) {
                 val tier = req.second
-                val prefix = req.third.first
                 if (tier == AudioQualityTier.Dolby) {
                     if (dolbyProcessed) continue
                     dolbyProcessed = true
-                    val playUrl = resolvedDolby?.first
+                    val playUrl = resolvedDolby?.first?.primaryUrl
                     val isAvailable = dolbySize > 0L && playUrl != null
                     val resolvedSize = resolvedDolby?.second?.takeIf { it > 0L } ?: dolbySize
                     val bitrate =
@@ -148,23 +152,14 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     continue
                 }
 
-                val candidateUrl =
+                val entry =
                     if (tier == AudioQualityTier.Premium && meta.usesGalaxyV3StereoFallback) {
-                        fallbackPremiumUrl
+                        fallbackPremiumEntry
                     } else {
-                        extractValidVkeyUrl(root, key, prefix)
+                        vkeyEntries[reqIndex]
                     }
-                val reqData = root[key]?.jsonObject?.get("data")?.jsonObject
-                val purl =
-                    reqData
-                        ?.get("midurlinfo")
-                        ?.jsonArray
-                        ?.firstOrNull()
-                        ?.jsonObject
-                        ?.get("purl")
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        .orEmpty()
+                val candidateUrl = entry?.primaryUrl
+                val purl = entry?.purl.orEmpty()
 
                 val fileSize = sizeMap[tier] ?: 0L
                 val hasValidUrl = candidateUrl != null
@@ -224,9 +219,9 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                         )
 
                 if (needsCorrection && playUrl != null) {
-                    val len = probeHeadContentLength(playUrl)
-                    if (len != null && len > 0L) {
-                        resolvedSize = len
+                    val probe = probeHeadContentLength(playUrl)
+                    if (probe is HeadProbeResult.Reachable && probe.contentLength > 0L) {
+                        resolvedSize = probe.contentLength
                     }
                 }
 
@@ -260,7 +255,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                     val current = PlaybackCredentialsManager.currentCredentials
                     if (current != null) {
                         ApiLogger.i("MusicApiPlayback", "probeSongQualities: Custom credentials support refresh, attempting auto-renewal...")
-                        val refreshed = LoginApiService().refreshPlaybackCredentials(current)
+                        val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
                             PlaybackCredentialsManager.setCredentials(refreshed)
                             return@withContext probeSongQualitiesInternal(songMid, mediaMid, canRetryWithRenew = false)
@@ -273,12 +268,13 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
             if (canRetryWithRenew && UserSession.isLoggedIn && !PlaybackCredentialsManager.hasCustomCredentials) {
                 if (hasVipSource && !hasVipUrl) {
                     ApiLogger.i("MusicApiPlayback", "probeSongQualities: VIP track detected without valid URL, attempting token renewal...")
-                    val renewed = LoginApiService().forceRefreshMusicKey()
+                    val renewed = loginApiService.forceRefreshMusicKey()
                     if (renewed) {
                         CoroutineScope(Dispatchers.IO).launch {
                             try {
                                 refreshCurrentUserProfile()
                             } catch (e: Exception) {
+                                if (e is CancellationException) throw e
                                 ApiLogger.w("MusicApiPlayback", "Background profile refresh failed during quality probe", e)
                             }
                         }
@@ -299,6 +295,8 @@ data class QualityResult(
     val url: String?,
     val tier: AudioQualityTier,
     val badge: String,
+    val fallbackUrls: List<String> = emptyList(),
+    val expiresAtMs: Long = 0L,
 )
 
 /**
@@ -330,36 +328,29 @@ private suspend fun MusicApiService.getPlayUrlInternal(
 
         if (forceTrial) {
             val trialPayload =
-                """{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}, "req_trial":{"module":"vkey.GetVkeyServer","method":"CgiGetVkey","param":{"guid":"10000","songmid":["$songMid"],"songtype":[0],"uin":"$uin","loginflag":1,"platform":"20","filename":["RS02$targetMediaMid.mp3"]}}}"""
+                """{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}, "req_trial":${
+                    buildBatchVkeyRequestJson(
+                        songMid = songMid,
+                        filenames = listOf("RS02$targetMediaMid.mp3"),
+                        uin = uin,
+                    )
+                }}"""
             try {
                 val respJson = postGateway(trialPayload, customCookieHeader = cookieHeader)
                 val root = Json.parseToJsonElement(respJson).jsonObject
-                val reqData = root["req_trial"]?.jsonObject?.get("data")?.jsonObject
-                val sips = reqData?.get("sip")?.jsonArray
-                val sip =
-                    sips
-                        ?.firstOrNull()
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        .orEmpty()
-                val midInfo =
-                    reqData
-                        ?.get("midurlinfo")
-                        ?.jsonArray
-                        ?.firstOrNull()
-                        ?.jsonObject
-                val purl =
-                    midInfo
-                        ?.get("purl")
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        .orEmpty()
-                val result = midInfo?.get("result")?.jsonPrimitive?.intOrNull ?: -1
-                if (result == 0 && purl.isNotBlank() && sip.isNotBlank()) {
+                val trialEntry =
+                    parseBatchVkeyResponse(
+                        root = root,
+                        reqKey = "req_trial",
+                        expectedPrefixes = listOf("RS02"),
+                    )[0]
+                if (trialEntry != null) {
                     return@withContext QualityResult(
-                        url = sip + purl,
+                        url = trialEntry.primaryUrl,
                         tier = AudioQualityTier.Standard,
                         badge = AudioQualityTier.getBadge(AudioQualityTier.Standard),
+                        fallbackUrls = trialEntry.fallbackUrls,
+                        expiresAtMs = trialEntry.expiresAtMs,
                     )
                 }
             } catch (e: Exception) {
@@ -371,24 +362,31 @@ private suspend fun MusicApiService.getPlayUrlInternal(
 
         val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
 
-        val sb = StringBuilder(1536)
+        val sb = StringBuilder(1024)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
         sb.append(
             """, "songinfo":{"module":"music.pf_song_detail_svr","method":"get_song_detail_yqq","param":{"song_mid":"$songMid"}}""",
         )
-        for (req in activeRequests) {
-            val key = req.first
-            val prefix = req.third.first
-            val ext = req.third.second
-            sb.append(
-                """, "$key":{"module":"vkey.GetVkeyServer","method":"CgiGetVkey","param":{"guid":"10000","songmid":["$songMid"],"songtype":[0],"uin":"$uin","loginflag":1,"platform":"20","filename":["$prefix$targetMediaMid$ext"]}}""",
-            )
-        }
+        sb.append(""", "req_vkey":""")
+        sb.append(
+            buildBatchVkeyRequestJson(
+                songMid = songMid,
+                filenames = activeRequests.map { "${it.third.first}$targetMediaMid${it.third.second}" },
+                uin = uin,
+            ),
+        )
         sb.append("}")
 
         try {
             val respJson = postGateway(sb.toString(), customCookieHeader = cookieHeader)
             val root = Json.parseToJsonElement(respJson).jsonObject
+            val vkeyEntries =
+                parseBatchVkeyResponse(
+                    root = root,
+                    reqKey = "req_vkey",
+                    expectedPrefixes = activeRequests.map { it.third.first },
+                )
+            val keyToIndex = activeRequests.mapIndexed { idx, req -> req.first to idx }.toMap()
 
             val trackInfo =
                 root["songinfo"]
@@ -402,29 +400,33 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             val sizeMap = meta.sizeMap
             val dolbySize = meta.dolbySize
 
-            val availableMap = mutableMapOf<AudioQualityTier, String>()
-            for (req in activeRequests) {
-                val key = req.first
+            val availableMap = mutableMapOf<AudioQualityTier, VkeyUrlEntry>()
+            for ((reqIndex, req) in activeRequests.withIndex()) {
                 val tier = req.second
                 if (tier == AudioQualityTier.Dolby) continue
                 if (tier == AudioQualityTier.Premium && meta.usesGalaxyV3StereoFallback) continue
-                val prefix = req.third.first
-                val candidateUrl = extractValidVkeyUrl(root, key, prefix) ?: continue
+                val entry = vkeyEntries[reqIndex] ?: continue
                 val fileSize = sizeMap[tier] ?: 0L
                 val isAvailable =
                     if (tier == AudioQualityTier.DtsX) {
                         (sizeMap[AudioQualityTier.DtsX] ?: 0L) > 0L
                     } else if (fileObj != null) {
-                        fileSize > 0L
+                        if (tier == AudioQualityTier.HiRes) {
+                            fileSize > 0L || meta.hiresSample > 48000 || meta.hiresBitdepth > 16
+                        } else {
+                            fileSize > 0L
+                        }
                     } else {
                         true
                     }
                 if (isAvailable) {
                     // 彻底过滤 12 声道 Q003 Vorbis 流
-                    if (candidateUrl.contains("Q003", ignoreCase = true) || candidateUrl.endsWith(".ogg", ignoreCase = true)) {
+                    if (entry.primaryUrl.contains("Q003", ignoreCase = true) ||
+                        entry.primaryUrl.substringBefore('?').endsWith(".ogg", ignoreCase = true)
+                    ) {
                         continue
                     }
-                    availableMap[tier] = candidateUrl
+                    availableMap[tier] = entry
                 }
             }
             if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium) &&
@@ -434,7 +436,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             ) {
                 val v3Mid = meta.galaxyV3MediaMid
                 if (v3Mid != null) {
-                    fetchSingleVkeyUrl(
+                    fetchSingleVkeyEntry(
                         songMid = songMid,
                         mediaMid = v3Mid,
                         prefix = "Q000",
@@ -442,16 +444,16 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                         uin = uin,
                         authst = authst,
                         cookieHeader = cookieHeader,
-                    )?.let { url ->
-                        availableMap[AudioQualityTier.Premium] = url
+                    )?.let { entry ->
+                        availableMap[AudioQualityTier.Premium] = entry
                     }
                 }
             }
             if (dolbyCandidates.isNotEmpty() && dolbySize > 0L &&
                 (preferredTier == AudioQualityTier.Dolby || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
             ) {
-                resolveFirstReachableDolbyUrl(root, dolbyCandidates, meta)?.let { (url, _) ->
-                    availableMap[AudioQualityTier.Dolby] = url
+                resolveFirstReachableDolbyUrl(vkeyEntries, keyToIndex, dolbyCandidates, meta)?.let { (entry, _) ->
+                    availableMap[AudioQualityTier.Dolby] = entry
                 }
             }
 
@@ -462,7 +464,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                     val current = PlaybackCredentialsManager.currentCredentials
                     if (current != null) {
                         ApiLogger.i("MusicApiPlayback", "getPlayUrl: Custom credentials support refresh, attempting auto-renewal...")
-                        val refreshed = LoginApiService().refreshPlaybackCredentials(current)
+                        val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
                             PlaybackCredentialsManager.setCredentials(refreshed)
                             return@withContext getPlayUrlInternal(songMid, mediaMid, preferredTier, canRetryWithRenew = false)
@@ -474,12 +476,13 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             }
             if (canRetryWithRenew && UserSession.isLoggedIn && !PlaybackCredentialsManager.hasCustomCredentials && hasVipSource && !hasVipUrl) {
                 ApiLogger.i("MusicApiPlayback", "getPlayUrl: VIP tracks available but no valid VIP URL obtained, attempting token renewal...")
-                val refreshed = LoginApiService().forceRefreshMusicKey()
+                val refreshed = loginApiService.forceRefreshMusicKey()
                 if (refreshed) {
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
                             refreshCurrentUserProfile()
                         } catch (e: Exception) {
+                            if (e is CancellationException) throw e
                             ApiLogger.w("MusicApiPlayback", "Background profile refresh failed during play URL retrieval", e)
                         }
                     }
@@ -488,8 +491,14 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             }
 
             // 优先检查 preferredTier
-            availableMap[preferredTier]?.let { url ->
-                return@withContext QualityResult(url, preferredTier, AudioQualityTier.getBadge(preferredTier))
+            availableMap[preferredTier]?.let { entry ->
+                return@withContext QualityResult(
+                    url = entry.primaryUrl,
+                    tier = preferredTier,
+                    badge = AudioQualityTier.getBadge(preferredTier),
+                    fallbackUrls = entry.fallbackUrls,
+                    expiresAtMs = entry.expiresAtMs,
+                )
             }
 
             // 向下音质降级
@@ -536,8 +545,14 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                 }
 
             for (tier in fallbackCandidates) {
-                availableMap[tier]?.let { url ->
-                    return@withContext QualityResult(url, tier, AudioQualityTier.getBadge(tier))
+                availableMap[tier]?.let { entry ->
+                    return@withContext QualityResult(
+                        url = entry.primaryUrl,
+                        tier = tier,
+                        badge = AudioQualityTier.getBadge(tier),
+                        fallbackUrls = entry.fallbackUrls,
+                        expiresAtMs = entry.expiresAtMs,
+                    )
                 }
             }
 
@@ -555,8 +570,14 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                     AudioQualityTier.Standard,
                 )
             for (tier in ultimateFallback) {
-                availableMap[tier]?.let { url ->
-                    return@withContext QualityResult(url, tier, AudioQualityTier.getBadge(tier))
+                availableMap[tier]?.let { entry ->
+                    return@withContext QualityResult(
+                        url = entry.primaryUrl,
+                        tier = tier,
+                        badge = AudioQualityTier.getBadge(tier),
+                        fallbackUrls = entry.fallbackUrls,
+                        expiresAtMs = entry.expiresAtMs,
+                    )
                 }
             }
 
@@ -610,35 +631,97 @@ private fun buildActiveQualityRequests(): Pair<List<Triple<String, AudioQualityT
     return requests to dolbyCandidates
 }
 
-private fun extractValidVkeyUrl(
+internal data class VkeyUrlEntry(
+    val primaryUrl: String,
+    val fallbackUrls: List<String>,
+    val purl: String,
+    val expiresAtMs: Long,
+)
+
+private const val VKEY_EXPIRATION_SAFETY_MARGIN_SEC = 60L
+
+internal fun buildBatchVkeyRequestJson(
+    songMid: String,
+    filenames: List<String>,
+    uin: String,
+): String {
+    val songMidsJson = filenames.joinToString(",") { "\"$songMid\"" }
+    val songTypesJson = filenames.joinToString(",") { "0" }
+    val filenamesJson = filenames.joinToString(",") { "\"$it\"" }
+    return buildString {
+        append("""{"module":"music.vkey.GetEVkey","method":"UrlGetVkey","param":{""")
+        append(""""guid":"10000","songmid":[$songMidsJson],"songtype":[$songTypesJson],""")
+        append(""""uin":"$uin","loginflag":1,"platform":"20","filename":[$filenamesJson],"ctx":1}}""")
+    }
+}
+
+internal fun parseBatchVkeyResponse(
     root: JsonObject,
-    key: String,
-    prefix: String,
-): String? {
-    val reqData = root[key]?.jsonObject?.get("data")?.jsonObject ?: return null
-    val sip =
-        reqData["sip"]
-            ?.jsonArray
-            ?.firstOrNull()
-            ?.jsonPrimitive
-            ?.contentOrNull
-            .orEmpty()
-    val midurlinfo =
-        reqData["midurlinfo"]
-            ?.jsonArray
-            ?.firstOrNull()
-            ?.jsonObject
-            ?: return null
-    val purl = midurlinfo["purl"]?.jsonPrimitive?.contentOrNull.orEmpty()
-    val result = midurlinfo["result"]?.jsonPrimitive?.intOrNull ?: 0
-    val isValid = purl.length > 5 && sip.isNotEmpty() && result == 0 && purl.contains(prefix, ignoreCase = true)
-    return if (isValid) sip + purl else null
+    reqKey: String,
+    expectedPrefixes: List<String>,
+    nowMs: Long = System.currentTimeMillis(),
+): Map<Int, VkeyUrlEntry> {
+    val reqData = root[reqKey]?.jsonObject?.get("data")?.jsonObject ?: return emptyMap()
+    val sips =
+        buildList {
+            reqData["sip"]?.jsonArray?.forEach { elem ->
+                elem.jsonPrimitive.contentOrNull
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(::add)
+            }
+            reqData["thirdip"]?.jsonArray?.forEach { elem ->
+                elem.jsonPrimitive.contentOrNull
+                    ?.trim()
+                    ?.takeIf { it.isNotEmpty() }
+                    ?.let(::add)
+            }
+        }.distinct()
+    if (sips.isEmpty()) return emptyMap()
+
+    val expirationSec = reqData["expiration"]?.jsonPrimitive?.longOrNull ?: 0L
+    val expiresAtMs =
+        if (expirationSec > VKEY_EXPIRATION_SAFETY_MARGIN_SEC) {
+            nowMs + (expirationSec - VKEY_EXPIRATION_SAFETY_MARGIN_SEC) * 1000L
+        } else {
+            0L
+        }
+
+    val midUrlInfos = reqData["midurlinfo"]?.jsonArray ?: return emptyMap()
+    val result = mutableMapOf<Int, VkeyUrlEntry>()
+    for (idx in expectedPrefixes.indices) {
+        val info = midUrlInfos.getOrNull(idx)?.jsonObject ?: continue
+        val purl = info["purl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val code = info["result"]?.jsonPrimitive?.intOrNull ?: 0
+        val prefix = expectedPrefixes[idx]
+        if (purl.length > 5 && code == 0 && purl.contains(prefix, ignoreCase = true)) {
+            val allUrls = sips.map { it.trimEnd('/') + "/" + purl.trimStart('/') }
+            result[idx] =
+                VkeyUrlEntry(
+                    primaryUrl = allUrls.first(),
+                    fallbackUrls = allUrls.drop(1),
+                    purl = purl,
+                    expiresAtMs = expiresAtMs,
+                )
+        }
+    }
+    return result
 }
 
 /**
  * 探测直链的 HTTP 可达性与文件大小；网关对不存在的杜比前缀仍可能返回 purl，需用 HEAD 过滤 404
  */
-private fun MusicApiService.probeHeadContentLength(url: String): Long? =
+private sealed interface HeadProbeResult {
+    data class Reachable(
+        val contentLength: Long,
+    ) : HeadProbeResult
+
+    data object NotFound : HeadProbeResult
+
+    data object Error : HeadProbeResult
+}
+
+private fun MusicApiService.probeHeadContentLength(url: String): HeadProbeResult =
     try {
         val request =
             Request
@@ -649,28 +732,54 @@ private fun MusicApiService.probeHeadContentLength(url: String): Long? =
                 .header("User-Agent", "Mozilla/5.0")
                 .build()
         client.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return null
-            response.header("Content-Length")?.toLongOrNull() ?: 0L
+            when {
+                response.isSuccessful -> HeadProbeResult.Reachable(response.header("Content-Length")?.toLongOrNull() ?: 0L)
+                response.code == 404 -> HeadProbeResult.NotFound
+                else -> HeadProbeResult.Error
+            }
         }
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         ApiLogger.w("MusicApiPlayback", "HEAD probe failed for url", e)
-        null
+        HeadProbeResult.Error
     }
 
 private fun MusicApiService.resolveFirstReachableDolbyUrl(
-    root: JsonObject,
+    vkeyEntries: Map<Int, VkeyUrlEntry>,
+    keyToIndex: Map<String, Int>,
     dolbyCandidates: List<Pair<String, String>>,
     meta: TrackQualityMetadata,
-): Pair<String, Long>? {
+): Pair<VkeyUrlEntry, Long>? {
     for ((key, prefix) in dolbyCandidates) {
         // 依据 size_new[11]/[10] 提前剪枝不存在的高码率 AC-4 档位，避免无效 HEAD 往返
         if (prefix == "D101" && meta.dolbyAjoc1500Size <= 0L) continue
         if (prefix == "D009" && meta.dolbyAjoc448Size <= 0L) continue
-        val url = extractValidVkeyUrl(root, key, prefix) ?: continue
-        val contentLength = probeHeadContentLength(url)
-        if (contentLength != null) {
-            return url to contentLength
+        val idx = keyToIndex[key] ?: continue
+        val entry = vkeyEntries[idx] ?: continue
+        val allUrls = listOf(entry.primaryUrl) + entry.fallbackUrls
+        for ((urlIdx, candidateUrl) in allUrls.withIndex()) {
+            when (val probe = probeHeadContentLength(candidateUrl)) {
+                is HeadProbeResult.Reachable -> {
+                    val resolvedEntry =
+                        if (urlIdx == 0) {
+                            entry
+                        } else {
+                            entry.copy(
+                                primaryUrl = candidateUrl,
+                                fallbackUrls = allUrls.filterIndexed { i, _ -> i != urlIdx },
+                            )
+                        }
+                    return resolvedEntry to probe.contentLength
+                }
+
+                HeadProbeResult.NotFound -> {
+                    break
+                }
+
+                HeadProbeResult.Error -> {
+                    continue
+                }
+            }
         }
     }
     return null
@@ -786,7 +895,7 @@ internal fun parseTrackQualityMetadata(trackInfo: JsonObject?): TrackQualityMeta
     )
 }
 
-private suspend fun MusicApiService.fetchSingleVkeyUrl(
+private suspend fun MusicApiService.fetchSingleVkeyEntry(
     songMid: String,
     mediaMid: String,
     prefix: String,
@@ -794,15 +903,21 @@ private suspend fun MusicApiService.fetchSingleVkeyUrl(
     uin: String,
     authst: String,
     cookieHeader: String,
-): String? =
+): VkeyUrlEntry? =
     try {
         val payload =
-            """{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"},"req_single":{"module":"vkey.GetVkeyServer","method":"CgiGetVkey","param":{"guid":"10000","songmid":["$songMid"],"songtype":[0],"uin":"$uin","loginflag":1,"platform":"20","filename":["$prefix$mediaMid$ext"]}}}"""
+            """{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"},"req_single":${
+                buildBatchVkeyRequestJson(
+                    songMid = songMid,
+                    filenames = listOf("$prefix$mediaMid$ext"),
+                    uin = uin,
+                )
+            }}"""
         val respJson = postGateway(payload, customCookieHeader = cookieHeader)
         val root = Json.parseToJsonElement(respJson).jsonObject
-        extractValidVkeyUrl(root, "req_single", prefix)
+        parseBatchVkeyResponse(root, "req_single", listOf(prefix))[0]
     } catch (e: Exception) {
         if (e is CancellationException) throw e
-        ApiLogger.w("MusicApiPlayback", "fetchSingleVkeyUrl failed: songMid=$songMid, prefix=$prefix", e)
+        ApiLogger.w("MusicApiPlayback", "fetchSingleVkeyEntry failed: songMid=$songMid, prefix=$prefix", e)
         null
     }

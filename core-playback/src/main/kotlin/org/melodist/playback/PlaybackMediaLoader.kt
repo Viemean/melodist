@@ -250,7 +250,9 @@ object PlaybackMediaLoader {
                 } else {
                     val cachedInfo =
                         if (!forceTrial && prefetchedUrlInfo?.first == song.songMid) {
-                            prefetchedUrlInfo.second
+                            val candidate = prefetchedUrlInfo.second
+                            val isFresh = candidate.expiresAtMs <= 0L || System.currentTimeMillis() < candidate.expiresAtMs
+                            if (isFresh) candidate else null
                         } else {
                             null
                         }

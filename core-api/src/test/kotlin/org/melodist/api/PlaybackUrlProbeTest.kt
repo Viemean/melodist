@@ -325,4 +325,44 @@ class PlaybackUrlProbeTest {
         assertEquals(98583531L, meta.sizeMap[AudioQualityTier.Atmos])
         assertEquals(37596283L, meta.sizeMap[AudioQualityTier.Premium])
     }
+
+    @Test
+    fun `parseBatchVkeyResponse extracts multi-cdn fallbacks and expiration`() {
+        val root =
+            kotlinx.serialization.json.Json
+                .parseToJsonElement(
+                    """
+                    {
+                      "req_vkey": {
+                        "code": 0,
+                        "data": {
+                          "expiration": 80400,
+                          "sip": ["http://cdn1.example.com/", "http://cdn2.example.com/"],
+                          "thirdip": ["", "http://cdn3.example.com/", "http://cdn1.example.com/"],
+                          "midurlinfo": [
+                            {"result": 0, "purl": "F000test.flac?vkey=abc"},
+                            {"result": 0, "purl": "M500test.mp3?vkey=def"},
+                            {"result": 104003, "purl": "AI00test.flac?vkey=ghi"}
+                          ]
+                        }
+                      }
+                    }
+                    """.trimIndent(),
+                ).let { it as kotlinx.serialization.json.JsonObject }
+
+        val now = 1_000_000L
+        val entries = parseBatchVkeyResponse(root, "req_vkey", listOf("F000", "RS01", "AI00"), nowMs = now)
+        assertEquals(1, entries.size)
+        val sq = entries[0]
+        assertNotNull(sq)
+        assertEquals("http://cdn1.example.com/F000test.flac?vkey=abc", sq!!.primaryUrl)
+        assertEquals(
+            listOf(
+                "http://cdn2.example.com/F000test.flac?vkey=abc",
+                "http://cdn3.example.com/F000test.flac?vkey=abc",
+            ),
+            sq.fallbackUrls,
+        )
+        assertEquals(now + (80400L - 60L) * 1000L, sq.expiresAtMs)
+    }
 }
