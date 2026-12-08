@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -98,8 +99,12 @@ fun MiniPlayerBar(
     val coroutineScope = rememberCoroutineScope()
     val dragOffsetX = remember { Animatable(0f) }
     var isDraggingHorizontal by remember { mutableStateOf(false) }
+    var isSettling by remember { mutableStateOf(false) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+    var settleGeneration by remember { mutableIntStateOf(0) }
     val connectState by MobileConnectManager.connectionState.collectAsState()
 
+    val currentSongState by rememberUpdatedState(song)
     val currentOnPlayNext by rememberUpdatedState(onPlayNext)
     val currentOnPlayPrevious by rememberUpdatedState(onPlayPrevious)
     val currentPrevSong by rememberUpdatedState(prevSong ?: PlaybackManager.getPreviousSong())
@@ -110,28 +115,30 @@ fun MiniPlayerBar(
         mutableStateOf(listOf(song, currentNextSong, currentPrevSong))
     }
     var pendingTargetSongMid by remember { mutableStateOf<String?>(null) }
+    var dragStartSongMid by remember { mutableStateOf<String?>(null) }
+    var dragPrevSongMid by remember { mutableStateOf<String?>(null) }
+    var dragNextSongMid by remember { mutableStateOf<String?>(null) }
 
-    LaunchedEffect(song, currentPrevSong, currentNextSong, centerSlotIndex) {
+    fun syncSlotsToCurrent() {
+        val prevSlot = (centerSlotIndex - 1).floorMod(3)
+        val nextSlot = (centerSlotIndex + 1).floorMod(3)
+        val updated = slotSongs.toMutableList()
+        updated[centerSlotIndex] = currentSongState
+        updated[nextSlot] = currentNextSong
+        updated[prevSlot] = currentPrevSong
+        slotSongs = updated
+    }
+
+    LaunchedEffect(song, currentPrevSong, currentNextSong, centerSlotIndex, isDraggingHorizontal, isSettling) {
+        if (isDraggingHorizontal || isSettling) return@LaunchedEffect
         val target = pendingTargetSongMid
         if (target != null) {
             if (song?.songMid == target) {
                 pendingTargetSongMid = null
-                val prevSlot = (centerSlotIndex - 1).floorMod(3)
-                val nextSlot = (centerSlotIndex + 1).floorMod(3)
-                val updated = slotSongs.toMutableList()
-                updated[centerSlotIndex] = song
-                updated[nextSlot] = currentNextSong
-                updated[prevSlot] = currentPrevSong
-                slotSongs = updated
+                syncSlotsToCurrent()
             }
         } else {
-            val prevSlot = (centerSlotIndex - 1).floorMod(3)
-            val nextSlot = (centerSlotIndex + 1).floorMod(3)
-            val updated = slotSongs.toMutableList()
-            updated[centerSlotIndex] = song
-            updated[nextSlot] = currentNextSong
-            updated[prevSlot] = currentPrevSong
-            slotSongs = updated
+            syncSlotsToCurrent()
         }
     }
 
@@ -148,7 +155,7 @@ fun MiniPlayerBar(
     )
 
     LaunchedEffect(song?.songMid) {
-        if (!isDraggingHorizontal) {
+        if (!isDraggingHorizontal && !isSettling) {
             dragOffsetX.snapTo(0f)
         }
     }
@@ -188,8 +195,22 @@ fun MiniPlayerBar(
                                 val absY = kotlin.math.abs(accumulatedY)
                                 if (absX > 4f || absY > 4f) {
                                     if (absX > absY) {
+                                        if (settleJob?.isActive == true) {
+                                            settleGeneration++
+                                            settleJob?.cancel()
+                                            settleJob = null
+                                            isSettling = false
+                                            pendingTargetSongMid = null
+                                            syncSlotsToCurrent()
+                                            coroutineScope.launch {
+                                                dragOffsetX.snapTo(0f)
+                                            }
+                                        }
                                         dragDirection = MiniPlayerDragDirection.HORIZONTAL
                                         isDraggingHorizontal = true
+                                        dragStartSongMid = currentSongState?.songMid
+                                        dragPrevSongMid = currentPrevSong?.songMid
+                                        dragNextSongMid = currentNextSong?.songMid
                                     } else {
                                         dragDirection = MiniPlayerDragDirection.VERTICAL
                                         onDragStart?.invoke()
@@ -201,8 +222,8 @@ fun MiniPlayerBar(
                                 MiniPlayerDragDirection.HORIZONTAL -> {
                                     change.consume()
                                     val isBlocked =
-                                        (dragOffsetX.value + dragAmount.x > 0 && currentPrevSong == null) ||
-                                            (dragOffsetX.value + dragAmount.x < 0 && currentNextSong == null)
+                                        (dragOffsetX.value + dragAmount.x > 0 && dragPrevSongMid == null) ||
+                                            (dragOffsetX.value + dragAmount.x < 0 && dragNextSongMid == null)
                                     val factor = if (isBlocked) 0.25f else 1.0f
                                     val newOffset = dragOffsetX.value + dragAmount.x * factor
                                     val fullStepPx = with(density) { 280.dp.toPx() }
@@ -232,70 +253,91 @@ fun MiniPlayerBar(
                                 val velocityX = velocityTracker.calculateVelocity().x
                                 val fullStepPx = with(density) { 280.dp.toPx() }
                                 val dragThresholdPx = fullStepPx * 0.38f
+                                val startSongMid = dragStartSongMid
+                                val targetNextMid = dragNextSongMid
+                                val targetPrevMid = dragPrevSongMid
+                                val liveSongMid = currentSongState?.songMid
 
                                 val shouldPlayNext =
-                                    currentNextSong != null &&
+                                    targetNextMid != null &&
                                         (
                                             (velocityX < -flingVelocityThreshold && currentOffset < -minFlingDistancePx) ||
                                                 (currentOffset <= -dragThresholdPx)
                                         )
                                 val shouldPlayPrevious =
-                                    currentPrevSong != null &&
+                                    targetPrevMid != null &&
                                         (
                                             (velocityX > flingVelocityThreshold && currentOffset > minFlingDistancePx) ||
                                                 (currentOffset >= dragThresholdPx)
                                         )
 
-                                coroutineScope.launch {
-                                    if (shouldPlayNext) {
-                                        MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.connect.model.GestureSwipeState.SETTLING,
-                                            fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
-                                            targetFraction = -1f,
-                                            durationMs = 280L,
-                                        )
-                                        dragOffsetX.animateTo(
-                                            targetValue = -fullStepPx,
-                                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                                        )
-                                        val targetSong = currentNextSong
-                                        pendingTargetSongMid = targetSong?.songMid
-                                        centerSlotIndex = (centerSlotIndex + 1).floorMod(3)
-                                        dragOffsetX.snapTo(0f)
-                                        currentOnPlayNext()
-                                    } else if (shouldPlayPrevious) {
-                                        MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.connect.model.GestureSwipeState.SETTLING,
-                                            fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
-                                            targetFraction = 1f,
-                                            durationMs = 280L,
-                                        )
-                                        dragOffsetX.animateTo(
-                                            targetValue = fullStepPx,
-                                            animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
-                                        )
-                                        val targetSong = currentPrevSong
-                                        pendingTargetSongMid = targetSong?.songMid
-                                        centerSlotIndex = (centerSlotIndex - 1).floorMod(3)
-                                        dragOffsetX.snapTo(0f)
-                                        currentOnPlayPrevious()
-                                    } else {
-                                        MobileConnectManager.sendGestureSwipe(
-                                            state = org.melodist.connect.model.GestureSwipeState.CANCEL,
-                                            fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
-                                            targetFraction = 0f,
-                                            durationMs = 260L,
-                                        )
-                                        dragOffsetX.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec =
-                                                spring(
-                                                    dampingRatio = Spring.DampingRatioLowBouncy,
-                                                    stiffness = Spring.StiffnessLow,
-                                                ),
-                                        )
-                                    }
+                                val canTriggerNext = shouldPlayNext && liveSongMid == startSongMid
+                                val alreadyAtNext = shouldPlayNext && liveSongMid != startSongMid && liveSongMid == targetNextMid
+                                val canTriggerPrevious = shouldPlayPrevious && liveSongMid == startSongMid
+                                val alreadyAtPrevious = shouldPlayPrevious && liveSongMid != startSongMid && liveSongMid == targetPrevMid
+
+                                val myGen = ++settleGeneration
+                                settleJob?.cancel()
+                                isSettling = true
+                                if (canTriggerNext) {
+                                    pendingTargetSongMid = targetNextMid
+                                    currentOnPlayNext()
+                                } else if (canTriggerPrevious) {
+                                    pendingTargetSongMid = targetPrevMid
+                                    currentOnPlayPrevious()
                                 }
+
+                                settleJob =
+                                    coroutineScope.launch {
+                                        try {
+                                            if (canTriggerNext || alreadyAtNext) {
+                                                MobileConnectManager.sendGestureSwipe(
+                                                    state = org.melodist.connect.model.GestureSwipeState.SETTLING,
+                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    targetFraction = -1f,
+                                                    durationMs = 280L,
+                                                )
+                                                dragOffsetX.animateTo(
+                                                    targetValue = -fullStepPx,
+                                                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                                )
+                                                centerSlotIndex = (centerSlotIndex + 1).floorMod(3)
+                                                dragOffsetX.snapTo(0f)
+                                            } else if (canTriggerPrevious || alreadyAtPrevious) {
+                                                MobileConnectManager.sendGestureSwipe(
+                                                    state = org.melodist.connect.model.GestureSwipeState.SETTLING,
+                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    targetFraction = 1f,
+                                                    durationMs = 280L,
+                                                )
+                                                dragOffsetX.animateTo(
+                                                    targetValue = fullStepPx,
+                                                    animationSpec = tween(durationMillis = 280, easing = FastOutSlowInEasing),
+                                                )
+                                                centerSlotIndex = (centerSlotIndex - 1).floorMod(3)
+                                                dragOffsetX.snapTo(0f)
+                                            } else {
+                                                MobileConnectManager.sendGestureSwipe(
+                                                    state = org.melodist.connect.model.GestureSwipeState.CANCEL,
+                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    targetFraction = 0f,
+                                                    durationMs = 260L,
+                                                )
+                                                dragOffsetX.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec =
+                                                        spring(
+                                                            dampingRatio = Spring.DampingRatioLowBouncy,
+                                                            stiffness = Spring.StiffnessLow,
+                                                        ),
+                                                )
+                                            }
+                                        } finally {
+                                            if (settleGeneration == myGen) {
+                                                isSettling = false
+                                            }
+                                        }
+                                    }
                             } else if (dragDirection == MiniPlayerDragDirection.VERTICAL) {
                                 val velocityY = velocityTracker.calculateVelocity().y
                                 if (onDragUpEnd != null) {
@@ -318,16 +360,26 @@ fun MiniPlayerBar(
                                     targetFraction = 0f,
                                     durationMs = 200L,
                                 )
-                                coroutineScope.launch {
-                                    dragOffsetX.animateTo(
-                                        targetValue = 0f,
-                                        animationSpec =
-                                            spring(
-                                                dampingRatio = Spring.DampingRatioMediumBouncy,
-                                                stiffness = Spring.StiffnessMediumLow,
-                                            ),
-                                    )
-                                }
+                                val myGen = ++settleGeneration
+                                settleJob?.cancel()
+                                isSettling = true
+                                settleJob =
+                                    coroutineScope.launch {
+                                        try {
+                                            dragOffsetX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec =
+                                                    spring(
+                                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                                        stiffness = Spring.StiffnessMediumLow,
+                                                    ),
+                                            )
+                                        } finally {
+                                            if (settleGeneration == myGen) {
+                                                isSettling = false
+                                            }
+                                        }
+                                    }
                             } else if (dragDirection == MiniPlayerDragDirection.VERTICAL) {
                                 onDragUpCancel?.invoke()
                             }
