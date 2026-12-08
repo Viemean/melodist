@@ -112,8 +112,9 @@ internal fun parseArtistTabSongs(reqObj: JsonObject?): ArtistSongPageResult {
     val songs =
         (songTab?.get("List") as? JsonArray)
             ?.mapNotNull { MusicApiService.parseSongFromElement(it) }
+            ?.distinctBy { it.songMid }
             .orEmpty()
-    return ArtistSongPageResult(songs = songs, total = total, hasMore = hasMore)
+    return ArtistSongPageResult(songs = songs, total = total, hasMore = hasMore && songs.isNotEmpty())
 }
 
 internal fun parseArtistTabAlbums(reqObj: JsonObject?): ArtistAlbumPageResult {
@@ -152,11 +153,12 @@ internal fun parseArtistTabAlbums(reqObj: JsonObject?): ArtistAlbumPageResult {
                 } else {
                     null
                 }
-            }.orEmpty()
+            }?.distinctBy { it.mid }
+            .orEmpty()
     return ArtistAlbumPageResult(
         albums = albums,
         total = albums.size,
-        hasMore = hasMore,
+        hasMore = hasMore && albums.isNotEmpty(),
         filterTypes = filterTypes,
     )
 }
@@ -435,6 +437,90 @@ suspend fun MusicApiService.getArtistTabAlbumList(
             ArtistAlbumPageResult(albums = emptyList(), total = 0, hasMore = false)
         }
     }
+
+/**
+ * 通过 UnifiedHomepageSrv 分页获取指定歌手的 MV 列表（`TabID = "video"`）。
+ */
+suspend fun MusicApiService.getArtistTabMvList(
+    singerMid: String,
+    page: Int = 1,
+    pageSize: Int = 30,
+): org.melodist.model.ArtistMvPageResult =
+    withContext(Dispatchers.IO) {
+        if (singerMid.isBlank()) {
+            return@withContext org.melodist.model.ArtistMvPageResult(mvs = emptyList(), hasMore = false)
+        }
+        if (UserSession.isLoggedIn) {
+            ensureMusicKeySafe()
+        }
+        val pageNum = (page - 1).coerceAtLeast(0)
+        val payload =
+            buildJsonObject {
+                put("comm", buildUnifiedHomepageComm())
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", UNIFIED_HOMEPAGE_SRV_MODULE)
+                        put("method", "GetHomepageTabDetail")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("SingerMid", singerMid)
+                                put("TabID", "video")
+                                put("PageNum", pageNum)
+                                put("PageSize", pageSize)
+                                put("Order", 1)
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val respJson = postSignedGateway(payload)
+            val root = Json.parseToJsonElement(respJson).jsonObject
+            parseArtistTabMvs(root["req"]?.jsonObject)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiArtist", "getArtistTabMvList failed: singerMid=$singerMid, page=$page", e)
+            org.melodist.model.ArtistMvPageResult(mvs = emptyList(), hasMore = false)
+        }
+    }
+
+internal fun parseArtistTabMvs(reqObj: JsonObject?): org.melodist.model.ArtistMvPageResult {
+    if (reqObj == null || (reqObj["code"] as? JsonPrimitive)?.intOrNull != 0) {
+        return org.melodist.model.ArtistMvPageResult(mvs = emptyList(), hasMore = false)
+    }
+    val data = reqObj["data"] as? JsonObject ?: return org.melodist.model.ArtistMvPageResult(mvs = emptyList(), hasMore = false)
+    val hasMore = ((data["HasMore"] as? JsonPrimitive)?.intOrNull ?: 0) == 1
+    val videoList =
+        ((data["VideoTab"] as? JsonObject)?.get("VideoList") as? JsonArray)
+            ?: return org.melodist.model.ArtistMvPageResult(mvs = emptyList(), hasMore = false)
+
+    val mvs =
+        videoList.mapNotNull { elem ->
+            val obj = elem as? JsonObject ?: return@mapNotNull null
+            val vid =
+                obj["vid"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    .orEmpty()
+                    .trim()
+            if (vid.isBlank()) return@mapNotNull null
+            val rawPic = obj["picurl"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val coverUrl = if (rawPic.startsWith("http://")) rawPic.replaceFirst("http://", "https://") else rawPic
+            org.melodist.model.MvItem(
+                vid = vid,
+                mvid = obj["mvid"]?.jsonPrimitive?.longOrNull ?: 0L,
+                title = obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                coverUrl = coverUrl,
+                durationSeconds = obj["duration"]?.jsonPrimitive?.intOrNull ?: 0,
+                playCount = obj["playcnt"]?.jsonPrimitive?.longOrNull ?: 0L,
+                publishTimeSeconds = obj["pubdate"]?.jsonPrimitive?.longOrNull ?: 0L,
+            )
+        }
+    return org.melodist.model.ArtistMvPageResult(mvs = mvs, hasMore = hasMore && mvs.isNotEmpty())
+}
 
 /**
  * 分页获取指定歌手的发布歌曲列表。
@@ -727,7 +813,7 @@ private const val SONG_LISTEN_CLIENT_VERSION = "21000520"
 private fun buildSongListenComm(): JsonObject {
     val uin = UserSession.profile.uin.ifBlank { "0" }
     val authst = UserSession.profile.musicKey
-    val loginType = if (authst.startsWith("W_X")) 1 else 2
+    val loginType = UserSession.loginType
     return buildJsonObject {
         put("ct", 11)
         put("cv", SONG_LISTEN_CLIENT_VERSION)

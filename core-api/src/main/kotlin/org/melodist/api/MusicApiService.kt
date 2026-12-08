@@ -20,6 +20,17 @@ class MusicApiService(
             .readTimeout(12, TimeUnit.SECONDS)
             .build(),
 ) {
+    internal val loginApiService: LoginApiService by lazy {
+        LoginApiService(
+            client
+                .newBuilder()
+                .connectTimeout(15, TimeUnit.SECONDS)
+                .readTimeout(15, TimeUnit.SECONDS)
+                .followRedirects(false)
+                .build(),
+        )
+    }
+
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val FORM_MEDIA_TYPE = "application/x-www-form-urlencoded".toMediaType()
@@ -54,71 +65,59 @@ class MusicApiService(
                 } catch (_: Exception) {
                     return null
                 }
-            val track = rawObj["track"]?.jsonObject ?: rawObj
+            val track = (rawObj["track"] as? JsonObject) ?: rawObj
 
             val songMid =
-                track["mid"]?.jsonPrimitive?.contentOrNull
-                    ?: track["songmid"]?.jsonPrimitive?.contentOrNull
-                    ?: track["song_mid"]?.jsonPrimitive?.contentOrNull
+                (track["mid"] as? JsonPrimitive)?.contentOrNull
+                    ?: (track["songmid"] as? JsonPrimitive)?.contentOrNull
+                    ?: (track["song_mid"] as? JsonPrimitive)?.contentOrNull
                     ?: ""
             if (songMid.isBlank()) return null
 
             val songId =
-                track["id"]?.jsonPrimitive?.longOrNull
-                    ?: track["songid"]?.jsonPrimitive?.longOrNull
-                    ?: track["song_id"]?.jsonPrimitive?.longOrNull
+                (track["id"] as? JsonPrimitive)?.longOrNull
+                    ?: (track["songid"] as? JsonPrimitive)?.longOrNull
+                    ?: (track["song_id"] as? JsonPrimitive)?.longOrNull
                     ?: 0L
 
             val title =
-                track["title"]?.jsonPrimitive?.contentOrNull
-                    ?: track["name"]?.jsonPrimitive?.contentOrNull
-                    ?: track["songname"]?.jsonPrimitive?.contentOrNull
+                (track["title"] as? JsonPrimitive)?.contentOrNull
+                    ?: (track["name"] as? JsonPrimitive)?.contentOrNull
+                    ?: (track["songname"] as? JsonPrimitive)?.contentOrNull
                     ?: "未知曲目"
 
             val albumObj = track["album"] as? JsonObject
             val albumName =
-                albumObj
-                    ?.get("name")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-                    ?.ifBlank { null }
-                    ?: albumObj
-                        ?.get("title")
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        ?.ifBlank { null }
-                    ?: track["albumname"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-                    ?: track["album_name"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                (albumObj?.get("name") as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                    ?: (albumObj?.get("title") as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                    ?: (track["albumname"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                    ?: (track["album_name"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
                     ?: (track["album"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
                     ?: ""
             val albumMid =
-                albumObj
-                    ?.get("mid")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-                    ?.ifBlank { null }
-                    ?: track["albummid"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
-                    ?: track["album_mid"]?.jsonPrimitive?.contentOrNull?.ifBlank { null }
+                (albumObj?.get("mid") as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                    ?: (track["albummid"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                    ?: (track["album_mid"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
                     ?: ""
             val albumId =
-                albumObj?.get("id")?.jsonPrimitive?.longOrNull
-                    ?: track["albumid"]?.jsonPrimitive?.longOrNull
+                (albumObj?.get("id") as? JsonPrimitive)?.longOrNull
+                    ?: (track["albumid"] as? JsonPrimitive)?.longOrNull
                     ?: 0L
 
-            val duration = track["interval"]?.jsonPrimitive?.intOrNull ?: 0
+            val duration = (track["interval"] as? JsonPrimitive)?.intOrNull ?: 0
 
             val singerList = mutableListOf<org.melodist.model.Artist>()
-            track["singer"]?.jsonArray?.forEach { sElem ->
-                val sObj = sElem.jsonObject
+            (track["singer"] as? JsonArray)?.forEach { sElem ->
+                val sObj = sElem as? JsonObject ?: return@forEach
                 val sName =
-                    sObj["name"]?.jsonPrimitive?.contentOrNull
-                        ?: sObj["singer_name"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    (sObj["name"] as? JsonPrimitive)?.contentOrNull
+                        ?: (sObj["singer_name"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val sMid =
-                    sObj["mid"]?.jsonPrimitive?.contentOrNull
-                        ?: sObj["singer_mid"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                    (sObj["mid"] as? JsonPrimitive)?.contentOrNull
+                        ?: (sObj["singer_mid"] as? JsonPrimitive)?.contentOrNull.orEmpty()
                 val sId =
-                    sObj["id"]?.jsonPrimitive?.longOrNull
-                        ?: sObj["singer_id"]?.jsonPrimitive?.longOrNull ?: 0L
+                    (sObj["id"] as? JsonPrimitive)?.longOrNull
+                        ?: (sObj["singer_id"] as? JsonPrimitive)?.longOrNull ?: 0L
                 if (sName.isNotBlank()) {
                     val avatar = if (sMid.isNotBlank()) getArtistAvatarUrl(sMid) else ""
                     singerList.add(org.melodist.model.Artist(id = sId, mid = sMid, name = sName, avatarUrl = avatar))
@@ -129,20 +128,16 @@ class MusicApiService(
                 if (singerList.isNotEmpty()) {
                     singerList.joinToString(" / ") { it.name }
                 } else {
-                    track["singer_name"]?.jsonPrimitive?.contentOrNull ?: "未知歌手"
+                    (track["singer_name"] as? JsonPrimitive)?.contentOrNull ?: "未知歌手"
                 }
 
             val mediaMid =
-                track["file"]
-                    ?.jsonObject
-                    ?.get("media_mid")
-                    ?.jsonPrimitive
-                    ?.contentOrNull
-                    ?: track["strMediaMid"]?.jsonPrimitive?.contentOrNull
+                ((track["file"] as? JsonObject)?.get("media_mid") as? JsonPrimitive)?.contentOrNull
+                    ?: (track["strMediaMid"] as? JsonPrimitive)?.contentOrNull
                     ?: songMid
 
-            val vsArray = track["vs"]?.jsonArray
-            val vsList = vsArray?.mapNotNull { it.jsonPrimitive.contentOrNull } ?: emptyList()
+            val vsArray = track["vs"] as? JsonArray
+            val vsList = vsArray?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList()
             val visualMid =
                 if (vsList.size > 1 && vsList[1].isNotBlank()) {
                     vsList[1]
@@ -160,29 +155,25 @@ class MusicApiService(
                     ""
                 }
 
-            val payObj = track["pay"]?.jsonObject
+            val payObj = track["pay"] as? JsonObject
             val payPlay =
-                payObj?.get("pay_play")?.jsonPrimitive?.intOrNull
-                    ?: payObj?.get("payplay")?.jsonPrimitive?.intOrNull
-                    ?: track["pay_play"]?.jsonPrimitive?.intOrNull
-                    ?: track["payplay"]?.jsonPrimitive?.intOrNull
+                (payObj?.get("pay_play") as? JsonPrimitive)?.intOrNull
+                    ?: (payObj?.get("payplay") as? JsonPrimitive)?.intOrNull
+                    ?: (track["pay_play"] as? JsonPrimitive)?.intOrNull
+                    ?: (track["payplay"] as? JsonPrimitive)?.intOrNull
                     ?: 0
             val isVip = payPlay == 1
             val actionSwitch =
-                track["action"]
-                    ?.jsonObject
-                    ?.get("switch")
-                    ?.jsonPrimitive
-                    ?.longOrNull
-                    ?: track["switch"]?.jsonPrimitive?.longOrNull
+                ((track["action"] as? JsonObject)?.get("switch") as? JsonPrimitive)?.longOrNull
+                    ?: (track["switch"] as? JsonPrimitive)?.longOrNull
                     ?: 0L
             val isUnavailable = (actionSwitch and ACTION_SWITCH_TAKEN_DOWN_BIT) != 0L
             val volumeObj = track["volume"] as? JsonObject
             val loudness =
                 if (volumeObj != null) {
-                    val gain = volumeObj["gain"]?.jsonPrimitive?.floatOrNull ?: 0f
-                    val peak = volumeObj["peak"]?.jsonPrimitive?.floatOrNull ?: 0f
-                    val lra = volumeObj["lra"]?.jsonPrimitive?.floatOrNull ?: 0f
+                    val gain = (volumeObj["gain"] as? JsonPrimitive)?.floatOrNull ?: 0f
+                    val peak = (volumeObj["peak"] as? JsonPrimitive)?.floatOrNull ?: 0f
+                    val lra = (volumeObj["lra"] as? JsonPrimitive)?.floatOrNull ?: 0f
                     if (gain != 0f || peak > 0f || lra > 0f) {
                         org.melodist.model.LoudnessInfo(
                             gainDb = gain,
@@ -194,6 +185,16 @@ class MusicApiService(
                     }
                 } else {
                     null
+                }
+
+            val mvObj = track["mv"] as? JsonObject
+            val mvVid =
+                if (mvObj != null) {
+                    extractOfficialMvVid(mvObj)
+                } else {
+                    (track["mv_vid"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                        ?: (track["vid"] as? JsonPrimitive)?.contentOrNull?.ifBlank { null }
+                        ?: ""
                 }
 
             return Song(
@@ -213,6 +214,7 @@ class MusicApiService(
                 isVip = isVip,
                 isUnavailable = isUnavailable,
                 loudness = loudness,
+                mvVid = mvVid,
             )
         }
 
@@ -389,7 +391,7 @@ class MusicApiService(
      */
     suspend fun ensureMusicKeySafe(forceRefresh: Boolean = false): Boolean =
         try {
-            LoginApiService().ensureMusicKey(forceRefresh)
+            loginApiService.ensureMusicKey(forceRefresh)
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException) throw e
             ApiLogger.w("MusicApiService", "Failed to ensure music key", e)

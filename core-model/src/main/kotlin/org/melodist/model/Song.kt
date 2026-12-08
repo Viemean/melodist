@@ -31,15 +31,17 @@ data class Song(
     val rawCoverUrl: String = "",
     val dateAdded: Long = 0L,
     val loudness: LoudnessInfo? = null,
+    val mvVid: String = "",
 ) {
     val effectiveMediaMid: String
         get() = mediaMid.ifBlank { songMid }
 
     val durationFormatted: String
         get() {
-            val minutes = durationSeconds / 60
-            val seconds = durationSeconds % 60
-            return "%02d:%02d".format(minutes, seconds)
+            val safe = durationSeconds.coerceAtLeast(0)
+            val minutes = safe / 60
+            val seconds = safe % 60
+            return String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
         }
 
     val isWebDav: Boolean
