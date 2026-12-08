@@ -153,10 +153,38 @@ suspend fun MusicApiService.getAlbumDetail(albumMid: String): org.melodist.model
             val singerObj = albumInfoObj?.get("singer")?.jsonObject
 
             val songListObj = root["songList"]?.jsonObject?.get("data")?.jsonObject
+            val cdNameMap =
+                buildMap<Int, String> {
+                    val rawCdMap = songListObj?.get("cdNameMap") as? JsonObject
+                    rawCdMap?.forEach { (key, value) ->
+                        val discIndex = key.toIntOrNull() ?: return@forEach
+                        val discName =
+                            value.jsonPrimitive.contentOrNull
+                                ?.trim()
+                                .orEmpty()
+                        if (discName.isNotBlank()) {
+                            put(discIndex, discName)
+                        }
+                    }
+                }
+            val songDiscIndexMap = mutableMapOf<String, Int>()
+            val themeSongMids = mutableSetOf<String>()
             val songList =
-                songListObj?.get("songList")?.jsonArray?.mapNotNull {
-                    val sInfo = it.jsonObject["songInfo"] ?: it
-                    MusicApiService.parseSongFromElement(sInfo)
+                songListObj?.get("songList")?.jsonArray?.mapNotNull { item ->
+                    val itemObj = item.jsonObject
+                    val sInfo = itemObj["songInfo"] ?: item
+                    val song = MusicApiService.parseSongFromElement(sInfo) ?: return@mapNotNull null
+                    if (song.songMid.isNotBlank()) {
+                        val isTheme = itemObj["isThemeSong"]?.jsonPrimitive?.intOrNull == 1
+                        if (isTheme) {
+                            themeSongMids.add(song.songMid)
+                        }
+                        val discIndex = (sInfo as? JsonObject)?.get("index_cd")?.jsonPrimitive?.intOrNull
+                        if (discIndex != null && discIndex >= 0) {
+                            songDiscIndexMap[song.songMid] = discIndex
+                        }
+                    }
+                    song
                 } ?: emptyList()
 
             val firstSong = songList.firstOrNull()
@@ -255,6 +283,9 @@ suspend fun MusicApiService.getAlbumDetail(albumMid: String): org.melodist.model
                 albumType = albumType,
                 singerList = singerList,
                 id = albumId,
+                cdNameMap = cdNameMap,
+                songDiscIndexMap = songDiscIndexMap,
+                themeSongMids = themeSongMids,
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e

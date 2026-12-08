@@ -23,6 +23,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -39,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import org.melodist.api.PlaybackCredentialsManager
 import org.melodist.api.PlaybackVipTier
 import org.melodist.model.Song
@@ -57,6 +59,7 @@ fun SongItemRow(
     showLocalBadge: Boolean = true,
     showWebDavBadge: Boolean = true,
     showQualityBadge: Boolean = false,
+    isThemeSong: Boolean = false,
     isMultiSelectMode: Boolean = false,
     isSelected: Boolean = false,
     onClick: () -> Unit,
@@ -190,6 +193,22 @@ fun SongItemRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
+                if (isThemeSong) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                    ) {
+                        Text(
+                            text = "主打",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
                 if (showQualityBadge) {
                     Spacer(modifier = Modifier.width(6.dp))
                     QualityTierBadge(tier = song.currentTier)
@@ -332,10 +351,8 @@ fun buildHighlightedAnnotatedString(
     }
     return buildAnnotatedString {
         var startIndex = 0
-        val lowerText = text.lowercase()
-        val lowerQuery = q.lowercase()
         while (startIndex < text.length) {
-            val matchIndex = lowerText.indexOf(lowerQuery, startIndex)
+            val matchIndex = text.indexOf(q, startIndex, ignoreCase = true)
             if (matchIndex == -1) {
                 withStyle(SpanStyle(color = defaultColor)) {
                     append(text.substring(startIndex))
@@ -347,7 +364,7 @@ fun buildHighlightedAnnotatedString(
                     append(text.substring(startIndex, matchIndex))
                 }
             }
-            val endIndex = matchIndex + lowerQuery.length
+            val endIndex = (matchIndex + q.length).coerceAtMost(text.length)
             withStyle(
                 SpanStyle(
                     color = highlightColor,

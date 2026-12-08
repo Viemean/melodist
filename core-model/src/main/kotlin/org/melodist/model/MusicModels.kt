@@ -4,11 +4,11 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class Album(
-    val id: Long,
-    val mid: String,
-    val title: String,
-    val artist: String,
-    val songCount: Int,
+    val id: Long = 0L,
+    val mid: String = "",
+    val title: String = "",
+    val artist: String = "",
+    val songCount: Int = 0,
     val coverUrl: String = "",
     val pubTime: Long = 0L,
 ) {
@@ -28,13 +28,19 @@ data class AlbumDetail(
     val albumType: String = "",
     val singerList: List<String> = emptyList(),
     val id: Long = 0L,
-)
+    val cdNameMap: Map<Int, String> = emptyMap(),
+    val songDiscIndexMap: Map<String, Int> = emptyMap(),
+    val themeSongMids: Set<String> = emptySet(),
+) {
+    val isMultiDisc: Boolean
+        get() = songDiscIndexMap.values.distinct().size > 1
+}
 
 @Serializable
 data class Artist(
-    val id: Long,
-    val mid: String,
-    val name: String,
+    val id: Long = 0L,
+    val mid: String = "",
+    val name: String = "",
     val avatarUrl: String = "",
     val songCount: Int = 0,
     val albumCount: Int = 0,
@@ -91,9 +97,9 @@ data class ArtistDetail(
 
 @Serializable
 data class Playlist(
-    val dirId: Long,
-    val name: String,
-    val songCount: Int,
+    val dirId: Long = 0L,
+    val name: String = "",
+    val songCount: Int = 0,
     val tid: Long = 0L,
     val isFav: Boolean = false,
     val picUrl: String = "",

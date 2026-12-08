@@ -39,6 +39,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -81,6 +82,8 @@ fun CommonSongList(
     showLocalBadge: Boolean = true,
     showWebDavBadge: Boolean = true,
     showQualityBadge: Boolean = false,
+    themeSongMids: Set<String> = emptySet(),
+    sectionHeaderProvider: ((Song) -> String?)? = null,
     paginationSource: QueuePaginationSource? = null,
     deleteType: SongListDeleteType = SongListDeleteType.None,
     enableDownload: Boolean = true,
@@ -290,6 +293,18 @@ fun CommonSongList(
                 ) { index, song ->
                     val songKey = getSongItemKey(song)
                     val isSelected = selectedMids.containsKey(songKey)
+                    val sectionTitle =
+                        if (sectionHeaderProvider != null) {
+                            val currentHeader = sectionHeaderProvider(song)
+                            val prevHeader = displaySongs.getOrNull(index - 1)?.let(sectionHeaderProvider)
+                            if (!currentHeader.isNullOrBlank() && currentHeader != prevHeader) {
+                                currentHeader
+                            } else {
+                                null
+                            }
+                        } else {
+                            null
+                        }
                     val rowContent: @Composable () -> Unit = {
                         SongItemRow(
                             song = song,
@@ -298,6 +313,7 @@ fun CommonSongList(
                             showLocalBadge = showLocalBadge,
                             showWebDavBadge = showWebDavBadge,
                             showQualityBadge = showQualityBadge,
+                            isThemeSong = song.songMid.isNotBlank() && song.songMid in themeSongMids,
                             isMultiSelectMode = isMultiSelectMode,
                             isSelected = isSelected,
                             onClick = { handleSongClick(song, index) },
@@ -311,10 +327,27 @@ fun CommonSongList(
                             onMoreClick = { handleMoreClick(song) },
                         )
                     }
-                    if (itemExtraContent != null) {
+                    if (sectionTitle != null || itemExtraContent != null) {
                         Column(modifier = Modifier.fillMaxWidth()) {
+                            if (sectionTitle != null) {
+                                Text(
+                                    text = sectionTitle,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(
+                                                start = 16.dp,
+                                                end = 16.dp,
+                                                top = if (index == 0) 8.dp else 14.dp,
+                                                bottom = 4.dp,
+                                            ),
+                                )
+                            }
                             rowContent()
-                            itemExtraContent(song, handleMoreClick)
+                            itemExtraContent?.invoke(song, handleMoreClick)
                         }
                     } else {
                         rowContent()
@@ -401,7 +434,8 @@ fun CommonSongList(
                     }
 
                 if (activeIndex != -1) {
-                    val headerCount = (state.layoutInfo.totalItemsCount - displaySongs.size).coerceAtLeast(0)
+                    val footerCount = if (footerItems != null) 1 else 0
+                    val headerCount = (state.layoutInfo.totalItemsCount - displaySongs.size - footerCount).coerceAtLeast(0)
                     scope.launch {
                         state.animateScrollToItem(headerCount + activeIndex)
                     }
@@ -420,7 +454,8 @@ fun CommonSongList(
 
         // 超过 50 首歌曲时显示右侧快速滚动条
         if (displaySongs.size >= 50) {
-            val headerCount = (state.layoutInfo.totalItemsCount - displaySongs.size).coerceAtLeast(0)
+            val footerCount = if (footerItems != null) 1 else 0
+            val headerCount = (state.layoutInfo.totalItemsCount - displaySongs.size - footerCount).coerceAtLeast(0)
             SongListFastScroller(
                 listState = state,
                 totalItems = displaySongs.size,

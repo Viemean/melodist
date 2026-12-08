@@ -293,9 +293,35 @@ fun AlbumDetailScreen(
                         CircularProgressIndicator()
                     }
                 } else {
+                    val discSectionProvider: ((org.melodist.model.Song) -> String?)? =
+                        remember(albumDetail) {
+                            val detail = albumDetail
+                            if (detail != null && detail.isMultiDisc) {
+                                { song ->
+                                    val discIdx = detail.songDiscIndexMap[song.songMid]
+                                    if (discIdx != null) {
+                                        val customName =
+                                            (if (0 in detail.cdNameMap) detail.cdNameMap[discIdx] else detail.cdNameMap[discIdx + 1])
+                                                ?.trim()
+                                                .orEmpty()
+                                        if (customName.isNotBlank()) {
+                                            "Disc ${discIdx + 1} · $customName"
+                                        } else {
+                                            "Disc ${discIdx + 1}"
+                                        }
+                                    } else {
+                                        null
+                                    }
+                                }
+                            } else {
+                                null
+                            }
+                        }
                     CommonSongList(
                         songs = songs,
                         state = listState,
+                        themeSongMids = albumDetail?.themeSongMids.orEmpty(),
+                        sectionHeaderProvider = discSectionProvider,
                         contentPadding =
                             PaddingValues(
                                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
