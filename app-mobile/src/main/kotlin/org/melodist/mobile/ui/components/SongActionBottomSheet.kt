@@ -40,6 +40,7 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MusicVideo
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
@@ -84,6 +85,7 @@ import org.melodist.api.SongCommentCountCache
 import org.melodist.api.UserSession
 import org.melodist.api.getSongCommentCount
 import org.melodist.api.probeSongQualities
+import org.melodist.api.resolveSongMvVid
 import org.melodist.connect.client.MobileConnectionState
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.download.DownloadManager
@@ -179,6 +181,16 @@ fun SongActionBottomSheet(
     var isProbing by remember(song.songMid) { mutableStateOf(false) }
 
     var commentCount by remember(song.songId) { mutableStateOf(SongCommentCountCache.get(song.songId)) }
+    var resolvedMvVid by remember(song.songMid, song.mvVid) { mutableStateOf(song.mvVid) }
+
+    LaunchedEffect(song.songMid, song.mvVid) {
+        if (!song.isLocal && !song.isWebDav && resolvedMvVid.isBlank() && song.songMid.isNotBlank()) {
+            val fetched = withContext(Dispatchers.IO) { MusicApiService().resolveSongMvVid(song.songMid) }
+            if (fetched.isNotBlank()) {
+                resolvedMvVid = fetched
+            }
+        }
+    }
 
     LaunchedEffect(song.songId) {
         if (!song.isLocal && !song.isWebDav && song.songId > 0L) {
@@ -697,6 +709,30 @@ fun SongActionBottomSheet(
                 )
             }
 
+            if (!isWebDavOrLocal) {
+                val hasMv = resolvedMvVid.isNotBlank()
+                ActionSheetItem(
+                    icon = Icons.Rounded.MusicVideo,
+                    title = "播放 MV",
+                    enabled = hasMv,
+                    tint =
+                        if (hasMv) {
+                            MaterialTheme.colorScheme.onSurface
+                        } else {
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                        },
+                    onClick = {
+                        onDismissRequest()
+                        navController.navigateToMv(
+                            vid = resolvedMvVid,
+                            title = song.name,
+                            artist = song.singer,
+                            coverUrl = song.coverUrl,
+                        )
+                    },
+                )
+            }
+
             if (canShowArtistAction) {
                 val displaySubtitle =
                     if (currentDest is ScreenDestination.ArtistDetail) {
@@ -942,6 +978,7 @@ private fun ActionSheetItem(
     title: String,
     subtitle: String? = null,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
     onClick: () -> Unit,
 ) {
@@ -949,7 +986,7 @@ private fun ActionSheetItem(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(onClick = onClick)
+                .clickable(enabled = enabled, onClick = onClick)
                 .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

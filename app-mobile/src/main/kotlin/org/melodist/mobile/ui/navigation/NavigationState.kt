@@ -49,6 +49,13 @@ interface AppNavigationController {
 
     fun navigateToRecentPlaylists(clearStack: Boolean = false)
 
+    fun navigateToMv(
+        vid: String,
+        title: String = "",
+        artist: String = "",
+        coverUrl: String = "",
+    )
+
     fun navigateBack(): Boolean
 
     val currentDestination: ScreenDestination?
@@ -79,6 +86,13 @@ val LocalAppNavigation =
             override fun navigateToRecentAlbums(clearStack: Boolean) {}
 
             override fun navigateToRecentPlaylists(clearStack: Boolean) {}
+
+            override fun navigateToMv(
+                vid: String,
+                title: String,
+                artist: String,
+                coverUrl: String,
+            ) {}
 
             override fun navigateBack(): Boolean = false
 

@@ -75,6 +75,7 @@ fun PlayerContainer(
     onFullPlayerSheetVisibleChange: ((Boolean) -> Unit)? = null,
     containerColor: Color = MaterialTheme.colorScheme.background,
     hideBackdropContent: Boolean = false,
+    isBackHandlerEnabled: Boolean = true,
     content: @Composable (PaddingValues) -> Unit,
 ) {
     var internalExpanded by remember { mutableStateOf(false) }
@@ -156,7 +157,7 @@ fun PlayerContainer(
             onFullPlayerSheetVisibleChange?.invoke(isBackEnabled)
         }
 
-        PredictiveBackHandler(enabled = isBackEnabled) { progressFlow ->
+        PredictiveBackHandler(enabled = isBackEnabled && isBackHandlerEnabled) { progressFlow ->
             try {
                 progressFlow.collect { backEvent ->
                     val easedProgress = FastOutSlowInEasing.transform(backEvent.progress)

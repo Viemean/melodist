@@ -91,6 +91,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -115,6 +116,8 @@ import org.melodist.mobile.ui.discover.DiscoverScreen
 import org.melodist.mobile.ui.download.DownloadMobileScreen
 import org.melodist.mobile.ui.library.LibraryScreen
 import org.melodist.mobile.ui.local.LocalMusicMobileScreen
+import org.melodist.mobile.ui.mv.MvPlayerLaunchArgs
+import org.melodist.mobile.ui.mv.MvPlayerScreen
 import org.melodist.mobile.ui.navigation.AppNavigationController
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.mobile.ui.navigation.ScreenDestination
@@ -154,11 +157,21 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     var restoreMessageCenterDepth by remember { mutableStateOf<Int?>(null) }
     var isPageBackActive by remember { mutableStateOf(false) }
     var pendingReturnToMessageCenter by remember { mutableStateOf(false) }
+    var activeMvArgs by remember { mutableStateOf<MvPlayerLaunchArgs?>(null) }
+    var renderedMvArgs by remember { mutableStateOf<MvPlayerLaunchArgs?>(null) }
+    var isMvFullscreen by remember { mutableStateOf(false) }
+    val mvBackAnimatable = remember { Animatable(0f) }
+    var isMvPredictiveBackCommit by remember { mutableStateOf(false) }
+    val isMvBackDragging by remember {
+        derivedStateOf { mvBackAnimatable.value > 0f && mvBackAnimatable.value < 1f }
+    }
 
     fun cleanupDestinationState(destination: ScreenDestination) {
         when (destination) {
             is ScreenDestination.PlaylistDetail -> {
-                RotatingCardCoordinator.removeLazyListState("playlist_${destination.playlist.dirId}_${destination.playlist.tid}")
+                RotatingCardCoordinator.removeLazyListState(
+                    "playlist_${destination.playlist.ownerUin}_${destination.playlist.dirId}_${destination.playlist.tid}",
+                )
             }
 
             is ScreenDestination.AlbumDetail -> {
@@ -228,6 +241,19 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
 
                 override fun navigateToRecentPlaylists(clearStack: Boolean) {
                     pushDestination(ScreenDestination.RecentPlaylists, clearStack)
+                }
+
+                override fun navigateToMv(
+                    vid: String,
+                    title: String,
+                    artist: String,
+                    coverUrl: String,
+                ) {
+                    if (vid.isNotBlank()) {
+                        val launch = MvPlayerLaunchArgs(vid = vid, title = title, artist = artist, coverUrl = coverUrl)
+                        renderedMvArgs = launch
+                        activeMvArgs = launch
+                    }
                 }
 
                 override fun navigateBack(): Boolean =
@@ -325,7 +351,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     val isAcrOccupyingPill =
         isAcrControllerActive || acrUiState !is AcrMobileUiState.Idle || acrSuccessData != null
 
-    // 仅在主页（或返回主页后）两段式自然弹出：先展开胶囊，再柔和展开卡片
+    // 仅在主页或返回主页后两段式弹出：先展开胶囊，再展开卡片
     LaunchedEffect(incomingListenTogetherInvite?.id, isAtHomeForInvite, isAcrOccupyingPill) {
         val invite = incomingListenTogetherInvite
         if (invite == null) {
@@ -595,9 +621,17 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     }
 
     LaunchedEffect(showSettingsScreen) {
-        if (!showSettingsScreen && isSettingsPredictiveBackCommit) {
+        if (!showSettingsScreen) {
             isSettingsPredictiveBackCommit = false
             settingsBackAnimatable.snapTo(0f)
+        }
+    }
+
+    LaunchedEffect(activeMvArgs) {
+        if (activeMvArgs == null) {
+            isMvFullscreen = false
+            isMvPredictiveBackCommit = false
+            mvBackAnimatable.snapTo(0f)
         }
     }
 
@@ -618,7 +652,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             isMessageCenterUnderDetail &&
             screenStack.size == restoreMessageCenterDepth!! + 1
 
-    PredictiveBackHandler(enabled = showSettingsScreen && !isPlayerContainerOnTop) { progressFlow ->
+    PredictiveBackHandler(enabled = activeMvArgs == null && showSettingsScreen && !isPlayerContainerOnTop) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
                 val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
@@ -629,7 +663,9 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             showSettingsScreen = false
         } catch (_: CancellationException) {
             isSettingsPredictiveBackCommit = false
-            settingsBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            withContext(NonCancellable) {
+                settingsBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            }
         }
     }
 
@@ -638,7 +674,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             acrUiState !is AcrMobileUiState.Idle ||
             acrSuccessData != null
 
-    BackHandler(enabled = (!showSettingsScreen || isMessageCenterUnderDetail) && isAcrActiveOrVisible) {
+    BackHandler(enabled = activeMvArgs == null && (!showSettingsScreen || isMessageCenterUnderDetail) && isAcrActiveOrVisible) {
         isAcrControllerActive = false
         acrSuccessData = null
         showAcrResultCard = false
@@ -647,7 +683,11 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     }
 
     PredictiveBackHandler(
-        enabled = (!showSettingsScreen || isMessageCenterUnderDetail) && !isAcrActiveOrVisible && (screenStack.isNotEmpty() || isSearching),
+        enabled =
+            activeMvArgs == null &&
+                (!showSettingsScreen || isMessageCenterUnderDetail) &&
+                !isAcrActiveOrVisible &&
+                (screenStack.isNotEmpty() || isSearching),
     ) { progressFlow ->
         try {
             isPageBackActive = true
@@ -661,10 +701,31 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             navController.navigateBack()
         } catch (_: CancellationException) {
             isPredictiveBackCommit = false
-            pageBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            withContext(NonCancellable) {
+                pageBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            }
         } finally {
-            pageBackAnimatable.snapTo(0f)
             isPageBackActive = false
+            withContext(NonCancellable) {
+                pageBackAnimatable.snapTo(0f)
+            }
+        }
+    }
+
+    PredictiveBackHandler(enabled = activeMvArgs != null && !isMvFullscreen) { progressFlow ->
+        try {
+            progressFlow.collect { backEvent ->
+                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
+                mvBackAnimatable.snapTo(dragRatio)
+            }
+            isMvPredictiveBackCommit = true
+            mvBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
+            activeMvArgs = null
+        } catch (_: CancellationException) {
+            isMvPredictiveBackCommit = false
+            withContext(NonCancellable) {
+                mvBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            }
         }
     }
 
@@ -741,6 +802,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 onFullPlayerSheetVisibleChange = { isFullPlayerSheetVisible = it },
                 containerColor = if (isReturningToMessageCenter) Color.Transparent else MaterialTheme.colorScheme.background,
                 hideBackdropContent = hidePlayerBackdrop,
+                isBackHandlerEnabled = activeMvArgs == null,
             ) { innerPadding ->
                 Box(modifier = Modifier.fillMaxSize()) {
                     // 预测返回手势底层预览（返回消息中心时直接透出底层存活的消息中心，不渲染主页）
@@ -1063,7 +1125,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                         onOpenLogin = { showLoginDialog = true },
                         showMessageCenter = showMessageCenter,
                         onShowMessageCenterChange = { showMessageCenter = it },
-                        isBackHandlerEnabled = !isPlayerContainerOnTop,
+                        isBackHandlerEnabled = !isPlayerContainerOnTop && activeMvArgs == null,
                         linkCallbacks =
                             QqMusicLinkCallbacks(
                                 onOpenPlaylist = { playlist ->
@@ -1091,6 +1153,60 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                     .background(Color.Black.copy(alpha = 0.22f * (1f - pageBackAnimatable.value))),
                         )
                     }
+                }
+            }
+
+            if (activeMvArgs != null && isMvBackDragging) {
+                Box(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .zIndex(2.5f)
+                            .graphicsLayer {
+                                alpha = 0.22f * (1f - mvBackAnimatable.value)
+                            }.background(Color.Black),
+                )
+            }
+
+            AnimatedVisibility(
+                visible = activeMvArgs != null,
+                enter =
+                    slideInHorizontally(
+                        initialOffsetX = { it },
+                        animationSpec = AppMotion.pageSlideSpec(),
+                    ) + fadeIn(animationSpec = tween(180)),
+                exit =
+                    if (isMvPredictiveBackCommit) {
+                        ExitTransition.None
+                    } else {
+                        slideOutHorizontally(
+                            targetOffsetX = { it },
+                            animationSpec = AppMotion.pageSlideSpec(),
+                        ) + fadeOut(animationSpec = tween(180))
+                    },
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .zIndex(3f)
+                        .graphicsLayer {
+                            val progress = mvBackAnimatable.value
+                            if (progress > 0f) {
+                                translationX = size.width * progress
+                                val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                                shape = RoundedCornerShape((cornerFactor * 24).dp)
+                                clip = true
+                                shadowElevation = (cornerFactor * 16).dp.toPx()
+                            }
+                        },
+            ) {
+                renderedMvArgs?.let { mvArgs ->
+                    MvPlayerScreen(
+                        args = mvArgs,
+                        onBack = { activeMvArgs = null },
+                        onFullscreenChange = { isMvFullscreen = it },
+                        isClosing = isMvPredictiveBackCommit || activeMvArgs == null,
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
         }

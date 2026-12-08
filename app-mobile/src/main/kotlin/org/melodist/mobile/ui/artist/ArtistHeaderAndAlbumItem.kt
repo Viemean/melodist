@@ -48,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -60,6 +61,10 @@ import org.melodist.model.Album
 import org.melodist.model.ArtistAlbumFilter
 import org.melodist.model.ArtistListenProgress
 import org.melodist.model.ArtistSongTab
+import org.melodist.model.MvItem
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 internal fun ArtistHeader(
@@ -477,3 +482,94 @@ internal fun AlbumListItem(
         }
     }
 }
+
+@Composable
+internal fun MvListItem(
+    mv: MvItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .width(112.dp)
+                    .height(63.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+        ) {
+            if (mv.coverUrl.isNotBlank()) {
+                AsyncImage(
+                    model = mv.coverUrl,
+                    contentDescription = mv.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            if (mv.durationSeconds > 0) {
+                Surface(
+                    color = Color.Black.copy(alpha = 0.65f),
+                    shape = RoundedCornerShape(4.dp),
+                    modifier =
+                        Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(4.dp),
+                ) {
+                    Text(
+                        text = mv.durationFormatted,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = Color.White,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = mv.title.ifBlank { "未命名 MV" },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            val meta =
+                buildList {
+                    if (mv.playCount > 0L) {
+                        add("${formatMvPlayCount(mv.playCount)}次播放")
+                    }
+                    if (mv.publishTimeSeconds > 0L) {
+                        add(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(mv.publishTimeSeconds * 1000L)))
+                    }
+                }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+private fun formatMvPlayCount(count: Long): String =
+    when {
+        count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
+        count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
+        else -> count.toString()
+    }
