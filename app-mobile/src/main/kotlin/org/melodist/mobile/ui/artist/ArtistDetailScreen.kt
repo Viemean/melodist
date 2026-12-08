@@ -30,12 +30,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -103,8 +102,8 @@ import org.melodist.api.getArtistListenDetail
 import org.melodist.api.getArtistListenProgress
 import org.melodist.api.getArtistListenSongList
 import org.melodist.api.getArtistMedalInfo
-import org.melodist.api.getArtistTabMvList
 import org.melodist.api.getArtistMedalInfoByMedalId
+import org.melodist.api.getArtistTabMvList
 import org.melodist.api.receiveArtistMedal
 import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.ArtistVersionFilterPrefs
@@ -112,6 +111,7 @@ import org.melodist.data.FavoriteArtistsManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.FullScreenImageViewer
+import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
@@ -237,7 +237,7 @@ fun ArtistDetailScreen(
     var showVersionFilterSheet by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
 
-    var artistDetail by remember { mutableStateOf(cachedState?.artistDetail) }
+    var artistDetail by remember(artistMid) { mutableStateOf(cachedState?.artistDetail) }
     var songTabStates by remember(artistMid) { mutableStateOf(cachedState?.songTabStates.orEmpty()) }
     var albumFilterStates by remember(artistMid) { mutableStateOf(cachedState?.albumFilterStates.orEmpty()) }
     var mvTabState by remember(artistMid) { mutableStateOf(cachedState?.mvTabState ?: ArtistMvTabPageState()) }
@@ -468,72 +468,100 @@ fun ArtistDetailScreen(
                         isLoadingMore = false,
                     )
             )
-        val result =
-            ArtistAlbumCacheManager.getArtistTabSongList(
-                singerMid = artistMid,
-                tabId = tabId,
-                page = 1,
-                pageSize = 50,
-                isHotOrder = isHotOrder,
-                excludedVersions = excludedForTab,
-                forceRefresh = forceRefresh,
-            )
-        val tabCount = songTabs.firstOrNull { it.tabId == tabId }?.count ?: 0
-        val effectiveTotal =
-            when {
-                result.total > 0 -> result.total
-                excludedForTab.isNotEmpty() -> result.songs.size
-                tabCount > 0 -> tabCount
-                else -> artistDetail?.totalSongs ?: result.songs.size
+        var completed = false
+        try {
+            val result =
+                ArtistAlbumCacheManager.getArtistTabSongList(
+                    singerMid = artistMid,
+                    tabId = tabId,
+                    page = 1,
+                    pageSize = 50,
+                    isHotOrder = isHotOrder,
+                    excludedVersions = excludedForTab,
+                    forceRefresh = forceRefresh,
+                )
+            val tabCount = songTabs.firstOrNull { it.tabId == tabId }?.count ?: 0
+            val effectiveTotal =
+                when {
+                    result.total > 0 -> result.total
+                    excludedForTab.isNotEmpty() -> result.songs.size
+                    tabCount > 0 -> tabCount
+                    else -> artistDetail?.totalSongs ?: result.songs.size
+                }
+            val dedupedSongs = result.songs.distinctBy { it.songMid }
+            songTabStates =
+                songTabStates + (
+                    tabId to
+                        ArtistSongTabPageState(
+                            songs = dedupedSongs,
+                            total = effectiveTotal,
+                            currentPage = 1,
+                            hasMore = result.hasMore && dedupedSongs.isNotEmpty(),
+                            isLoading = false,
+                            isLoadingMore = false,
+                            loaded = true,
+                            loadedHotOrder = isHotOrder,
+                            loadedExcludedIds = excludedIdsForTab,
+                        )
+                )
+            completed = true
+        } finally {
+            if (!completed) {
+                val latest = songTabStates[tabId]
+                if (latest != null && latest.isLoading) {
+                    songTabStates = songTabStates + (tabId to latest.copy(isLoading = false))
+                }
             }
-        songTabStates =
-            songTabStates + (
-                tabId to
-                    ArtistSongTabPageState(
-                        songs = result.songs,
-                        total = effectiveTotal,
-                        currentPage = 1,
-                        hasMore = result.hasMore && result.songs.isNotEmpty(),
-                        isLoading = false,
-                        isLoadingMore = false,
-                        loaded = true,
-                        loadedHotOrder = isHotOrder,
-                        loadedExcludedIds = excludedIdsForTab,
-                    )
-            )
+        }
     }
 
     suspend fun loadSongTabMore(tabId: String): List<Song> {
         val current = songTabStates[tabId] ?: return emptyList()
         if (current.isLoadingMore || current.isLoading || !current.hasMore || artistMid.isBlank()) return emptyList()
         val isTabPrimary = tabId == "song_sing" || tabId == "song"
-        val excludedForTab = if (isTabPrimary) primaryExcludedVersions else emptyList()
+        val requestHotOrder = isHotOrder
+        val requestExcludedVersions = if (isTabPrimary) primaryExcludedVersions else emptyList()
+        val requestExcludedIds = if (isTabPrimary) primaryExcludedIds else emptySet()
         songTabStates = songTabStates + (tabId to current.copy(isLoadingMore = true))
-        val nextPage = current.currentPage + 1
-        val result =
-            ArtistAlbumCacheManager.getArtistTabSongList(
-                singerMid = artistMid,
-                tabId = tabId,
-                page = nextPage,
-                pageSize = 50,
-                isHotOrder = isHotOrder,
-                excludedVersions = excludedForTab,
-            )
-        val latest = songTabStates[tabId] ?: current
-        val existingMids = latest.songs.map { it.songMid }.toSet()
-        val filtered = result.songs.filter { it.songMid !in existingMids }
-        songTabStates =
-            songTabStates + (
-                tabId to
-                    latest.copy(
-                        songs = latest.songs + filtered,
-                        total = if (result.total > 0) result.total else latest.total,
-                        currentPage = if (result.songs.isNotEmpty()) nextPage else latest.currentPage,
-                        hasMore = result.hasMore && result.songs.isNotEmpty(),
-                        isLoadingMore = false,
-                    )
-            )
-        return filtered
+        var completed = false
+        return try {
+            val nextPage = current.currentPage + 1
+            val result =
+                ArtistAlbumCacheManager.getArtistTabSongList(
+                    singerMid = artistMid,
+                    tabId = tabId,
+                    page = nextPage,
+                    pageSize = 50,
+                    isHotOrder = requestHotOrder,
+                    excludedVersions = requestExcludedVersions,
+                )
+            val latest = songTabStates[tabId] ?: current
+            if (latest.loadedHotOrder != requestHotOrder || latest.loadedExcludedIds != requestExcludedIds) {
+                return emptyList()
+            }
+            val existingMids = latest.songs.map { it.songMid }.toSet()
+            val filtered = result.songs.filter { it.songMid !in existingMids }.distinctBy { it.songMid }
+            songTabStates =
+                songTabStates + (
+                    tabId to
+                        latest.copy(
+                            songs = latest.songs + filtered,
+                            total = if (result.total > 0) result.total else latest.total,
+                            currentPage = if (result.songs.isNotEmpty()) nextPage else latest.currentPage,
+                            hasMore = result.hasMore && result.songs.isNotEmpty(),
+                            isLoadingMore = false,
+                        )
+                )
+            completed = true
+            filtered
+        } finally {
+            if (!completed) {
+                val latest = songTabStates[tabId]
+                if (latest != null && latest.isLoadingMore) {
+                    songTabStates = songTabStates + (tabId to latest.copy(isLoadingMore = false))
+                }
+            }
+        }
     }
 
     suspend fun loadAlbumFilterFirstPage(
@@ -554,58 +582,81 @@ fun ArtistDetailScreen(
                         isLoadingMore = false,
                     )
             )
-        val result =
-            ArtistAlbumCacheManager.getArtistTabAlbumList(
-                singerMid = artistMid,
-                page = 1,
-                pageSize = 30,
-                filterType = if (filterId <= 0) -1 else filterId,
-                needFilterTypes = albumFilterTypes.isEmpty() || forceRefresh,
-                forceRefresh = forceRefresh,
-            )
-        if (result.filterTypes.isNotEmpty()) {
-            albumFilterTypes = result.filterTypes
+        var completed = false
+        try {
+            val result =
+                ArtistAlbumCacheManager.getArtistTabAlbumList(
+                    singerMid = artistMid,
+                    page = 1,
+                    pageSize = 30,
+                    filterType = if (filterId <= 0) -1 else filterId,
+                    needFilterTypes = albumFilterTypes.isEmpty() || forceRefresh,
+                    forceRefresh = forceRefresh,
+                )
+            if (result.filterTypes.isNotEmpty()) {
+                albumFilterTypes = result.filterTypes
+            }
+            val dedupedAlbums = result.albums.distinctBy { it.mid.ifBlank { it.id.toString() } }
+            albumFilterStates =
+                albumFilterStates + (
+                    filterId to
+                        ArtistAlbumFilterPageState(
+                            albums = dedupedAlbums,
+                            currentPage = 1,
+                            hasMore = result.hasMore && dedupedAlbums.isNotEmpty(),
+                            isLoading = false,
+                            isLoadingMore = false,
+                            loaded = true,
+                        )
+                )
+            completed = true
+        } finally {
+            if (!completed) {
+                val latest = albumFilterStates[filterId]
+                if (latest != null && latest.isLoading) {
+                    albumFilterStates = albumFilterStates + (filterId to latest.copy(isLoading = false))
+                }
+            }
         }
-        albumFilterStates =
-            albumFilterStates + (
-                filterId to
-                    ArtistAlbumFilterPageState(
-                        albums = result.albums,
-                        currentPage = 1,
-                        hasMore = result.hasMore && result.albums.isNotEmpty(),
-                        isLoading = false,
-                        isLoadingMore = false,
-                        loaded = true,
-                    )
-            )
     }
 
     suspend fun loadAlbumFilterMore(filterId: Int) {
         val current = albumFilterStates[filterId] ?: return
         if (current.isLoadingMore || current.isLoading || !current.hasMore || artistMid.isBlank()) return
         albumFilterStates = albumFilterStates + (filterId to current.copy(isLoadingMore = true))
-        val nextPage = current.currentPage + 1
-        val result =
-            ArtistAlbumCacheManager.getArtistTabAlbumList(
-                singerMid = artistMid,
-                page = nextPage,
-                pageSize = 30,
-                filterType = if (filterId <= 0) -1 else filterId,
-                needFilterTypes = false,
-            )
-        val latest = albumFilterStates[filterId] ?: current
-        val existingMids = latest.albums.map { it.mid }.toSet()
-        val filtered = result.albums.filter { it.mid !in existingMids }
-        albumFilterStates =
-            albumFilterStates + (
-                filterId to
-                    latest.copy(
-                        albums = latest.albums + filtered,
-                        currentPage = if (result.albums.isNotEmpty()) nextPage else latest.currentPage,
-                        hasMore = result.hasMore && result.albums.isNotEmpty(),
-                        isLoadingMore = false,
-                    )
-            )
+        var completed = false
+        try {
+            val nextPage = current.currentPage + 1
+            val result =
+                ArtistAlbumCacheManager.getArtistTabAlbumList(
+                    singerMid = artistMid,
+                    page = nextPage,
+                    pageSize = 30,
+                    filterType = if (filterId <= 0) -1 else filterId,
+                    needFilterTypes = false,
+                )
+            val latest = albumFilterStates[filterId] ?: current
+            val existingMids = latest.albums.map { it.mid }.toSet()
+            val filtered = result.albums.filter { it.mid !in existingMids }
+            albumFilterStates =
+                albumFilterStates + (
+                    filterId to
+                        latest.copy(
+                            albums = latest.albums + filtered,
+                            currentPage = if (result.albums.isNotEmpty()) nextPage else latest.currentPage,
+                            hasMore = result.hasMore && result.albums.isNotEmpty(),
+                            isLoadingMore = false,
+                        )
+                )
+            completed = true
+        } finally {
+            if (!completed) {
+                val latest = albumFilterStates[filterId]
+                if (latest != null && latest.isLoadingMore) {
+                    albumFilterStates = albumFilterStates + (filterId to latest.copy(isLoadingMore = false))
+                }
+            }
+        }
     }
 
     suspend fun loadMvFirstPage(forceRefresh: Boolean = false) {
@@ -613,60 +664,80 @@ fun ArtistDetailScreen(
         if (!forceRefresh && mvTabState.loaded) return
         if (mvTabState.isLoading && !forceRefresh) return
         mvTabState = mvTabState.copy(isLoading = true, isLoadingMore = false)
-        val result = apiService.getArtistTabMvList(singerMid = artistMid, page = 1, pageSize = 30)
-        mvTabState =
-            ArtistMvTabPageState(
-                mvs = result.mvs,
-                currentPage = 1,
-                hasMore = result.hasMore && result.mvs.isNotEmpty(),
-                isLoading = false,
-                isLoadingMore = false,
-                loaded = true,
-            )
+        var completed = false
+        try {
+            val result = apiService.getArtistTabMvList(singerMid = artistMid, page = 1, pageSize = 30)
+            val dedupedMvs = result.mvs.distinctBy { it.vid }
+            mvTabState =
+                ArtistMvTabPageState(
+                    mvs = dedupedMvs,
+                    currentPage = 1,
+                    hasMore = result.hasMore && dedupedMvs.isNotEmpty(),
+                    isLoading = false,
+                    isLoadingMore = false,
+                    loaded = true,
+                )
+            completed = true
+        } finally {
+            if (!completed && mvTabState.isLoading) {
+                mvTabState = mvTabState.copy(isLoading = false)
+            }
+        }
     }
 
     suspend fun loadMvMore() {
         val current = mvTabState
         if (current.isLoadingMore || current.isLoading || !current.hasMore || artistMid.isBlank()) return
         mvTabState = current.copy(isLoadingMore = true)
-        val nextPage = current.currentPage + 1
-        val result = apiService.getArtistTabMvList(singerMid = artistMid, page = nextPage, pageSize = 30)
-        val latest = mvTabState
-        val existingVids = latest.mvs.map { it.vid }.toSet()
-        val appended = result.mvs.filter { it.vid !in existingVids }
-        mvTabState =
-            latest.copy(
-                mvs = latest.mvs + appended,
-                currentPage = if (result.mvs.isNotEmpty()) nextPage else latest.currentPage,
-                hasMore = result.hasMore && appended.isNotEmpty(),
-                isLoadingMore = false,
-            )
+        var completed = false
+        try {
+            val nextPage = current.currentPage + 1
+            val result = apiService.getArtistTabMvList(singerMid = artistMid, page = nextPage, pageSize = 30)
+            val latest = mvTabState
+            val existingVids = latest.mvs.map { it.vid }.toSet()
+            val appended = result.mvs.filter { it.vid !in existingVids }
+            mvTabState =
+                latest.copy(
+                    mvs = latest.mvs + appended,
+                    currentPage = if (result.mvs.isNotEmpty()) nextPage else latest.currentPage,
+                    hasMore = result.hasMore && appended.isNotEmpty(),
+                    isLoadingMore = false,
+                )
+            completed = true
+        } finally {
+            if (!completed && mvTabState.isLoadingMore) {
+                mvTabState = mvTabState.copy(isLoadingMore = false)
+            }
+        }
     }
 
     suspend fun refreshData() {
         if (artistMid.isBlank()) return
         isRefreshing = true
-        val detail = ArtistAlbumCacheManager.getArtistDetail(artistMid, forceRefresh = true)
-        if (detail != null) {
-            artistDetail = detail
-            if (selectedSongTabId != ARTIST_MV_TAB_ID && detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
-                selectedSongTabId = detail.songTabs.first().tabId
+        try {
+            val detail = ArtistAlbumCacheManager.getArtistDetail(artistMid, forceRefresh = true)
+            if (detail != null) {
+                artistDetail = detail
+                if (selectedSongTabId != ARTIST_MV_TAB_ID && detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
+                    selectedSongTabId = detail.songTabs.first().tabId
+                }
+                if (detail.listenProgress != null) {
+                    listenProgress = detail.listenProgress
+                }
             }
-            if (detail.listenProgress != null) {
-                listenProgress = detail.listenProgress
-            }
-        }
-        if (contentTab == ArtistContentTab.Songs) {
-            if (selectedSongTabId == ARTIST_MV_TAB_ID) {
-                loadMvFirstPage(forceRefresh = true)
+            if (contentTab == ArtistContentTab.Songs) {
+                if (selectedSongTabId == ARTIST_MV_TAB_ID) {
+                    loadMvFirstPage(forceRefresh = true)
+                } else {
+                    loadSongTabFirstPage(selectedSongTabId, forceRefresh = true)
+                }
             } else {
-                loadSongTabFirstPage(selectedSongTabId, forceRefresh = true)
+                loadAlbumFilterFirstPage(selectedAlbumFilterId, forceRefresh = true)
             }
-        } else {
-            loadAlbumFilterFirstPage(selectedAlbumFilterId, forceRefresh = true)
+            persistMemoryState()
+        } finally {
+            isRefreshing = false
         }
-        persistMemoryState()
-        isRefreshing = false
     }
 
     LaunchedEffect(artistMid) {
@@ -831,7 +902,10 @@ fun ArtistDetailScreen(
                             0 -> {
                                 val tabId = selectedSongTabId
                                 if (tabId == ARTIST_MV_TAB_ID) {
-                                    val mvListState = remember(artistMid) { LazyListState() }
+                                    val mvListState =
+                                        remember(artistMid) {
+                                            RotatingCardCoordinator.getOrCreateLazyListState("artist_mv_$artistMid")
+                                        }
                                     LaunchedEffect(artistMid, tabId) {
                                         loadMvFirstPage()
                                     }
@@ -847,7 +921,7 @@ fun ArtistDetailScreen(
                                     }
                                     LaunchedEffect(shouldLoadMoreMvs, mvTabState.hasMore, mvTabState.isLoading, mvTabState.isLoadingMore) {
                                         if (shouldLoadMoreMvs && mvTabState.hasMore && !mvTabState.isLoading && !mvTabState.isLoadingMore) {
-                                            loadMvMore()
+                                            scope.launch { loadMvMore() }
                                         }
                                     }
                                     if ((!mvTabState.loaded || mvTabState.isLoading) && mvTabState.mvs.isEmpty()) {
@@ -866,7 +940,7 @@ fun ArtistDetailScreen(
                                                 ),
                                             modifier = Modifier.fillMaxSize(),
                                         ) {
-                                            items(mvTabState.mvs, key = { it.vid }) { mv ->
+                                            itemsIndexed(mvTabState.mvs, key = { index, mv -> "${mv.vid}_$index" }) { _, mv ->
                                                 MvListItem(
                                                     mv = mv,
                                                     onClick = {
@@ -919,7 +993,10 @@ fun ArtistDetailScreen(
                                     val waitingVersions =
                                         isPagePrimary && globalExcludedVersionIds.isNotEmpty() && artistDetail == null
                                     val tabState = songTabStates[tabId] ?: ArtistSongTabPageState(isLoading = true)
-                                    val pageListState = remember(artistMid, tabId) { LazyListState() }
+                                    val pageListState =
+                                        remember(artistMid, tabId) {
+                                            RotatingCardCoordinator.getOrCreateLazyListState("artist_songs_${artistMid}_$tabId")
+                                        }
                                     val pagePaginationSource =
                                         remember(artistMid, tabId, isHotOrder, primaryExcludedIds) {
                                             object : QueuePaginationSource {
@@ -950,7 +1027,7 @@ fun ArtistDetailScreen(
                                     }
                                     LaunchedEffect(shouldLoadMore, tabState.hasMore, tabState.isLoading, tabState.isLoadingMore) {
                                         if (shouldLoadMore && tabState.hasMore && !tabState.isLoading && !tabState.isLoadingMore) {
-                                            loadSongTabMore(tabId)
+                                            scope.launch { loadSongTabMore(tabId) }
                                         }
                                     }
 
@@ -1025,7 +1102,10 @@ fun ArtistDetailScreen(
                             else -> {
                                 val filterId = selectedAlbumFilterId
                                 val filterState = albumFilterStates[filterId] ?: ArtistAlbumFilterPageState(isLoading = true)
-                                val pageListState = remember(artistMid, filterId) { LazyListState() }
+                                val pageListState =
+                                    remember(artistMid, filterId) {
+                                        RotatingCardCoordinator.getOrCreateLazyListState("artist_albums_${artistMid}_$filterId")
+                                    }
 
                                 LaunchedEffect(artistMid, filterId) {
                                     loadAlbumFilterFirstPage(filterId)
@@ -1043,7 +1123,7 @@ fun ArtistDetailScreen(
                                 }
                                 LaunchedEffect(shouldLoadMore, filterState.hasMore, filterState.isLoading, filterState.isLoadingMore) {
                                     if (shouldLoadMore && filterState.hasMore && !filterState.isLoading && !filterState.isLoadingMore) {
-                                        loadAlbumFilterMore(filterId)
+                                        scope.launch { loadAlbumFilterMore(filterId) }
                                     }
                                 }
 
@@ -1082,7 +1162,10 @@ fun ArtistDetailScreen(
                                         } else {
                                             items(
                                                 count = filterState.albums.size,
-                                                key = { filterState.albums[it].mid.ifBlank { filterState.albums[it].id.toString() } },
+                                                key = { index ->
+                                                    val a = filterState.albums[index]
+                                                    "${a.mid.ifBlank { a.id.toString() }}_$index"
+                                                },
                                             ) { index ->
                                                 val album = filterState.albums[index]
                                                 AlbumListItem(
