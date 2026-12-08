@@ -14,7 +14,6 @@ import kotlinx.serialization.json.put
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.addSongToFavorite
-import org.melodist.api.removeSongFromFavorite
 import org.melodist.api.getDailyRecommendDetail
 import org.melodist.api.getFavoriteSongsDetail
 import org.melodist.api.getGuessRecommendSongs
@@ -23,6 +22,7 @@ import org.melodist.api.getLyrics
 import org.melodist.api.getMillionRecommendDetail
 import org.melodist.api.getSongDiary
 import org.melodist.api.getSongListenRecords
+import org.melodist.api.removeSongFromFavorite
 import org.melodist.api.resolveSongId
 import org.melodist.api.search
 import org.melodist.api.searchAlbums

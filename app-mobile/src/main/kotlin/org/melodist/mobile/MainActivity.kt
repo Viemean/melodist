@@ -289,7 +289,9 @@ class MainActivity : ComponentActivity() {
                 if (targetUrl.isNotBlank()) {
                     lifecycleScope.launch(Dispatchers.Main) {
                         val navigator = org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
-                        val callbacks = org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks()
+                        val callbacks =
+                            org.melodist.mobile.ui.navigation
+                                .QqMusicLinkCallbacks()
                         navigator.openLink(
                             rawInput = targetUrl,
                             context = this@MainActivity,

@@ -47,8 +47,8 @@ import androidx.tv.material3.*
 import kotlinx.coroutines.CancellationException
 import org.melodist.model.AudioQualityTier
 import org.melodist.playback.PlaybackManager
-import org.melodist.tv.acr.AcrUiState
 import org.melodist.tv.acr.AcrTvViewModel
+import org.melodist.tv.acr.AcrUiState
 import org.melodist.tv.ui.components.AudioQualityDialog
 import org.melodist.tv.ui.components.BottomPlayerBar
 import org.melodist.tv.ui.components.Button
