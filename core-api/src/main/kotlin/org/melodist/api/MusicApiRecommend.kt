@@ -10,6 +10,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 import org.melodist.model.RecommendShelf
 import org.melodist.model.Song
+import java.util.Locale
 
 /**
  * 推荐与电台雷达扩展
@@ -20,6 +21,143 @@ data class DailyRecommendResult(
     val description: String = "",
     val songs: List<Song> = emptyList(),
 )
+
+@Serializable
+data class DailyRecommendHistoryDate(
+    val year: Int,
+    val month: Int,
+    val day: Int,
+    val isSet: Boolean = false,
+    val opTime: Long = 0L,
+) {
+    val label: String
+        get() = String.format(Locale.US, "%02d-%02d", month, day)
+
+    val fullDateLabel: String
+        get() = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+}
+
+@Serializable
+data class DailyRecommendHistoryResult(
+    val dates: List<DailyRecommendHistoryDate> = emptyList(),
+    val songs: List<Song> = emptyList(),
+)
+
+/**
+ * 获取“每日 30 首”往期回顾日期列表与指定日期的推荐歌曲。
+ *
+ * @param date 目标历史日期；为 `null` 时由服务端返回默认可回顾日期列表及最近一期歌曲
+ * @param dirId 推荐歌单目录 ID（每日 30 首默认为 202）
+ */
+suspend fun MusicApiService.getDailyRecommendHistory(
+    date: DailyRecommendHistoryDate? = null,
+    dirId: Int = 202,
+): DailyRecommendHistoryResult =
+    withContext(Dispatchers.IO) {
+        if (!UserSession.isLoggedIn) return@withContext DailyRecommendHistoryResult()
+        ensureMusicKeySafe()
+
+        val uin = UserSession.profile.uin.ifBlank { "0" }
+        val authst = UserSession.profile.musicKey
+        val loginType = UserSession.loginType
+
+        val paramObj =
+            buildJsonObject {
+                put("dirid", dirId)
+                put("tid", 0L)
+                if (date != null) {
+                    put(
+                        "spec",
+                        buildJsonObject {
+                            put("bSet", date.isSet)
+                            put("year", date.year)
+                            put("month", date.month)
+                            put("day", date.day)
+                        },
+                    )
+                }
+            }
+
+        val payload =
+            buildJsonObject {
+                put(
+                    "comm",
+                    buildJsonObject {
+                        put("ct", 11)
+                        put("cv", "13020508")
+                        put("v", "13020508")
+                        put("tmeAppID", "qqmusic")
+                        put("tmeLoginType", loginType)
+                        put("format", "json")
+                        put("uid", uin)
+                        put("qq", uin)
+                        put("authst", authst)
+                    },
+                )
+                put(
+                    "req_0",
+                    buildJsonObject {
+                        put("module", "music.srfDissInfo.aiHistory")
+                        put("method", "get_aiHistoryinfo")
+                        put("param", paramObj)
+                    },
+                )
+            }.toString()
+
+        try {
+            val respJson = postGateway(payload)
+            val data =
+                Json
+                    .parseToJsonElement(respJson)
+                    .jsonObject["req_0"]
+                    ?.jsonObject
+                    ?.get("data")
+                    ?.jsonObject
+                    ?: return@withContext DailyRecommendHistoryResult()
+
+            val dates =
+                data["items"]
+                    ?.jsonArray
+                    ?.mapNotNull { element ->
+                        val obj = element as? JsonObject ?: return@mapNotNull null
+                        val year = obj["year"]?.jsonPrimitive?.intOrNull ?: 0
+                        val month = obj["month"]?.jsonPrimitive?.intOrNull ?: 0
+                        val day = obj["day"]?.jsonPrimitive?.intOrNull ?: 0
+                        if (year <= 0 || month <= 0 || day <= 0) return@mapNotNull null
+                        val isSet = obj["bSet"]?.jsonPrimitive?.booleanOrNull ?: false
+                        val opTime = obj["optime"]?.jsonPrimitive?.longOrNull ?: 0L
+                        DailyRecommendHistoryDate(
+                            year = year,
+                            month = month,
+                            day = day,
+                            isSet = isSet,
+                            opTime = opTime,
+                        )
+                    }?.distinctBy { Triple(it.year, it.month, it.day) }
+                    ?.sortedWith(
+                        compareByDescending<DailyRecommendHistoryDate> { it.year }
+                            .thenByDescending { it.month }
+                            .thenByDescending { it.day },
+                    )
+                    ?: emptyList()
+
+            val songs =
+                data["songlist"]
+                    ?.jsonArray
+                    ?.mapNotNull { element ->
+                        val obj = element as? JsonObject ?: return@mapNotNull null
+                        val track = obj["track"] ?: obj
+                        MusicApiService.parseSongFromElement(track)
+                    }
+                    ?: emptyList()
+
+            DailyRecommendHistoryResult(dates = dates, songs = songs)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiRecommend", "getDailyRecommendHistory failed", e)
+            DailyRecommendHistoryResult()
+        }
+    }
 
 /**
  * 获取当前登录用户的个性化“每日推荐”详情（包含推荐描述文案与 30 首推荐歌曲）。
@@ -393,7 +531,8 @@ suspend fun MusicApiService.getGuessRecommendSongs(
                 if (addedInBatch == 0 && batch >= 2) break
             }
             result
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
             result
         }
     }
@@ -646,7 +785,8 @@ suspend fun MusicApiService.getRecommendFeed(
                 val detailedSongs =
                     try {
                         getTrackInfoBatch(songIds)
-                    } catch (_: Exception) {
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
                         emptyList()
                     }
 

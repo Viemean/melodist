@@ -69,7 +69,9 @@ internal object JsonCacheFileHelper {
             val keepName = "$prefix$keepDateStr.json"
             val files =
                 dir.listFiles { _, name ->
-                    name.startsWith(prefix) && name.endsWith(".json")
+                    if (!name.startsWith(prefix) || !name.endsWith(".json")) return@listFiles false
+                    val datePart = name.removePrefix(prefix).removeSuffix(".json")
+                    datePart.length == 8 && datePart.all(Char::isDigit)
                 } ?: return
             for (file in files) {
                 if (file.name != keepName) {
