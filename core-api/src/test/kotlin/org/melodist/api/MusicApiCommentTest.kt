@@ -236,4 +236,63 @@ class MusicApiCommentTest {
         assertNotNull(comment)
         assertEquals(2, comment?.replyCnt)
     }
+
+    @Test
+    fun `buildGetCmCountPayload builds song and album requests with optional count_ver`() {
+        val songPayload =
+            buildGetCmCountPayload(
+                bizType = 1,
+                bizId = 97773L,
+                cachedInfo = CommentCountInfo(count = 411001, countVer = "ver_123", countView = "40w+"),
+            )
+        assertTrue(songPayload.contains("\"module\":\"music.globalComment.CommentCountSrv\""))
+        assertTrue(songPayload.contains("\"method\":\"GetCmCount\""))
+        assertTrue(songPayload.contains("\"biz_id\":\"97773\""))
+        assertTrue(songPayload.contains("\"biz_type\":1"))
+        assertTrue(songPayload.contains("\"biz_sub_type\":2"))
+        assertTrue(songPayload.contains("\"count\":411001"))
+        assertTrue(songPayload.contains("\"count_ver\":\"ver_123\""))
+
+        val albumPayload = buildGetCmCountPayload(bizType = 2, bizId = 8220L)
+        assertTrue(albumPayload.contains("\"biz_id\":\"8220\""))
+        assertTrue(albumPayload.contains("\"biz_type\":2"))
+        assertFalse(albumPayload.contains("biz_sub_type"))
+        assertFalse(albumPayload.contains("count_ver"))
+    }
+
+    @Test
+    fun `parseCmCountResponse extracts count, countVer and countView`() {
+        val rawJson =
+            """
+            {
+              "code": 0,
+              "req": {
+                "code": 0,
+                "data": {
+                  "response": {
+                    "biz_type": 1,
+                    "biz_id": "97773",
+                    "biz_sub_type": 2,
+                    "count": 411001,
+                    "count_ver": "1796758486352833564",
+                    "count_view": "40w+",
+                    "icon_list": null
+                  },
+                  "cmTabType": 0
+                }
+              }
+            }
+            """.trimIndent()
+        val info = parseCmCountResponse(rawJson)
+        assertNotNull(info)
+        assertEquals(411001, info?.count)
+        assertEquals("1796758486352833564", info?.countVer)
+        assertEquals("40w+", info?.countView)
+    }
+
+    @Test
+    fun `parseCmCountResponse returns null on non-zero code or null response`() {
+        val errJson = """{"code":0,"req":{"code":1000,"data":{"response":null}}}"""
+        assertNull(parseCmCountResponse(errJson))
+    }
 }

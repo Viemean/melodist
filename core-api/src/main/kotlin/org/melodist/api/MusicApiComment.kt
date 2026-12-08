@@ -453,13 +453,19 @@ internal fun parseCommentElement(
     )
 }
 
+internal data class CommentCountInfo(
+    val count: Int,
+    val countVer: String = "",
+    val countView: String = "",
+)
+
 /**
- * 评论数全局内存缓存（会话级 LRU 缓存，加速长按菜单与详情页即时展示）。
+ * 评论数全局内存缓存（会话级缓存，加速长按菜单与详情页即时展示）。
  */
 object CommentCountCache {
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, CommentCountInfo>()
 
-    fun get(key: String): Int? = cache[key]
+    fun get(key: String): Int? = cache[key]?.count
 
     fun get(target: CommentTarget): Int? {
         val bizId = target.bizId
@@ -467,12 +473,24 @@ object CommentCountCache {
         return get("${target.bizType}_$bizId")
     }
 
+    internal fun getInfo(key: String): CommentCountInfo? = cache[key]
+
     fun put(
         key: String,
         count: Int,
     ) {
         if (key.isNotBlank() && count >= 0) {
-            cache[key] = count
+            val prev = cache[key]
+            cache[key] = CommentCountInfo(count = count, countVer = prev?.countVer.orEmpty(), countView = prev?.countView.orEmpty())
+        }
+    }
+
+    internal fun putInfo(
+        key: String,
+        info: CommentCountInfo,
+    ) {
+        if (key.isNotBlank() && info.count >= 0) {
+            cache[key] = info
         }
     }
 
@@ -496,6 +514,41 @@ object SongCommentCountCache {
     }
 }
 
+internal fun buildGetCmCountPayload(
+    bizType: Int,
+    bizId: Long,
+    cachedInfo: CommentCountInfo? = null,
+): String {
+    val requestObj =
+        buildJsonObject {
+            put("biz_id", bizId.toString())
+            put("biz_type", bizType)
+            if (bizType == 1) {
+                put("biz_sub_type", 2)
+            }
+            if (cachedInfo != null && cachedInfo.countVer.isNotBlank()) {
+                put("count", cachedInfo.count)
+                put("count_ver", cachedInfo.countVer)
+            }
+        }
+    return buildJsonObject {
+        putJsonObject("comm") {
+            put("cv", 4747474)
+            put("ct", 24)
+            put("format", "json")
+            put("platform", "yqq.json")
+            put("uin", 0)
+        }
+        putJsonObject("req") {
+            put("module", "music.globalComment.CommentCountSrv")
+            put("method", "GetCmCount")
+            putJsonObject("param") {
+                put("request", requestObj)
+            }
+        }
+    }.toString()
+}
+
 /**
  * 轻量获取目标的评论总数（仅拉取统计数值，不携带任何评论列表内容）。
  *
@@ -511,11 +564,32 @@ suspend fun MusicApiService.getCommentCount(
         val bizId = target.bizId
         if (bizId <= 0L) return@withContext null
         val cacheKey = "${target.bizType}_$bizId"
-        if (!forceRefresh) {
-            val cached = CommentCountCache.get(cacheKey)
-            if (cached != null) return@withContext cached
+        val cachedInfo = CommentCountCache.getInfo(cacheKey)
+        if (!forceRefresh && cachedInfo != null) {
+            return@withContext cachedInfo.count
         }
-        val payload =
+
+        // 优先使用新版 CommentCountSrv / GetCmCount
+        try {
+            val modernPayload =
+                buildGetCmCountPayload(
+                    bizType = target.bizType,
+                    bizId = bizId,
+                    cachedInfo = if (forceRefresh) cachedInfo else null,
+                )
+            val respJson = postGateway(modernPayload)
+            val info = parseCmCountResponse(respJson)
+            if (info != null) {
+                CommentCountCache.putInfo(cacheKey, info)
+                return@withContext info.count
+            }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            ApiLogger.w("MusicApiComment", "GetCmCount failed for target=$target, fallback to GetCommentCount", e)
+        }
+
+        // 降级回旧版 CommentRead / GetCommentCount
+        val legacyPayload =
             """
             {
                 "comm": {
@@ -541,7 +615,7 @@ suspend fun MusicApiService.getCommentCount(
             """.trimIndent()
 
         try {
-            val respJson = postGateway(payload)
+            val respJson = postGateway(legacyPayload)
             val count = parseCommentCountResponse(respJson)
             if (count != null) {
                 CommentCountCache.put(cacheKey, count)
@@ -571,18 +645,39 @@ suspend fun MusicApiService.getSongCommentCount(
     )
 
 /**
- * 解析评论计数网关响应 JSON。
+ * 解析新版 CommentCountSrv / GetCmCount 响应 JSON。
  */
-internal fun parseCommentCountResponse(responseStr: String): Int? {
+internal fun parseCmCountResponse(responseStr: String): CommentCountInfo? {
     return try {
-        val root = Json.parseToJsonElement(responseStr).jsonObject
-        val reqObj = root["req"]?.jsonObject ?: return null
+        val root = Json.parseToJsonElement(responseStr) as? JsonObject ?: return null
+        val reqObj = root["req"] as? JsonObject ?: return null
         val code = reqObj["code"]?.jsonPrimitive?.intOrNull ?: -1
         if (code != 0) return null
 
-        val dataObj = reqObj["data"]?.jsonObject ?: return null
-        val responseList = dataObj["response_list"]?.jsonArray
-        val firstItem = responseList?.firstOrNull()?.jsonObject
+        val dataObj = reqObj["data"] as? JsonObject ?: return null
+        val responseObj = dataObj["response"] as? JsonObject ?: return null
+        val count = responseObj["count"]?.jsonPrimitive?.intOrNull ?: return null
+        val countVer = responseObj["count_ver"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val countView = responseObj["count_view"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        CommentCountInfo(count = count, countVer = countVer, countView = countView)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * 解析旧版评论计数网关响应 JSON。
+ */
+internal fun parseCommentCountResponse(responseStr: String): Int? {
+    return try {
+        val root = Json.parseToJsonElement(responseStr) as? JsonObject ?: return null
+        val reqObj = root["req"] as? JsonObject ?: return null
+        val code = reqObj["code"]?.jsonPrimitive?.intOrNull ?: -1
+        if (code != 0) return null
+
+        val dataObj = reqObj["data"] as? JsonObject ?: return null
+        val responseList = dataObj["response_list"] as? JsonArray
+        val firstItem = responseList?.firstOrNull() as? JsonObject
         firstItem?.get("count")?.jsonPrimitive?.intOrNull
     } catch (_: Exception) {
         null
