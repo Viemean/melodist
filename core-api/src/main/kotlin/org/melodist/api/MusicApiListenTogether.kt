@@ -7,8 +7,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -21,6 +23,7 @@ import kotlinx.serialization.json.put
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Request
 import org.melodist.model.ListenTogetherHistoryRecord
+import org.melodist.model.ListenTogetherMember
 import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.model.ListenTogetherSpaceStats
 import org.melodist.model.ListenTogetherSyncState
@@ -38,6 +41,7 @@ suspend fun MusicApiService.createListenTogetherRoom(
     playlist: List<Song> = emptyList(),
     offsetMs: Long = 0L,
     playStatus: Int = 2,
+    playMode: Int = 0,
 ): ListenTogetherRoomInfo? =
     withContext(Dispatchers.IO) {
         val commJson = MusicApiService.buildAppCommJson()
@@ -65,7 +69,7 @@ suspend fun MusicApiService.createListenTogetherRoom(
                             buildJsonObject {
                                 put("fromTag", 0)
                                 put("playStatus", playStatus)
-                                put("playMode", 0)
+                                put("playMode", playMode)
                                 put("songOffset", offsetMs)
                                 put("seekTime", offsetMs)
                                 put("sourceType", 0)
@@ -129,6 +133,7 @@ suspend fun MusicApiService.createListenTogetherRoom(
                 currentSongTitle = songTitle,
                 usersCount = 1,
                 isValid = true,
+                playMode = playMode,
             )
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -263,18 +268,28 @@ internal fun parseHeartbeatResponse(
         songInfo?.get("mediaVersion")?.jsonPrimitive?.longOrNull
             ?: dataObj["mediaVersion"]?.jsonPrimitive?.longOrNull
             ?: 0L
+    val playMode = dataObj["playMode"]?.jsonPrimitive?.intOrNull ?: 0
+    val rawDurationText = dataObj["durationText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+    val durationText = cleanListenTogetherDurationText(rawDurationText)
     val usersArray = dataObj["users"]?.jsonArray
     val usersCount = usersArray?.size ?: 1
-    val userEncUins =
-        usersArray
-            ?.mapNotNull {
-                it.jsonObject["encryptUin"]?.jsonPrimitive?.contentOrNull
-            }.orEmpty()
+    val userEncUins = mutableListOf<String>()
+    val members = mutableListOf<ListenTogetherMember>()
     val userVipMap = mutableMapOf<String, Boolean>()
     usersArray?.forEach { userEl ->
-        val userObj = userEl.jsonObject
+        val userObj = userEl as? JsonObject ?: return@forEach
         val enc = userObj["encryptUin"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val nick = userObj["nick"]?.jsonPrimitive?.contentOrNull.orEmpty()
+        val headUrl = userObj["headUrl"]?.jsonPrimitive?.contentOrNull.orEmpty()
         if (enc.isNotBlank()) {
+            userEncUins.add(enc)
+            members.add(
+                ListenTogetherMember(
+                    encryptUin = enc,
+                    nick = nick,
+                    headUrl = headUrl,
+                ),
+            )
             val hasVipField =
                 userObj.containsKey("isVip") ||
                     userObj.containsKey("is_vip") ||
@@ -299,10 +314,13 @@ internal fun parseHeartbeatResponse(
         songOffsetMs = songOffsetMs,
         songPlayVersion = songPlayVersion,
         mediaVersion = mediaVersion,
+        playMode = playMode,
+        durationText = durationText,
         usersCount = usersCount,
         isRoomValid = true,
         userEncUins = userEncUins,
         userVipMap = userVipMap,
+        members = members,
     )
 }
 
@@ -472,15 +490,17 @@ suspend fun MusicApiService.getListenTogetherSongList(showId: String): List<Long
     }
 
 /**
- * 向上报房间歌曲播放控制操作（播放、暂停、进度跳转、切歌）。
+ * 向上报房间歌曲播放控制操作（播放、暂停、进度跳转、切歌、切换循环模式）。
  *
  * @param showId 房间唯一标识
- * @param cmd 指令码：1 全量队列同步，2 恢复播放，3 暂停，4 切歌，7 进度跳转
+ * @param cmd 指令码：1 全量队列同步，2 恢复播放，3 暂停，4 切歌，6 切换播放模式，7 进度跳转
  * @param songId 目标曲目 ID
  * @param songTitle 目标曲目名称
  * @param songIndex 目标曲目在播放列表中的索引
  * @param offsetMs 当前播放进度偏移（毫秒）
  * @param playlist 同步队列曲目列表（仅在 cmd = 1 时有效）
+ * @param playMode 播放循环模式（0: 列表循环, 1: 随机播放, 2: 单曲循环）
+ * @param mediaVersion 当前房间媒体版本号，用于防并发覆盖
  * @return 操作是否成功被服务端接收
  */
 suspend fun MusicApiService.sendListenTogetherSongOper(
@@ -491,6 +511,8 @@ suspend fun MusicApiService.sendListenTogetherSongOper(
     songIndex: Int = 0,
     offsetMs: Long = 0L,
     playlist: List<Song> = emptyList(),
+    playMode: Int = 0,
+    mediaVersion: Long = 0L,
 ): Boolean =
     withContext(Dispatchers.IO) {
         if (showId.isBlank()) return@withContext false
@@ -509,6 +531,10 @@ suspend fun MusicApiService.sendListenTogetherSongOper(
                             buildJsonObject {
                                 put("showID", showId)
                                 put("cmd", cmd)
+                                put("playMode", playMode)
+                                if (mediaVersion > 0L) {
+                                    put("mediaVersion", mediaVersion)
+                                }
                                 put("sourceType", 0)
                                 put("playlistType", 0)
                                 when (cmd) {
@@ -663,12 +689,21 @@ suspend fun MusicApiService.getListenTogetherRoomState(showId: String): ListenTo
             val users = (dataObj["users"] as? JsonArray) ?: JsonArray(emptyList())
 
             val creatorUin = roomInfo["createUin"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            val encUin = UserSession.profile.uin
-
+            val encUin = UserSession.profile.encryptedUin
+            val shareUrl =
+                buildString {
+                    append("https://i.y.qq.com/n2/m/share/listen_together/index.html?showid=")
+                    append(java.net.URLEncoder.encode(showId, "UTF-8"))
+                    append("&songid=0")
+                    if (encUin.isNotBlank()) {
+                        append("&share_encrypt_uin=")
+                        append(java.net.URLEncoder.encode(encUin, "UTF-8"))
+                    }
+                }
             ListenTogetherRoomInfo(
                 showId = showId,
                 creatorUin = creatorUin,
-                shareUrl = "https://i.y.qq.com/n2/m/share/listen_together/index.html?showid=$showId&songid=0&share_encrypt_uin=$encUin",
+                shareUrl = shareUrl,
                 usersCount = users.size,
                 isValid = isTogetherValid,
             )
@@ -690,83 +725,210 @@ suspend fun MusicApiService.getListenTogetherHistory(reqNum: Int = 50): List<Lis
         val commJson = MusicApiService.buildAppCommJson()
 
         val payload =
-            """
-            {
-              "comm": $commJson,
-              "req_hist": {
-                "module": "music.lightUGCRoom.LightUGCRoomDataRecordSvr",
-                "method": "GetLightUGCRoomHistory",
-                "param": { "reqNum": $reqNum }
-              }
-            }
-            """.trimIndent()
+            buildJsonObject {
+                put("comm", Json.parseToJsonElement(commJson))
+                put(
+                    "req_hist",
+                    buildJsonObject {
+                        put("module", "music.lightUGCRoom.LightUGCRoomDataRecordSvr")
+                        put("method", "GetLightUGCRoomHistory")
+                        put("param", buildJsonObject { put("reqNum", reqNum) })
+                    },
+                )
+            }.toString()
 
         try {
-            val responseStr = postAppGateway(payload)
-            val root = Json.parseToJsonElement(responseStr).jsonObject
-            val reqHist = root["req_hist"]?.jsonObject ?: return@withContext emptyList()
-            val code = reqHist["code"]?.jsonPrimitive?.intOrNull ?: -1
-            if (code != 0) return@withContext emptyList()
-
-            val dataObj = reqHist["data"]?.jsonObject ?: return@withContext emptyList()
-            val historyList =
-                (dataObj["historyList"] as? JsonArray)
-                    ?: (dataObj["records"] as? JsonArray)
-                    ?: (dataObj["roomList"] as? JsonArray)
-                    ?: return@withContext emptyList()
-
-            historyList.mapNotNull { itemElement ->
-                try {
-                    val itemObj = itemElement.jsonObject
-                    val showId = itemObj["showID"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                    val createTime = itemObj["createTime"]?.jsonPrimitive?.longOrNull ?: 0L
-                    val closeTime = itemObj["closeTime"]?.jsonPrimitive?.longOrNull ?: 0L
-                    val userObj = itemObj["user"]?.jsonObject
-                    val nick =
-                        userObj
-                            ?.get("nick")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            .orEmpty()
-                    val avatar =
-                        userObj
-                            ?.get("avatar")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            .orEmpty()
-                    val songObj = itemObj["songInfo"]?.jsonObject
-                    val songName =
-                        songObj
-                            ?.get("title")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            .orEmpty()
-                    val singer =
-                        songObj
-                            ?.get("singer")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            .orEmpty()
-
-                    ListenTogetherHistoryRecord(
-                        showId = showId,
-                        createTime = createTime,
-                        closeTime = closeTime,
-                        friendNick = nick,
-                        friendAvatar = avatar,
-                        lastSongName = songName,
-                        lastSinger = singer,
-                    )
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            val responseStr = postSignedGateway(payload)
+            parseListenTogetherHistoryResponse(responseStr)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiListenTogether", "getListenTogetherHistory failed", e)
             emptyList()
         }
     }
+
+/**
+ * 解析一起听历史房间记录响应。
+ */
+internal fun parseListenTogetherHistoryResponse(responseStr: String): List<ListenTogetherHistoryRecord> {
+    val root = Json.parseToJsonElement(responseStr).jsonObject
+    val reqHist = root["req_hist"]?.jsonObject ?: return emptyList()
+    val code = reqHist["code"]?.jsonPrimitive?.intOrNull ?: -1
+    if (code != 0) return emptyList()
+
+    val dataObj = reqHist["data"]?.jsonObject ?: return emptyList()
+    val historyList =
+        (dataObj["list"] as? JsonArray)
+            ?: (dataObj["historyList"] as? JsonArray)
+            ?: (dataObj["records"] as? JsonArray)
+            ?: (dataObj["roomList"] as? JsonArray)
+            ?: return emptyList()
+
+    return historyList.mapNotNull { itemElement ->
+        try {
+            val itemObj = itemElement.jsonObject
+            val dataId = itemObj["dataID"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val showId = itemObj["showID"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (dataId.isBlank() && showId.isBlank()) return@mapNotNull null
+
+            val startTime = itemObj["startTime"]?.jsonPrimitive?.longOrNull ?: 0L
+            val subText = itemObj["subText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val inviteText = itemObj["inviteText"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            val userObj = itemObj["user"]?.jsonObject
+            val friendEncUin =
+                userObj?.get("encUin")?.jsonPrimitive?.contentOrNull
+                    ?: userObj?.get("encryptUin")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+            val friendNick =
+                userObj?.get("nickname")?.jsonPrimitive?.contentOrNull
+                    ?: userObj?.get("nick")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+            val friendAvatar =
+                userObj?.get("avatar")?.jsonPrimitive?.contentOrNull
+                    ?: userObj?.get("headUrl")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+            val friendOnline = userObj?.get("online")?.jsonPrimitive?.booleanOrNull ?: false
+
+            ListenTogetherHistoryRecord(
+                dataId = dataId,
+                showId = showId,
+                startTime = startTime,
+                subText = subText,
+                inviteText = inviteText,
+                friendEncUin = friendEncUin,
+                friendNick = friendNick,
+                friendAvatar = friendAvatar,
+                friendOnline = friendOnline,
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}
+
+/**
+ * 删除指定的一起听历史记录条目。
+ *
+ * @param dataId 历史记录条目唯一标识
+ * @param deleteType 删除类型（1: 删除单条记录, 2: 清空全部）
+ * @return 是否删除成功
+ */
+suspend fun MusicApiService.deleteListenTogetherHistory(
+    dataId: String,
+    deleteType: Int = 1,
+): Boolean =
+    withContext(Dispatchers.IO) {
+        if (deleteType == 1 && dataId.isBlank()) return@withContext false
+        val commJson = MusicApiService.buildAppCommJson()
+        val payload =
+            buildJsonObject {
+                put("comm", Json.parseToJsonElement(commJson))
+                put(
+                    "req_del",
+                    buildJsonObject {
+                        put("module", "music.lightUGCRoom.LightUGCRoomDataRecordSvr")
+                        put("method", "DeleteLightUGCRoomHistory")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("dataID", dataId)
+                                put("deleteType", deleteType)
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postSignedGateway(payload)
+            val root = Json.parseToJsonElement(responseStr).jsonObject
+            val code =
+                root["req_del"]
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull ?: -1
+            if (code != 0) {
+                ApiLogger.w("MusicApiListenTogether", "deleteListenTogetherHistory failed code=$code deleteType=$deleteType")
+            }
+            code == 0
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListenTogether", "deleteListenTogetherHistory failed: dataId=$dataId", e)
+            false
+        }
+    }
+
+/**
+ * 同步一起听房间内的歌曲红心收藏状态。
+ *
+ * @param showId 房间唯一标识
+ * @param songId 歌曲数字 ID
+ * @param isCollect true 表示收藏，false 表示取消收藏
+ * @param songType 歌曲类型（默认 0）
+ * @return 服务端是否接收成功
+ */
+suspend fun MusicApiService.collectListenTogetherSong(
+    showId: String,
+    songId: Long,
+    isCollect: Boolean,
+    songType: Int = 0,
+): Boolean =
+    withContext(Dispatchers.IO) {
+        if (showId.isBlank() || songId <= 0L) return@withContext false
+        val commJson = MusicApiService.buildAppCommJson()
+        val oper = if (isCollect) 1 else 0
+        val payload =
+            buildJsonObject {
+                put("comm", Json.parseToJsonElement(commJson))
+                put(
+                    "req_collect",
+                    buildJsonObject {
+                        put("module", "music.lightUGCRoom.LightUGCRoomSongSvr")
+                        put("method", "CollectLightUGCRoomSong")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("showID", showId)
+                                put("songID", songId)
+                                put("songType", songType)
+                                put("oper", oper)
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postAppGateway(payload)
+            val root = Json.parseToJsonElement(responseStr).jsonObject
+            val code =
+                root["req_collect"]
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull ?: -1
+            code == 0
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListenTogether", "collectListenTogetherSong failed: showId=$showId, songId=$songId", e)
+            false
+        }
+    }
+
+private val DURATION_IMG_TAG_REGEX = Regex("""<img\b[^>]*>.*?</img>""", RegexOption.IGNORE_CASE)
+private val DURATION_ANY_TAG_REGEX = Regex("""<[^>]+>""")
+
+/**
+ * 清理一起听心跳返回的 `durationText` 富文本标记（例如 `<weListen>...</weListen><img>...</img>`）。
+ */
+internal fun cleanListenTogetherDurationText(raw: String): String {
+    if (raw.isBlank()) return ""
+    return raw
+        .replace(DURATION_IMG_TAG_REGEX, "")
+        .replace(DURATION_ANY_TAG_REGEX, "")
+        .trim()
+}
 
 /**
  * 从 URL 中解析一起听落地页参数。

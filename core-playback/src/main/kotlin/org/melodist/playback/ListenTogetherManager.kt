@@ -15,8 +15,11 @@ import kotlinx.coroutines.withContext
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
+import org.melodist.api.collectListenTogetherSong
 import org.melodist.api.createListenTogetherRoom
+import org.melodist.api.deleteListenTogetherHistory
 import org.melodist.api.fetchUserIsVip
+import org.melodist.api.getListenTogetherHistory
 import org.melodist.api.getListenTogetherSongList
 import org.melodist.api.getListenTogetherSpaceStats
 import org.melodist.api.getSongBySongId
@@ -26,6 +29,8 @@ import org.melodist.api.joinListenTogetherRoom
 import org.melodist.api.quitListenTogetherRoom
 import org.melodist.api.resolveListenTogetherShareTarget
 import org.melodist.api.sendListenTogetherSongOper
+import org.melodist.data.cache.MemoryCacheRegistry
+import org.melodist.model.ListenTogetherHistoryRecord
 import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.model.ListenTogetherSpaceStats
 import org.melodist.model.Song
@@ -44,7 +49,9 @@ object ListenTogetherManager {
     private val _isBothVip = MutableStateFlow(true)
     val isBothVip: StateFlow<Boolean> = _isBothVip.asStateFlow()
 
-    private val partnerVipCache = mutableMapOf<String, Boolean>()
+    private val partnerVipCache = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private var roomSyncJob: Job? = null
+    private var spaceStatsJob: Job? = null
     private val pendingPartnerVipFetches =
         java.util.concurrent.ConcurrentHashMap
             .newKeySet<String>()
@@ -60,6 +67,19 @@ object ListenTogetherManager {
 
     private val _spaceStats = MutableStateFlow<ListenTogetherSpaceStats?>(null)
     val spaceStats: StateFlow<ListenTogetherSpaceStats?> = _spaceStats.asStateFlow()
+
+    private const val HISTORY_CACHE_TTL_MS = 5 * 60 * 1000L
+    private val _historyRecords = MutableStateFlow<List<ListenTogetherHistoryRecord>>(emptyList())
+    val historyRecords: StateFlow<List<ListenTogetherHistoryRecord>> = _historyRecords.asStateFlow()
+
+    @Volatile
+    private var historyCacheAccountKey: String = ""
+
+    @Volatile
+    private var historyCachedAtMs: Long = 0L
+
+    @Volatile
+    private var hasLoadedHistoryOnce: Boolean = false
 
     private var lastFetchedStatsRoomId: String = ""
     private var lastStatsFetchTime: Long = 0L
@@ -110,11 +130,44 @@ object ListenTogetherManager {
     private var lastLocalActionTime: Long = 0L
     private var expectedPlayStatus: Int = -1
     private var expectedSongId: Long = 0L
+    private var expectedPlayMode: Int = -1
     private var isWaitingForGuestAutoPlay: Boolean = false
     private var lastSyncedPlaylistSongIds: List<Long> = emptyList()
     private var lastObservedMediaVersion: Long = 0L
+    private var lastObservedPlayMode: Int = -1
 
     init {
+        MemoryCacheRegistry.register(
+            name = "ListenTogetherHistory",
+            onClear = { clearHistoryCache() },
+        )
+
+        scope.launch {
+            PlaybackManager.loopMode.collect { mode ->
+                if (_currentRoom.value == null) return@collect
+                if (isSyncingFromRemote) return@collect
+                val roomMode = mode.toRoomPlayMode()
+                if (roomMode == lastObservedPlayMode) return@collect
+                lastObservedPlayMode = roomMode
+                expectedPlayMode = roomMode
+                handleLocalAction(cmd = 6)
+            }
+        }
+
+        scope.launch {
+            PlaybackManager.songFavoriteToggledEvent.collect { (song, isFav) ->
+                val room = _currentRoom.value ?: return@collect
+                if (song.songId <= 0L) return@collect
+                scope.launch(Dispatchers.IO) {
+                    apiService.collectListenTogetherSong(
+                        showId = room.showId,
+                        songId = song.songId,
+                        isCollect = isFav,
+                    )
+                }
+            }
+        }
+
         scope.launch {
             PlaybackManager.playlist.collect { newPlaylist ->
                 if (_currentRoom.value == null) return@collect
@@ -239,6 +292,9 @@ object ListenTogetherManager {
             }
         }
 
+        val currentPlayMode = PlaybackManager.loopMode.value.toRoomPlayMode()
+        val currentMediaVersion = lastObservedMediaVersion
+
         scope.launch(Dispatchers.IO) {
             try {
                 if (cmd == 2 && targetOffset > 0L) {
@@ -249,6 +305,8 @@ object ListenTogetherManager {
                         songTitle = targetTitle,
                         songIndex = targetIndex,
                         offsetMs = targetOffset,
+                        playMode = currentPlayMode,
+                        mediaVersion = currentMediaVersion,
                     )
                 }
                 apiService.sendListenTogetherSongOper(
@@ -259,6 +317,8 @@ object ListenTogetherManager {
                     songIndex = targetIndex,
                     offsetMs = targetOffset,
                     playlist = playlist,
+                    playMode = currentPlayMode,
+                    mediaVersion = currentMediaVersion,
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -287,17 +347,20 @@ object ListenTogetherManager {
             expectedPlayStatus = 0
             expectedSongId = currentSongId
 
+            val initialPlayMode = PlaybackManager.loopMode.value.toRoomPlayMode()
             val room =
                 apiService.createListenTogetherRoom(
                     song = song,
                     playlist = currentPlaylist,
                     offsetMs = currentOffsetMs,
                     playStatus = 2,
+                    playMode = initialPlayMode,
                 )
             if (room != null) {
                 selfCreatedRoomIds.add(room.showId)
                 _currentRoom.value = room
                 lastObservedSongId = currentSongId
+                lastObservedPlayMode = initialPlayMode
                 lastSyncedPlaylistSongIds = currentPlaylist.map { it.songId }
 
                 val targetIndex = currentPlaylist.indexOfFirst { it.songId == currentSongId }.coerceAtLeast(0)
@@ -311,6 +374,7 @@ object ListenTogetherManager {
                                 songTitle = song.name,
                                 songIndex = targetIndex,
                                 offsetMs = currentOffsetMs,
+                                playMode = initialPlayMode,
                             )
                         }
                         apiService.sendListenTogetherSongOper(
@@ -320,6 +384,7 @@ object ListenTogetherManager {
                             songTitle = song.name,
                             songIndex = targetIndex,
                             offsetMs = currentOffsetMs,
+                            playMode = initialPlayMode,
                         )
                     } catch (e: Exception) {
                         ApiLogger.w("ListenTogetherManager", "startRoom send sync oper failed", e)
@@ -380,57 +445,66 @@ object ListenTogetherManager {
                 }
 
                 // 进房后立即拉取房主的完整播放队列 (cmd=0)
-                scope.launch(Dispatchers.IO) {
-                    try {
-                        val state = apiService.heartbeatListenTogetherRoom(showId)
-                        val initialOffsetMs = state?.songOffsetMs ?: 0L
-                        val isHostPlaying = state?.playStatus == 1
+                roomSyncJob?.cancel()
+                roomSyncJob =
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            val state = apiService.heartbeatListenTogetherRoom(showId)
+                            if (_currentRoom.value?.showId != showId) return@launch
+                            val initialOffsetMs = state?.songOffsetMs ?: 0L
+                            val isHostPlaying = state?.playStatus == 1
 
-                        val songIds = apiService.getListenTogetherSongList(showId)
-                        if (songIds.isNotEmpty()) {
-                            val fullSongs = apiService.getSongsBySongIds(songIds)
-                            if (fullSongs.isNotEmpty()) {
+                            val songIds = apiService.getListenTogetherSongList(showId)
+                            if (_currentRoom.value?.showId != showId) return@launch
+                            if (songIds.isNotEmpty()) {
+                                val fullSongs = apiService.getSongsBySongIds(songIds)
+                                if (fullSongs.isNotEmpty()) {
+                                    withContext(Dispatchers.Main) {
+                                        if (_currentRoom.value?.showId != showId) return@withContext
+                                        isSyncingFromRemote = true
+                                        try {
+                                            lastSyncedPlaylistSongIds = fullSongs.map { it.songId }
+                                            lastObservedMediaVersion = state?.mediaVersion ?: 0L
+                                            val targetIdx = fullSongs.indexOfFirst { it.songId == initialSongId }.coerceAtLeast(0)
+                                            PlaybackManager.setPlaylist(
+                                                songs = fullSongs,
+                                                startIndex = targetIdx,
+                                                initialSeekToMs = initialOffsetMs,
+                                            )
+                                            if (!isHostPlaying) {
+                                                PlaybackManager.pause()
+                                            }
+                                        } finally {
+                                            isSyncingFromRemote = false
+                                        }
+                                    }
+                                    return@launch
+                                }
+                            }
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            ApiLogger.w("ListenTogetherManager", "Fetch room songList error", e)
+                        }
+
+                        // 回退方案：若无法获取全量队列，仅起播当前单曲
+                        if (_currentRoom.value?.showId == showId &&
+                            initialSongId > 0L &&
+                            initialSongId != PlaybackManager.currentSong.value?.songId
+                        ) {
+                            val song = apiService.getSongBySongId(initialSongId)
+                            if (song != null) {
                                 withContext(Dispatchers.Main) {
+                                    if (_currentRoom.value?.showId != showId) return@withContext
                                     isSyncingFromRemote = true
                                     try {
-                                        val targetIdx = fullSongs.indexOfFirst { it.songId == initialSongId }.coerceAtLeast(0)
-                                        PlaybackManager.setPlaylist(
-                                            songs = fullSongs,
-                                            startIndex = targetIdx,
-                                            initialSeekToMs = initialOffsetMs,
-                                        )
-                                        if (!isHostPlaying) {
-                                            PlaybackManager.pause()
-                                        }
-                                        lastSyncedPlaylistSongIds = fullSongs.map { it.songId }
-                                        lastObservedMediaVersion = state?.mediaVersion ?: 0L
+                                        PlaybackManager.playSong(song)
                                     } finally {
                                         isSyncingFromRemote = false
                                     }
                                 }
-                                return@launch
-                            }
-                        }
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        ApiLogger.w("ListenTogetherManager", "Fetch room songList error", e)
-                    }
-
-                    // 回退方案：若无法获取全量队列，仅起播当前单曲
-                    if (initialSongId > 0L && initialSongId != PlaybackManager.currentSong.value?.songId) {
-                        val song = apiService.getSongBySongId(initialSongId)
-                        if (song != null) {
-                            withContext(Dispatchers.Main) {
-                                isSyncingFromRemote = true
-                                try {
-                                    PlaybackManager.playSong(song)
-                                } finally {
-                                    isSyncingFromRemote = false
-                                }
                             }
                         }
                     }
-                }
 
                 startHeartbeatSync(showId)
                 Result.success(Unit)
@@ -446,22 +520,33 @@ object ListenTogetherManager {
         }
     }
 
-    /**
-     * 主动退出当前一起听房间并停止心跳。
-     */
-    fun leaveRoom() {
-        val room = _currentRoom.value ?: return
+    private fun resetRoomRuntimeState() {
+        roomSyncJob?.cancel()
+        roomSyncJob = null
+        spaceStatsJob?.cancel()
+        spaceStatsJob = null
         isWaitingForGuestAutoPlay = false
-        stopHeartbeatSync()
         _currentRoom.value = null
         resetSpaceStats()
         lastObservedSongId = 0L
         lastLocalActionTime = 0L
         expectedPlayStatus = -1
         expectedSongId = 0L
+        expectedPlayMode = -1
         lastSyncedPlaylistSongIds = emptyList()
         lastObservedMediaVersion = 0L
+        lastObservedPlayMode = -1
+        invalidateHistoryFreshness()
         PlaybackManager.resetListenTogetherTrialState()
+    }
+
+    /**
+     * 主动退出当前一起听房间并停止心跳。
+     */
+    fun leaveRoom() {
+        val room = _currentRoom.value ?: return
+        stopHeartbeatSync()
+        resetRoomRuntimeState()
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -488,8 +573,7 @@ object ListenTogetherManager {
                             consecutiveFailures++
                             if (consecutiveFailures >= 5) {
                                 ApiLogger.w("ListenTogetherManager", "Heartbeat failed $consecutiveFailures consecutive times, closing room $showId")
-                                resetSpaceStats()
-                                _currentRoom.value = null
+                                resetRoomRuntimeState()
                                 break
                             }
                             delay(1500)
@@ -505,24 +589,52 @@ object ListenTogetherManager {
                         // 房间已解散或关闭
                         if (!state.isRoomValid) {
                             ApiLogger.i("ListenTogetherManager", "Room $showId has been closed by host/server")
-                            resetSpaceStats()
-                            _currentRoom.value = null
+                            resetRoomRuntimeState()
                             break
                         }
 
-                        // 更新房间成员数
+                        // 更新房间成员、时长文案与播放模式元数据，成员按本人优先与 encryptUin 排序
+                        val myEncForOrder = UserSession.profileFlow.value.encryptedUin
+                        val orderedMembers =
+                            state.members.sortedWith(
+                                compareByDescending<org.melodist.model.ListenTogetherMember> {
+                                    myEncForOrder.isNotBlank() && it.encryptUin == myEncForOrder
+                                }.thenBy { it.encryptUin },
+                            )
                         _currentRoom.value?.let { current ->
                             val oldUsersCount = current.usersCount
-                            if (current.usersCount != state.usersCount) {
-                                _currentRoom.value = current.copy(usersCount = state.usersCount)
+                            if (current.usersCount != state.usersCount ||
+                                current.members != orderedMembers ||
+                                current.durationText != state.durationText ||
+                                current.playMode != state.playMode
+                            ) {
+                                _currentRoom.value =
+                                    current.copy(
+                                        usersCount = state.usersCount,
+                                        members = orderedMembers,
+                                        durationText = state.durationText,
+                                        playMode = state.playMode,
+                                    )
                             }
                             if (isWaitingForGuestAutoPlay && oldUsersCount < 2 && state.usersCount >= 2) {
-                                ApiLogger.i("ListenTogetherManager", "Guest joined, auto-resuming playback (users=${state.usersCount})")
                                 isWaitingForGuestAutoPlay = false
-                                lastLocalActionTime = System.currentTimeMillis()
-                                expectedPlayStatus = 1
-                                withContext(Dispatchers.Main) {
-                                    PlaybackManager.play()
+                                val serverSwitchedSong =
+                                    state.currentSongId > 0L && state.currentSongId != lastObservedSongId
+                                if (serverSwitchedSong) {
+                                    ApiLogger.i(
+                                        "ListenTogetherManager",
+                                        "Guest joined and server switched song ($lastObservedSongId -> ${state.currentSongId}), syncing host",
+                                    )
+                                    expectedSongId = 0L
+                                    expectedPlayStatus = -1
+                                    lastLocalActionTime = 0L
+                                } else {
+                                    ApiLogger.i("ListenTogetherManager", "Guest joined, auto-resuming playback (users=${state.usersCount})")
+                                    lastLocalActionTime = System.currentTimeMillis()
+                                    expectedPlayStatus = 1
+                                    withContext(Dispatchers.Main) {
+                                        PlaybackManager.play()
+                                    }
                                 }
                             }
                         }
@@ -581,6 +693,26 @@ object ListenTogetherManager {
                         val now = System.currentTimeMillis()
                         val isWithinActionWindow = (now - lastLocalActionTime) < 3000L
 
+                        // 对齐循环播放模式
+                        if (isWithinActionWindow && expectedPlayMode != -1) {
+                            if (state.playMode == expectedPlayMode) {
+                                expectedPlayMode = -1
+                            }
+                        } else if (state.playMode != lastObservedPlayMode) {
+                            lastObservedPlayMode = state.playMode
+                            val targetLoopMode = state.playMode.toPlaybackLoopMode()
+                            if (targetLoopMode != null && PlaybackManager.loopMode.value != targetLoopMode) {
+                                withContext(Dispatchers.Main) {
+                                    isSyncingFromRemote = true
+                                    try {
+                                        PlaybackManager.setLoopMode(targetLoopMode)
+                                    } finally {
+                                        isSyncingFromRemote = false
+                                    }
+                                }
+                            }
+                        }
+
                         // 对齐切歌与全量歌单
                         if (state.currentSongId > 0L) {
                             val isMediaVersionChanged =
@@ -630,50 +762,57 @@ object ListenTogetherManager {
                                             "ListenTogetherManager",
                                             "Remote playlist changed or song missing, syncing full playlist from server (songId=${state.currentSongId})",
                                         )
-                                        scope.launch(Dispatchers.IO) {
-                                            try {
-                                                val songIds = apiService.getListenTogetherSongList(showId)
-                                                if (songIds.isNotEmpty()) {
-                                                    val fullSongs = apiService.getSongsBySongIds(songIds)
-                                                    if (fullSongs.isNotEmpty()) {
+                                        roomSyncJob?.cancel()
+                                        roomSyncJob =
+                                            scope.launch(Dispatchers.IO) {
+                                                try {
+                                                    val songIds = apiService.getListenTogetherSongList(showId)
+                                                    if (_currentRoom.value?.showId != showId) return@launch
+                                                    if (songIds.isNotEmpty()) {
+                                                        val fullSongs = apiService.getSongsBySongIds(songIds)
+                                                        if (fullSongs.isNotEmpty()) {
+                                                            withContext(Dispatchers.Main) {
+                                                                if (_currentRoom.value?.showId != showId) return@withContext
+                                                                isSyncingFromRemote = true
+                                                                try {
+                                                                    lastSyncedPlaylistSongIds = fullSongs.map { it.songId }
+                                                                    val targetIdx = fullSongs.indexOfFirst { it.songId == state.currentSongId }.coerceAtLeast(0)
+                                                                    PlaybackManager.setPlaylist(
+                                                                        songs = fullSongs,
+                                                                        startIndex = targetIdx,
+                                                                        initialSeekToMs = state.songOffsetMs,
+                                                                    )
+                                                                    if (state.playStatus != 1) {
+                                                                        PlaybackManager.pause()
+                                                                    }
+                                                                } finally {
+                                                                    isSyncingFromRemote = false
+                                                                }
+                                                            }
+                                                            return@launch
+                                                        }
+                                                    }
+                                                } catch (e: Exception) {
+                                                    if (e is CancellationException) throw e
+                                                    ApiLogger.w("ListenTogetherManager", "Fetch remote playlist error", e)
+                                                }
+
+                                                // 回退：如果拉取全量歌单失败，仅起播当前单曲
+                                                if (_currentRoom.value?.showId == showId) {
+                                                    val targetSong = apiService.getSongBySongId(state.currentSongId)
+                                                    if (targetSong != null) {
                                                         withContext(Dispatchers.Main) {
+                                                            if (_currentRoom.value?.showId != showId) return@withContext
                                                             isSyncingFromRemote = true
                                                             try {
-                                                                val targetIdx = fullSongs.indexOfFirst { it.songId == state.currentSongId }.coerceAtLeast(0)
-                                                                PlaybackManager.setPlaylist(
-                                                                    songs = fullSongs,
-                                                                    startIndex = targetIdx,
-                                                                    initialSeekToMs = state.songOffsetMs,
-                                                                )
-                                                                if (state.playStatus != 1) {
-                                                                    PlaybackManager.pause()
-                                                                }
-                                                                lastSyncedPlaylistSongIds = fullSongs.map { it.songId }
+                                                                PlaybackManager.playSong(targetSong, seekToMs = state.songOffsetMs)
                                                             } finally {
                                                                 isSyncingFromRemote = false
                                                             }
                                                         }
-                                                        return@launch
-                                                    }
-                                                }
-                                            } catch (e: Exception) {
-                                                if (e is CancellationException) throw e
-                                                ApiLogger.w("ListenTogetherManager", "Fetch remote playlist error", e)
-                                            }
-
-                                            // 回退：如果拉取全量歌单失败，仅起播当前单曲
-                                            val targetSong = apiService.getSongBySongId(state.currentSongId)
-                                            if (targetSong != null) {
-                                                withContext(Dispatchers.Main) {
-                                                    isSyncingFromRemote = true
-                                                    try {
-                                                        PlaybackManager.playSong(targetSong, seekToMs = state.songOffsetMs)
-                                                    } finally {
-                                                        isSyncingFromRemote = false
                                                     }
                                                 }
                                             }
-                                        }
                                     }
                                 }
                             }
@@ -758,6 +897,104 @@ object ListenTogetherManager {
     suspend fun resolveRoomTarget(rawText: String): Triple<String, String, Long> = apiService.resolveListenTogetherShareTarget(rawText)
 
     /**
+     * 当前账号是否已有内存中的一起听历史缓存。
+     */
+    fun hasHistoryCache(): Boolean {
+        ensureHistoryCacheAccount()
+        return hasLoadedHistoryOnce
+    }
+
+    /**
+     * 拉取或刷新当前账号的历史一起听房间记录（支持内存 SWR 缓存）。
+     */
+    suspend fun getHistory(
+        reqNum: Int = 50,
+        forceRefresh: Boolean = false,
+    ): List<ListenTogetherHistoryRecord> {
+        val accountKey = ensureHistoryCacheAccount()
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && hasLoadedHistoryOnce && historyCachedAtMs > 0L && (now - historyCachedAtMs) < HISTORY_CACHE_TTL_MS) {
+            return _historyRecords.value
+        }
+        val fetched = apiService.getListenTogetherHistory(reqNum)
+        if (currentHistoryAccountKey() == accountKey) {
+            _historyRecords.value = fetched
+            historyCachedAtMs = System.currentTimeMillis()
+            hasLoadedHistoryOnce = true
+        }
+        return _historyRecords.value
+    }
+
+    /**
+     * 批量删除指定的一起听历史记录条目，乐观更新内存缓存并在失败时回滚未删除条目。
+     *
+     * @return 成功删除的条目数量
+     */
+    suspend fun deleteHistoryItems(dataIds: List<String>): Int {
+        val targetIds = dataIds.filter { it.isNotBlank() }.distinct()
+        if (targetIds.isEmpty()) return 0
+        ensureHistoryCacheAccount()
+        val snapshot = _historyRecords.value
+        val targetSet = targetIds.toSet()
+        _historyRecords.value = snapshot.filterNot { it.dataId in targetSet }
+
+        val deletedIds = mutableSetOf<String>()
+        for (id in targetIds) {
+            if (apiService.deleteListenTogetherHistory(id)) {
+                deletedIds.add(id)
+            }
+        }
+        if (deletedIds.size < targetIds.size) {
+            val failedSet = targetSet - deletedIds
+            _historyRecords.value = snapshot.filterNot { it.dataId in deletedIds }
+            ApiLogger.w("ListenTogetherManager", "deleteHistoryItems partial/failed: failedCount=${failedSet.size}")
+        }
+        return deletedIds.size
+    }
+
+    private fun currentHistoryAccountKey(): String {
+        val profile = UserSession.profileFlow.value
+        return profile.uin.ifBlank { profile.encryptedUin }
+    }
+
+    private fun ensureHistoryCacheAccount(): String {
+        val key = currentHistoryAccountKey()
+        if (key != historyCacheAccountKey) {
+            historyCacheAccountKey = key
+            _historyRecords.value = emptyList()
+            historyCachedAtMs = 0L
+            hasLoadedHistoryOnce = false
+        }
+        return key
+    }
+
+    private fun invalidateHistoryFreshness() {
+        historyCachedAtMs = 0L
+    }
+
+    private fun clearHistoryCache() {
+        historyCacheAccountKey = ""
+        _historyRecords.value = emptyList()
+        historyCachedAtMs = 0L
+        hasLoadedHistoryOnce = false
+    }
+
+    private fun PlaybackLoopMode.toRoomPlayMode(): Int =
+        when (this) {
+            PlaybackLoopMode.ListRepeat -> 0
+            PlaybackLoopMode.Shuffle -> 1
+            PlaybackLoopMode.SingleRepeat -> 2
+        }
+
+    private fun Int.toPlaybackLoopMode(): PlaybackLoopMode? =
+        when (this) {
+            0 -> PlaybackLoopMode.ListRepeat
+            1 -> PlaybackLoopMode.Shuffle
+            2 -> PlaybackLoopMode.SingleRepeat
+            else -> null
+        }
+
+    /**
      * 异步拉取并更新好友空间统计数据。
      *
      * @param showId 房间唯一标识
@@ -774,15 +1011,22 @@ object ListenTogetherManager {
         if (!force && lastFetchedStatsRoomId == showId && _spaceStats.value != null && (now - lastStatsFetchTime) < 120_000L) {
             return
         }
-        scope.launch(Dispatchers.IO) {
-            val selfEnc = UserSession.profileFlow.value.encryptedUin
-            val stats = apiService.getListenTogetherSpaceStats(showId, partnerEncUin, selfEnc)
-            if (stats != null) {
-                lastFetchedStatsRoomId = showId
-                lastStatsFetchTime = System.currentTimeMillis()
-                _spaceStats.value = stats
+        if (spaceStatsJob?.isActive == true) return
+        spaceStatsJob =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    val selfEnc = UserSession.profileFlow.value.encryptedUin
+                    val stats = apiService.getListenTogetherSpaceStats(showId, partnerEncUin, selfEnc)
+                    if (stats != null && _currentRoom.value?.showId == showId) {
+                        lastFetchedStatsRoomId = showId
+                        lastStatsFetchTime = System.currentTimeMillis()
+                        _spaceStats.value = stats
+                    }
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    ApiLogger.w("ListenTogetherManager", "fetchSpaceStats failed", e)
+                }
             }
-        }
     }
 
     /**

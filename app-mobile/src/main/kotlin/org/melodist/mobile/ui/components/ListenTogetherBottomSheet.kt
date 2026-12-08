@@ -5,24 +5,31 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Send
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.*
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
@@ -30,6 +37,7 @@ import org.melodist.api.sendPrivateMessage
 import org.melodist.model.MessageRelationUser
 import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
+import org.melodist.playback.PlaybackManager
 
 /**
  * 一起听房间状态与交互底部弹窗。
@@ -52,11 +60,14 @@ fun ListenTogetherBottomSheet(
         )
 
     val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
+    val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
+    val displaySong = if (currentRoom != null) (currentPlayingSong ?: song) else song
     val isJoining by ListenTogetherManager.isJoining.collectAsState()
     val spaceStats by ListenTogetherManager.spaceStats.collectAsState()
 
     var isCreatingRoom by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
+    var showHistorySheet by remember { mutableStateOf(false) }
     var showFriendPickerSheet by remember { mutableStateOf(false) }
     var pendingSendTarget by remember { mutableStateOf<MessageRelationUser?>(null) }
     var isSendingInvite by remember { mutableStateOf(false) }
@@ -98,20 +109,38 @@ fun ListenTogetherBottomSheet(
                     )
                 }
 
-                if (currentRoom != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     FilledTonalButton(
-                        onClick = {
-                            ListenTogetherManager.leaveRoom()
-                            Toast.makeText(context, "已退出一起听", Toast.LENGTH_SHORT).show()
-                        },
-                        colors =
-                            ButtonDefaults.filledTonalButtonColors(
-                                containerColor = MaterialTheme.colorScheme.errorContainer,
-                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                            ),
+                        onClick = { showHistorySheet = true },
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
-                        Text("退出房间", style = MaterialTheme.typography.labelMedium)
+                        Icon(
+                            imageVector = Icons.Rounded.History,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("历史记录", style = MaterialTheme.typography.labelMedium)
+                    }
+
+                    if (currentRoom != null) {
+                        FilledTonalButton(
+                            onClick = {
+                                ListenTogetherManager.leaveRoom()
+                                Toast.makeText(context, "已退出一起听", Toast.LENGTH_SHORT).show()
+                            },
+                            colors =
+                                ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Text("退出房间", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
                 }
             }
@@ -129,10 +158,10 @@ fun ListenTogetherBottomSheet(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     AlbumArtImage(
-                        coverUrl = song.thumbnailCoverUrl,
-                        candidates = song.thumbnailCandidates,
-                        songMid = song.songMid,
-                        contentDescription = song.name,
+                        coverUrl = displaySong.thumbnailCoverUrl,
+                        candidates = displaySong.thumbnailCandidates,
+                        songMid = displaySong.songMid,
+                        contentDescription = displaySong.name,
                         shape = RoundedCornerShape(10.dp),
                         elevation = 2.dp,
                         placeholderIconSize = 22.dp,
@@ -146,7 +175,7 @@ fun ListenTogetherBottomSheet(
                         verticalArrangement = Arrangement.Center,
                     ) {
                         Text(
-                            text = song.name,
+                            text = displaySong.name,
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -155,10 +184,10 @@ fun ListenTogetherBottomSheet(
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         val subtitleText =
-                            if (song.album.isNotBlank()) {
-                                "${song.singer.ifBlank { "未知歌手" }} • ${song.album}"
+                            if (displaySong.album.isNotBlank()) {
+                                "${displaySong.singer.ifBlank { "未知歌手" }} • ${displaySong.album}"
                             } else {
-                                song.singer.ifBlank { "未知歌手" }
+                                displaySong.singer.ifBlank { "未知歌手" }
                             }
                         Text(
                             text = subtitleText,
@@ -203,6 +232,52 @@ fun ListenTogetherBottomSheet(
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        if (activeRoom.members.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                activeRoom.members.take(4).forEach { member ->
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Box(
+                                            modifier =
+                                                Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            if (member.headUrl.isNotBlank()) {
+                                                AsyncImage(
+                                                    model = member.headUrl,
+                                                    contentDescription = member.nick,
+                                                    contentScale = ContentScale.Crop,
+                                                    modifier = Modifier.fillMaxSize(),
+                                                )
+                                            } else {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Person,
+                                                    contentDescription = null,
+                                                    modifier = Modifier.size(14.dp),
+                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            text = member.nick.ifBlank { "好友" },
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -350,6 +425,21 @@ fun ListenTogetherBottomSheet(
         }
     }
 
+    if (showHistorySheet) {
+        ListenTogetherHistorySheet(
+            onDismiss = { showHistorySheet = false },
+            onInviteFriend = { record ->
+                showHistorySheet = false
+                pendingSendTarget =
+                    MessageRelationUser(
+                        encryptUin = record.friendEncUin,
+                        nick = record.friendNick,
+                        avatarUrl = record.friendAvatar,
+                    )
+            },
+        )
+    }
+
     if (showFriendPickerSheet) {
         RelationUserPickerSheet(
             title = "发送一起听给好友",
@@ -371,7 +461,7 @@ fun ListenTogetherBottomSheet(
                 }
             },
             title = { Text("发送一起听邀请") },
-            text = { Text("确认将《${song.name}》的一起听邀请发送给「$displayNick」吗？") },
+            text = { Text("确认将《${displaySong.name}》的一起听邀请发送给「$displayNick」吗？") },
             confirmButton = {
                 TextButton(
                     enabled = !isSendingInvite,
@@ -381,7 +471,7 @@ fun ListenTogetherBottomSheet(
                             try {
                                 val room =
                                     currentRoom
-                                        ?: ListenTogetherManager.startRoom(song).getOrElse { err ->
+                                        ?: ListenTogetherManager.startRoom(displaySong).getOrElse { err ->
                                             Toast.makeText(context, "创建房间失败: ${err.message}", Toast.LENGTH_SHORT).show()
                                             return@launch
                                         }
@@ -390,9 +480,9 @@ fun ListenTogetherBottomSheet(
                                 val ok =
                                     apiService.sendPrivateMessage(
                                         userId = targetUser.encryptUin,
-                                        title = "快来跟我一起听《${song.name}》",
+                                        title = "快来跟我一起听《${displaySong.name}》",
                                         content = "${senderNick}正在等你",
-                                        picUrl = song.coverUrl.ifBlank { profile.effectiveAvatarUrl },
+                                        picUrl = displaySong.coverUrl.ifBlank { profile.effectiveAvatarUrl },
                                         url = room.shareUrl,
                                     )
                                 if (ok) {

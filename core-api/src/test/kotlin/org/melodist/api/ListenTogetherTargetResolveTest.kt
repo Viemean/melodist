@@ -163,6 +163,84 @@ class ListenTogetherTargetResolveTest {
     }
 
     @Test
+    fun `test parse heartbeat extracts playMode durationText and member profiles`() {
+        val jsonStr =
+            """
+            {
+                "code": 0,
+                "req_hb": {
+                    "code": 0,
+                    "data": {
+                        "mediaVersion": 5,
+                        "playMode": 2,
+                        "durationText": "<weListen>我们一起听了640分钟</weListen><img>https://y.qq.com/music/common/upload/light_UGC_picture/4034877.png</img>",
+                        "songInfo": {
+                            "playingSongInfo": { "songID": 2002, "title": "Mock Track" },
+                            "playStatus": 1,
+                            "songOffset": 12000,
+                            "songPlayVersion": 3
+                        },
+                        "users": [
+                            {"encryptUin": "mock_u1", "nick": "Alice", "headUrl": "https://example.com/a.png"},
+                            {"encryptUin": "mock_u2", "nick": "Bob", "headUrl": "https://example.com/b.png"}
+                        ]
+                    }
+                }
+            }
+            """.trimIndent()
+        val state = requireNotNull(parseHeartbeatResponse(jsonStr, "LUGC_MOCK_ROOM"))
+        assertEquals(5L, state.mediaVersion)
+        assertEquals(2, state.playMode)
+        assertEquals("我们一起听了640分钟", state.durationText)
+        assertEquals(2, state.members.size)
+        assertEquals("Alice", state.members[0].nick)
+        assertEquals("https://example.com/a.png", state.members[0].headUrl)
+        assertEquals("Bob", state.members[1].nick)
+    }
+
+    @Test
+    fun `test parse listen together history response`() {
+        val jsonStr =
+            """
+            {
+                "code": 0,
+                "req_hist": {
+                    "code": 0,
+                    "data": {
+                        "list": [
+                            {
+                                "showID": "LUGC_MOCK_HIST_1",
+                                "dataID": "DATA_001",
+                                "startTime": 1796560635,
+                                "subText": "20:37 | 听了6分钟，1首歌",
+                                "inviteText": "邀请",
+                                "user": {
+                                    "encUin": "mock_friend_enc",
+                                    "nickname": "FriendA",
+                                    "avatar": "https://example.com/f.png",
+                                    "online": true
+                                }
+                            }
+                        ]
+                    }
+                }
+            }
+            """.trimIndent()
+        val records = parseListenTogetherHistoryResponse(jsonStr)
+        assertEquals(1, records.size)
+        val rec = records.first()
+        assertEquals("DATA_001", rec.dataId)
+        assertEquals("LUGC_MOCK_HIST_1", rec.showId)
+        assertEquals(1796560635L, rec.startTime)
+        assertEquals("20:37 | 听了6分钟，1首歌", rec.subText)
+        assertEquals("邀请", rec.inviteText)
+        assertEquals("mock_friend_enc", rec.friendEncUin)
+        assertEquals("FriendA", rec.friendNick)
+        assertEquals("https://example.com/f.png", rec.friendAvatar)
+        assertEquals(true, rec.friendOnline)
+    }
+
+    @Test
     fun `test parse comment count response`() {
         val jsonStr =
             """
