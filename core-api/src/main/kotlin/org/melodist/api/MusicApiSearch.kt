@@ -7,6 +7,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -19,6 +20,10 @@ import kotlinx.serialization.json.put
 import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
+import org.melodist.model.SmartBoxDirectItem
+import org.melodist.model.SmartBoxDirectType
+import org.melodist.model.SmartBoxHintItem
+import org.melodist.model.SmartBoxResult
 import org.melodist.model.Song
 import org.melodist.model.SongSearchItem
 import org.melodist.model.SongSearchPageResult
@@ -78,9 +83,9 @@ internal fun parseMobileSongSearchData(
     val correctedQuery =
         (body["qc"] as? JsonArray)
             ?.firstOrNull()
-            ?.jsonObject
+            ?.let { it as? JsonObject }
             ?.get("word")
-            ?.jsonPrimitive
+            ?.let { it as? JsonPrimitive }
             ?.contentOrNull
             ?.let(::stripSearchHighlight)
             ?.trim()
@@ -127,6 +132,7 @@ private suspend fun MusicApiService.executeDesktopSongSearch(
     query: String,
     page: Int,
     pageSize: Int,
+    disableCorrection: Boolean = false,
 ): SongSearchPageResult {
     val payload =
         buildJsonObject {
@@ -142,6 +148,9 @@ private suspend fun MusicApiService.executeDesktopSongSearch(
                             put("page_num", page)
                             put("num_per_page", pageSize)
                             put("search_type", 0)
+                            put("grp", 1)
+                            put("highlight", 0)
+                            put("nqc_flag", if (disableCorrection) 1 else 0)
                         },
                     )
                 },
@@ -149,9 +158,9 @@ private suspend fun MusicApiService.executeDesktopSongSearch(
         }.toString()
     val respJson = postAg1Gateway(payload)
     val root = Json.parseToJsonElement(respJson).jsonObject
-    val svc = root[SEARCH_MODULE]?.jsonObject ?: return SongSearchPageResult()
-    if ((svc["code"]?.jsonPrimitive?.intOrNull ?: -1) != 0) return SongSearchPageResult()
-    return parseMobileSongSearchData(svc["data"]?.jsonObject, pageSize)
+    val svc = root[SEARCH_MODULE] as? JsonObject ?: return SongSearchPageResult()
+    if (((svc["code"] as? JsonPrimitive)?.intOrNull ?: -1) != 0) return SongSearchPageResult()
+    return parseMobileSongSearchData(svc["data"] as? JsonObject, pageSize)
 }
 
 /**
@@ -175,22 +184,28 @@ suspend fun MusicApiService.searchSongsDetailed(
                 put("highlight", 0)
                 put("nqc_flag", if (disableCorrection) 1 else 0)
             }
+        var mobileResult: SongSearchPageResult? = null
+        var mobileSucceeded = false
         try {
             val data = executeMobileSearch(param)
-            val result = parseMobileSongSearchData(data, pageSize)
-            if (result.items.isNotEmpty()) {
-                return@withContext result
+            if (data != null) {
+                mobileSucceeded = true
+                mobileResult = parseMobileSongSearchData(data, pageSize)
+                if (mobileResult.items.isNotEmpty() || page > 1 || disableCorrection || mobileResult.correctedQuery.isNotBlank()) {
+                    return@withContext mobileResult
+                }
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiSearch", "searchSongsDetailed mobile failed, falling back to desktop", e)
         }
         try {
-            executeDesktopSongSearch(query, page, pageSize)
+            val desktop = executeDesktopSongSearch(query, page, pageSize, disableCorrection)
+            if (desktop.items.isNotEmpty() || !mobileSucceeded) desktop else (mobileResult ?: desktop)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiSearch", "searchSongsDetailed desktop fallback failed", e)
-            SongSearchPageResult()
+            mobileResult ?: SongSearchPageResult()
         }
     }
 
@@ -377,10 +392,10 @@ suspend fun MusicApiService.searchPlaylists(
 
             songlistArray.mapNotNull { element ->
                 try {
-                    val obj = element.jsonObject
-                    val dissid = obj["dissid"]?.jsonPrimitive?.contentOrNull ?: ""
+                    val obj = element as? JsonObject ?: return@mapNotNull null
+                    val dissid = (obj["dissid"] as? JsonPrimitive)?.contentOrNull ?: ""
                     val dissIdLong = dissid.toLongOrNull() ?: 0L
-                    if (dissIdLong <= 0L && dissid.isBlank()) return@mapNotNull null
+                    if (dissIdLong <= 0L) return@mapNotNull null
                     val name = (obj["dissname"]?.jsonPrimitive?.contentOrNull ?: "").let(::stripSearchHighlight)
                     val pic =
                         obj["logo"]?.jsonPrimitive?.contentOrNull
@@ -429,15 +444,15 @@ suspend fun MusicApiService.searchArtists(
             }
 
         try {
-            val body = executeMobileSearch(param)?.get("body")?.jsonObject ?: return@withContext emptyList()
+            val body = (executeMobileSearch(param)?.get("body") as? JsonObject) ?: return@withContext emptyList()
             val singerList =
                 (body["singer"] as? JsonArray)
-                    ?: body["singer"]?.jsonObject?.get("list")?.jsonArray
+                    ?: ((body["singer"] as? JsonObject)?.get("list") as? JsonArray)
                     ?: return@withContext emptyList()
 
             singerList.mapNotNull { element ->
                 try {
-                    val obj = element.jsonObject
+                    val obj = element as? JsonObject ?: return@mapNotNull null
                     val mid = obj["singerMID"]?.jsonPrimitive?.contentOrNull ?: ""
                     if (mid.isBlank()) return@mapNotNull null
                     val id = obj["singerID"]?.jsonPrimitive?.longOrNull ?: 0L
@@ -465,19 +480,22 @@ suspend fun MusicApiService.searchArtists(
     }
 
 /**
- * 获取搜索输入实时联想建议列表 (SmartBox)
+ * 获取搜索输入实时联想建议与直达卡 (SmartBox)
  */
-suspend fun MusicApiService.getSearchSuggestions(query: String): List<String> =
+suspend fun MusicApiService.getSmartBoxResult(query: String): SmartBoxResult =
     withContext(Dispatchers.IO) {
         val trimmed = query.trim()
-        if (trimmed.isBlank()) return@withContext emptyList()
+        if (trimmed.isBlank()) return@withContext SmartBoxResult()
         val escapedQuery = Json.encodeToString(trimmed)
         val payload =
             """
             {
               "comm": {
-                "ct": 24,
-                "cv": 0
+                "ct": 11,
+                "cv": "13020508",
+                "v": "13020508",
+                "tmeAppID": "qqmusic",
+                "format": "json"
               },
               "req_0": {
                 "module": "music.smartboxCgi.SmartBoxCgi",
@@ -494,31 +512,142 @@ suspend fun MusicApiService.getSearchSuggestions(query: String): List<String> =
 
         try {
             val respJson = postGateway(payload)
-            val root = Json.parseToJsonElement(respJson).jsonObject
-            val items =
-                root["req_0"]
+            val data =
+                Json
+                    .parseToJsonElement(respJson)
+                    .jsonObject["req_0"]
                     ?.jsonObject
                     ?.get("data")
                     ?.jsonObject
-                    ?.get("items")
-                    ?.jsonArray
-                    ?: return@withContext emptyList()
+                    ?: return@withContext SmartBoxResult()
 
-            items
-                .mapNotNull { element ->
-                    (element as? JsonObject)
-                        ?.get("hint")
-                        ?.jsonPrimitive
-                        ?.contentOrNull
-                        ?.trim()
-                        ?.takeIf { it.isNotBlank() }
-                }.distinct()
-                .take(10)
+            val directItems =
+                data["vec_direct_items"]
+                    ?.jsonArray
+                    ?.mapNotNull { element -> parseSmartBoxDirectItem(element as? JsonObject ?: return@mapNotNull null) }
+                    ?.take(3)
+                    ?: emptyList()
+
+            val seenHints = mutableSetOf<String>()
+            val hints =
+                data["items"]
+                    ?.jsonArray
+                    ?.mapNotNull { element ->
+                        val obj = element as? JsonObject ?: return@mapNotNull null
+                        val hint =
+                            obj["hint"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.trim()
+                                .orEmpty()
+                        if (hint.isBlank() || !seenHints.add(hint)) return@mapNotNull null
+                        val highlight =
+                            obj["hint_hilight"]
+                                ?.jsonPrimitive
+                                ?.contentOrNull
+                                ?.trim()
+                                .orEmpty()
+                        SmartBoxHintItem(hint = hint, highlightedHint = highlight)
+                    }?.take(10)
+                    ?: emptyList()
+
+            SmartBoxResult(directItems = directItems, hints = hints)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
-            emptyList()
+            SmartBoxResult()
         }
     }
+
+private fun parseSmartBoxDirectItem(obj: JsonObject): SmartBoxDirectItem? {
+    val restype =
+        obj["restype"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.lowercase()
+            .orEmpty()
+    val directTypeCode = obj["direct_type"]?.jsonPrimitive?.intOrNull ?: 0
+    val type =
+        when {
+            restype == "singer" || directTypeCode == 3 -> SmartBoxDirectType.SINGER
+            restype == "album" || directTypeCode == 2 -> SmartBoxDirectType.ALBUM
+            restype == "song" || directTypeCode == 1 -> SmartBoxDirectType.SONG
+            else -> SmartBoxDirectType.OTHER
+        }
+    val customInfo = obj["custom_info"] as? JsonObject
+    val rawTitle =
+        customInfo
+            ?.get("one_line_desc")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: obj["title"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.trim()
+                ?.removePrefix("歌手:")
+                ?.removePrefix("歌手：")
+                ?.removePrefix("专辑:")
+                ?.removePrefix("专辑：")
+                ?.removePrefix("单曲:")
+                ?.removePrefix("单曲：")
+                ?.trim()
+                .orEmpty()
+    val hint =
+        obj["hint"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+    val title = rawTitle.ifBlank { hint }
+    if (title.isBlank()) return null
+
+    val mid =
+        customInfo
+            ?.get("mid")
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+            ?: customInfo
+                ?.get("songmid")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+            ?: customInfo
+                ?.get("albummid")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+            ?: ""
+    val id = obj["direct_id"]?.jsonPrimitive?.longOrNull ?: 0L
+    val coverUrl =
+        (
+            obj["cover_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: obj["pic_url"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: ""
+        ).replace("http://", "https://")
+    val subtitle =
+        obj["desc"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            .orEmpty()
+
+    return SmartBoxDirectItem(
+        type = type,
+        id = id,
+        mid = mid,
+        title = title,
+        subtitle = subtitle,
+        coverUrl = coverUrl,
+        hint = hint.ifBlank { title },
+    )
+}
+
+/**
+ * 获取搜索输入实时联想建议列表 (SmartBox)
+ */
+suspend fun MusicApiService.getSearchSuggestions(query: String): List<String> = getSmartBoxResult(query).hints.map { it.hint }
 
 /**
  * 搜索用户 (search_type: 8)
@@ -540,14 +669,14 @@ suspend fun MusicApiService.searchUsers(
             }
 
         try {
-            val body = executeMobileSearch(param)?.get("body")?.jsonObject ?: return@withContext emptyList()
+            val body = (executeMobileSearch(param)?.get("body") as? JsonObject) ?: return@withContext emptyList()
             val userList =
                 (body["item_user"] as? JsonArray)
-                    ?: body["user"]?.jsonObject?.get("list")?.jsonArray
+                    ?: ((body["user"] as? JsonObject)?.get("list") as? JsonArray)
                     ?: return@withContext emptyList()
 
             userList.mapNotNull { element ->
-                val obj = element.jsonObject
+                val obj = element as? JsonObject ?: return@mapNotNull null
                 val name = (obj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()).let(::stripSearchHighlight)
                 val encryptUin = obj["encrypt_uin"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 val uin = obj["uin"]?.jsonPrimitive?.contentOrNull.orEmpty()

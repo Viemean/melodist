@@ -21,3 +21,37 @@ data class SongSearchPageResult(
     val correctedQuery: String = "",
     val hasMore: Boolean = false,
 )
+
+@Serializable
+enum class SmartBoxDirectType {
+    SINGER,
+    ALBUM,
+    SONG,
+    OTHER,
+}
+
+@Serializable
+data class SmartBoxDirectItem(
+    val type: SmartBoxDirectType,
+    val id: Long = 0L,
+    val mid: String = "",
+    val title: String,
+    val subtitle: String = "",
+    val coverUrl: String = "",
+    val hint: String = "",
+)
+
+@Serializable
+data class SmartBoxHintItem(
+    val hint: String,
+    val highlightedHint: String = "",
+)
+
+@Serializable
+data class SmartBoxResult(
+    val directItems: List<SmartBoxDirectItem> = emptyList(),
+    val hints: List<SmartBoxHintItem> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = directItems.isEmpty() && hints.isEmpty()
+}

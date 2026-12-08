@@ -99,7 +99,7 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.QqMusicLinkParser
 import org.melodist.api.UserSession
 import org.melodist.api.getPlaylistDetail
-import org.melodist.api.getSearchSuggestions
+import org.melodist.api.getSmartBoxResult
 import org.melodist.api.getSongDetail
 import org.melodist.api.getUserPlaylistsByEuin
 import org.melodist.api.getUserPlaylistsByUin
@@ -119,6 +119,8 @@ import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
+import org.melodist.model.SmartBoxDirectType
+import org.melodist.model.SmartBoxResult
 import org.melodist.model.Song
 import org.melodist.model.UserSummary
 import org.melodist.playback.ListenTogetherManager
@@ -176,20 +178,20 @@ fun SearchScreen(
             .distinctUntilChanged()
             .collectLatest { trimmed ->
                 if (trimmed.isEmpty() || trimmed == searchState.activeQuery) {
-                    searchState.suggestions = emptyList()
+                    searchState.smartBoxResult = SmartBoxResult()
                     searchState.showSuggestions = false
                 } else {
                     val result =
                         withContext(Dispatchers.IO) {
-                            apiService.getSearchSuggestions(trimmed)
+                            apiService.getSmartBoxResult(trimmed)
                         }
                     val currentTrimmed =
                         searchState.queryState.text
                             .toString()
                             .trim()
                     if (currentTrimmed == trimmed && trimmed != searchState.activeQuery) {
-                        searchState.suggestions = result
-                        searchState.showSuggestions = result.isNotEmpty()
+                        searchState.smartBoxResult = result
+                        searchState.showSuggestions = !result.isEmpty
                     }
                 }
             }
@@ -293,6 +295,9 @@ fun SearchScreen(
         }
     }
 
+    val searchJobs = remember { mutableMapOf<SearchTab, kotlinx.coroutines.Job>() }
+    val loadMoreJobs = remember { mutableMapOf<SearchTab, kotlinx.coroutines.Job>() }
+
     fun executeSearch(
         targetKeyword: String,
         targetTab: SearchTab,
@@ -303,7 +308,7 @@ fun SearchScreen(
 
         focusManager.clearFocus()
         searchState.showSuggestions = false
-        searchState.suggestions = emptyList()
+        searchState.smartBoxResult = SmartBoxResult()
 
         val initialParsed = QqMusicLinkParser.parse(trimmed)
         if (initialParsed is QqMusicLinkParser.ParsedInput.ShortShareLink ||
@@ -443,55 +448,76 @@ fun SearchScreen(
         currentTab = targetTab
         if (targetTab in loadedTabs) return
 
-        scope.launch {
-            isLoading = true
-            hasSearched = true
-            withContext(Dispatchers.IO) {
+        searchJobs[targetTab]?.cancel()
+        loadMoreJobs[targetTab]?.cancel()
+        searchJobs[targetTab] =
+            scope.launch {
+                isLoading = true
+                hasSearched = true
                 try {
                     when (targetTab) {
                         SearchTab.Song -> {
                             songPage = 1
                             val pageResult =
-                                apiService.searchSongsDetailed(
-                                    query = trimmed,
-                                    page = 1,
-                                    pageSize = 30,
-                                    disableCorrection = disableSongCorrection,
-                                )
-                            songResults = pageResult.items.map { it.song }
+                                withContext(Dispatchers.IO) {
+                                    apiService.searchSongsDetailed(
+                                        query = trimmed,
+                                        page = 1,
+                                        pageSize = 30,
+                                        disableCorrection = disableSongCorrection,
+                                    )
+                                }
+                            if (activeQuery != trimmed) return@launch
+                            songResults = pageResult.items.map { it.song }.distinctBy { it.songMid }
                             songVersionsByMid =
                                 pageResult.items
                                     .filter { it.otherVersions.isNotEmpty() }
                                     .associate { it.song.songMid to it.otherVersions }
                             songCorrectedQuery = if (disableSongCorrection) "" else pageResult.correctedQuery
-                            hasMoreSongs = pageResult.hasMore
+                            hasMoreSongs = pageResult.hasMore && songResults.isNotEmpty()
                         }
 
                         SearchTab.Lyric -> {
                             lyricPage = 1
-                            val pageResult = apiService.searchLyrics(trimmed, page = 1, pageSize = 30)
-                            lyricResults = pageResult.items
-                            hasMoreLyrics = pageResult.hasMore
+                            val pageResult =
+                                withContext(Dispatchers.IO) {
+                                    apiService.searchLyrics(trimmed, page = 1, pageSize = 30)
+                                }
+                            if (activeQuery != trimmed) return@launch
+                            lyricResults = pageResult.items.distinctBy { it.song.songMid }
+                            hasMoreLyrics = pageResult.hasMore && lyricResults.isNotEmpty()
                         }
 
                         SearchTab.Playlist -> {
                             playlistPage = 1
-                            val list = apiService.searchPlaylists(trimmed, page = 1, pageSize = 30)
-                            playlistResults = list
+                            val list =
+                                withContext(Dispatchers.IO) {
+                                    apiService.searchPlaylists(trimmed, page = 1, pageSize = 30)
+                                }
+                            if (activeQuery != trimmed) return@launch
+                            playlistResults = list.distinctBy { it.dirId }
                             hasMorePlaylists = list.size >= 30
                         }
 
                         SearchTab.Album -> {
                             albumPage = 1
-                            val list = apiService.searchAlbums(trimmed, page = 1, pageSize = 30)
-                            albumResults = list
+                            val list =
+                                withContext(Dispatchers.IO) {
+                                    apiService.searchAlbums(trimmed, page = 1, pageSize = 30)
+                                }
+                            if (activeQuery != trimmed) return@launch
+                            albumResults = list.distinctBy { it.mid.ifBlank { it.id.toString() } }
                             hasMoreAlbums = list.size >= 30
                         }
 
                         SearchTab.Artist -> {
                             artistPage = 1
-                            val list = apiService.searchArtists(trimmed, page = 1, pageSize = 30)
-                            artistResults = list
+                            val list =
+                                withContext(Dispatchers.IO) {
+                                    apiService.searchArtists(trimmed, page = 1, pageSize = 30)
+                                }
+                            if (activeQuery != trimmed) return@launch
+                            artistResults = list.distinctBy { it.mid.ifBlank { it.id.toString() } }
                             hasMoreArtists = list.size >= 30
                         }
 
@@ -499,18 +525,33 @@ fun SearchScreen(
                             userPage = 1
                             val numeric = initialParsed as? QqMusicLinkParser.ParsedInput.NumericId
                             if (numeric != null) {
-                                val userPlDeferred = async { apiService.getUserPlaylistsByUin(numeric.id) }
-                                val publicPlDeferred =
-                                    async {
-                                        apiService.getPlaylistDetail(
-                                            dirId = 0L,
-                                            tid = numeric.id,
-                                            isFav = true,
-                                            page = 1,
-                                            pageSize = 1,
-                                        )
+                                val outcome =
+                                    withContext(Dispatchers.IO) {
+                                        val userPlDeferred = async { apiService.getUserPlaylistsByUin(numeric.id) }
+                                        val publicPlDeferred =
+                                            async {
+                                                apiService.getPlaylistDetail(
+                                                    dirId = 0L,
+                                                    tid = numeric.id,
+                                                    isFav = true,
+                                                    page = 1,
+                                                    pageSize = 1,
+                                                )
+                                            }
+                                        val userPls = userPlDeferred.await()
+                                        if (userPls.isNotEmpty()) {
+                                            Triple(userPls, null, emptyList<UserSummary>())
+                                        } else {
+                                            val publicPl = publicPlDeferred.await()?.playlist
+                                            if (publicPl != null) {
+                                                Triple(emptyList(), publicPl, emptyList())
+                                            } else {
+                                                Triple(emptyList(), null, apiService.searchUsers(trimmed, page = 1, pageSize = 30))
+                                            }
+                                        }
                                     }
-                                val userPls = userPlDeferred.await()
+                                if (activeQuery != trimmed) return@launch
+                                val (userPls, publicPl, users) = outcome
                                 if (userPls.isNotEmpty()) {
                                     val uinStr = numeric.id.toString()
                                     preloadedUserPlaylists[uinStr] = userPls
@@ -524,36 +565,38 @@ fun SearchScreen(
                                             ),
                                         )
                                     hasMoreUsers = false
+                                } else if (publicPl != null) {
+                                    navController.navigateToPlaylist(publicPl)
+                                    userResults = emptyList()
+                                    hasMoreUsers = false
                                 } else {
-                                    val publicPl = publicPlDeferred.await()?.playlist
-                                    if (publicPl != null) {
-                                        withContext(Dispatchers.Main) {
-                                            navController.navigateToPlaylist(publicPl)
-                                        }
-                                        userResults = emptyList()
-                                        hasMoreUsers = false
-                                    } else {
-                                        val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
-                                        userResults = list
-                                        hasMoreUsers = list.size >= 30
-                                    }
+                                    userResults = users
+                                    hasMoreUsers = users.size >= 30
                                 }
                             } else {
-                                val list = apiService.searchUsers(trimmed, page = 1, pageSize = 30)
+                                val list =
+                                    withContext(Dispatchers.IO) {
+                                        apiService.searchUsers(trimmed, page = 1, pageSize = 30)
+                                    }
+                                if (activeQuery != trimmed) return@launch
                                 userResults = list
                                 hasMoreUsers = list.size >= 30
                             }
                         }
                     }
-                    loadedTabs = loadedTabs + targetTab
+                    if (activeQuery == trimmed) {
+                        loadedTabs = loadedTabs + targetTab
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     Log.w("SearchScreen", "Search failed for query: $trimmed, tab: $targetTab", e)
+                } finally {
+                    if (activeQuery == trimmed || searchJobs[targetTab] == kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]) {
+                        isLoading = false
+                    }
                 }
             }
-            isLoading = false
-        }
     }
 
     val searchQueuePaginationSource =
@@ -577,163 +620,204 @@ fun SearchScreen(
     }
 
     fun loadMoreLyrics() {
-        if (isLoadingMoreLyrics || !hasMoreLyrics || isLoading || activeQuery.isBlank()) return
-        scope.launch {
-            isLoadingMoreLyrics = true
-            val nextPage = lyricPage + 1
-            val pageResult =
-                withContext(Dispatchers.IO) {
-                    try {
-                        apiService.searchLyrics(activeQuery, page = nextPage, pageSize = 30)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SearchScreen", "Failed to load more lyrics for query: $activeQuery, page: $nextPage", e)
-                        null
+        val targetQuery = activeQuery
+        if (isLoadingMoreLyrics || !hasMoreLyrics || isLoading || targetQuery.isBlank()) return
+        loadMoreJobs[SearchTab.Lyric]?.cancel()
+        loadMoreJobs[SearchTab.Lyric] =
+            scope.launch {
+                isLoadingMoreLyrics = true
+                try {
+                    val nextPage = lyricPage + 1
+                    val pageResult =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                apiService.searchLyrics(targetQuery, page = nextPage, pageSize = 30)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("SearchScreen", "Failed to load more lyrics for query: $targetQuery, page: $nextPage", e)
+                                null
+                            }
+                        }
+                    if (activeQuery != targetQuery) return@launch
+                    val nextItems = pageResult?.items.orEmpty()
+                    if (nextItems.isEmpty()) {
+                        hasMoreLyrics = false
+                    } else {
+                        val existingMids = lyricResults.map { it.song.songMid }.toSet()
+                        val newUnique = nextItems.filter { it.song.songMid !in existingMids }.distinctBy { it.song.songMid }
+                        if (newUnique.isEmpty() || pageResult?.hasMore == false) {
+                            hasMoreLyrics = false
+                        }
+                        lyricResults = lyricResults + newUnique
+                        lyricPage = nextPage
                     }
+                } finally {
+                    isLoadingMoreLyrics = false
                 }
-            val nextItems = pageResult?.items.orEmpty()
-            if (nextItems.isEmpty()) {
-                hasMoreLyrics = false
-            } else {
-                val existingMids = lyricResults.map { it.song.songMid }.toSet()
-                val newUnique = nextItems.filter { it.song.songMid !in existingMids }
-                if (newUnique.isEmpty() || pageResult?.hasMore == false) {
-                    hasMoreLyrics = false
-                }
-                lyricResults = lyricResults + newUnique
-                lyricPage = nextPage
             }
-            isLoadingMoreLyrics = false
-        }
     }
 
     fun loadMorePlaylists() {
-        if (isLoadingMorePlaylists || !hasMorePlaylists || isLoading || activeQuery.isBlank()) return
-        scope.launch {
-            isLoadingMorePlaylists = true
-            val nextPage = playlistPage + 1
-            val nextList =
-                withContext(Dispatchers.IO) {
-                    try {
-                        apiService.searchPlaylists(activeQuery, page = nextPage, pageSize = 30)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SearchScreen", "Failed to load more playlists for query: $activeQuery, page: $nextPage", e)
-                        emptyList()
+        val targetQuery = activeQuery
+        if (isLoadingMorePlaylists || !hasMorePlaylists || isLoading || targetQuery.isBlank()) return
+        loadMoreJobs[SearchTab.Playlist]?.cancel()
+        loadMoreJobs[SearchTab.Playlist] =
+            scope.launch {
+                isLoadingMorePlaylists = true
+                try {
+                    val nextPage = playlistPage + 1
+                    val nextList =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                apiService.searchPlaylists(targetQuery, page = nextPage, pageSize = 30)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("SearchScreen", "Failed to load more playlists for query: $targetQuery, page: $nextPage", e)
+                                emptyList()
+                            }
+                        }
+                    if (activeQuery != targetQuery) return@launch
+                    if (nextList.isEmpty()) {
+                        hasMorePlaylists = false
+                    } else {
+                        val existingIds = playlistResults.map { it.dirId }.toSet()
+                        val newUnique = nextList.filter { it.dirId !in existingIds }.distinctBy { it.dirId }
+                        if (newUnique.isEmpty() || nextList.size < 30) {
+                            hasMorePlaylists = false
+                        }
+                        playlistResults = playlistResults + newUnique
+                        playlistPage = nextPage
                     }
+                } finally {
+                    isLoadingMorePlaylists = false
                 }
-            if (nextList.isEmpty()) {
-                hasMorePlaylists = false
-            } else {
-                val existingIds = playlistResults.map { it.dirId }.toSet()
-                val newUnique = nextList.filter { it.dirId !in existingIds }
-                if (newUnique.isEmpty() || nextList.size < 30) {
-                    hasMorePlaylists = false
-                }
-                playlistResults = playlistResults + newUnique
-                playlistPage = nextPage
             }
-            isLoadingMorePlaylists = false
-        }
     }
 
     fun loadMoreAlbums() {
-        if (isLoadingMoreAlbums || !hasMoreAlbums || isLoading || activeQuery.isBlank()) return
-        scope.launch {
-            isLoadingMoreAlbums = true
-            val nextPage = albumPage + 1
-            val nextList =
-                withContext(Dispatchers.IO) {
-                    try {
-                        apiService.searchAlbums(activeQuery, page = nextPage, pageSize = 30)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SearchScreen", "Failed to load more albums for query: $activeQuery, page: $nextPage", e)
-                        emptyList()
+        val targetQuery = activeQuery
+        if (isLoadingMoreAlbums || !hasMoreAlbums || isLoading || targetQuery.isBlank()) return
+        loadMoreJobs[SearchTab.Album]?.cancel()
+        loadMoreJobs[SearchTab.Album] =
+            scope.launch {
+                isLoadingMoreAlbums = true
+                try {
+                    val nextPage = albumPage + 1
+                    val nextList =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                apiService.searchAlbums(targetQuery, page = nextPage, pageSize = 30)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("SearchScreen", "Failed to load more albums for query: $targetQuery, page: $nextPage", e)
+                                emptyList()
+                            }
+                        }
+                    if (activeQuery != targetQuery) return@launch
+                    if (nextList.isEmpty()) {
+                        hasMoreAlbums = false
+                    } else {
+                        val existingMids = albumResults.map { it.mid.ifBlank { it.id.toString() } }.toSet()
+                        val newUnique =
+                            nextList
+                                .filter { it.mid.ifBlank { it.id.toString() } !in existingMids }
+                                .distinctBy { it.mid.ifBlank { it.id.toString() } }
+                        if (newUnique.isEmpty() || nextList.size < 30) {
+                            hasMoreAlbums = false
+                        }
+                        albumResults = albumResults + newUnique
+                        albumPage = nextPage
                     }
+                } finally {
+                    isLoadingMoreAlbums = false
                 }
-            if (nextList.isEmpty()) {
-                hasMoreAlbums = false
-            } else {
-                val existingMids = albumResults.map { it.mid.ifBlank { it.id.toString() } }.toSet()
-                val newUnique = nextList.filter { it.mid.ifBlank { it.id.toString() } !in existingMids }
-                if (newUnique.isEmpty() || nextList.size < 30) {
-                    hasMoreAlbums = false
-                }
-                albumResults = albumResults + newUnique
-                albumPage = nextPage
             }
-            isLoadingMoreAlbums = false
-        }
     }
 
     fun loadMoreArtists() {
-        if (isLoadingMoreArtists || !hasMoreArtists || isLoading || activeQuery.isBlank()) return
-        scope.launch {
-            isLoadingMoreArtists = true
-            val nextPage = artistPage + 1
-            val nextList =
-                withContext(Dispatchers.IO) {
-                    try {
-                        apiService.searchArtists(activeQuery, page = nextPage, pageSize = 30)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SearchScreen", "Failed to load more artists for query: $activeQuery, page: $nextPage", e)
-                        emptyList()
+        val targetQuery = activeQuery
+        if (isLoadingMoreArtists || !hasMoreArtists || isLoading || targetQuery.isBlank()) return
+        loadMoreJobs[SearchTab.Artist]?.cancel()
+        loadMoreJobs[SearchTab.Artist] =
+            scope.launch {
+                isLoadingMoreArtists = true
+                try {
+                    val nextPage = artistPage + 1
+                    val nextList =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                apiService.searchArtists(targetQuery, page = nextPage, pageSize = 30)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("SearchScreen", "Failed to load more artists for query: $targetQuery, page: $nextPage", e)
+                                emptyList()
+                            }
+                        }
+                    if (activeQuery != targetQuery) return@launch
+                    if (nextList.isEmpty()) {
+                        hasMoreArtists = false
+                    } else {
+                        val existingMids = artistResults.map { it.mid.ifBlank { it.id.toString() } }.toSet()
+                        val newUnique =
+                            nextList
+                                .filter { it.mid.ifBlank { it.id.toString() } !in existingMids }
+                                .distinctBy { it.mid.ifBlank { it.id.toString() } }
+                        if (newUnique.isEmpty() || nextList.size < 30) {
+                            hasMoreArtists = false
+                        }
+                        artistResults = artistResults + newUnique
+                        artistPage = nextPage
                     }
+                } finally {
+                    isLoadingMoreArtists = false
                 }
-            if (nextList.isEmpty()) {
-                hasMoreArtists = false
-            } else {
-                val existingMids = artistResults.map { it.mid.ifBlank { it.id.toString() } }.toSet()
-                val newUnique = nextList.filter { it.mid.ifBlank { it.id.toString() } !in existingMids }
-                if (newUnique.isEmpty() || nextList.size < 30) {
-                    hasMoreArtists = false
-                }
-                artistResults = artistResults + newUnique
-                artistPage = nextPage
             }
-            isLoadingMoreArtists = false
-        }
     }
 
     fun loadMoreUsers() {
-        if (isLoadingMoreUsers || !hasMoreUsers || isLoading || activeQuery.isBlank()) return
-        if (QqMusicLinkParser.parse(activeQuery) is QqMusicLinkParser.ParsedInput.NumericId) {
+        val targetQuery = activeQuery
+        if (isLoadingMoreUsers || !hasMoreUsers || isLoading || targetQuery.isBlank()) return
+        if (QqMusicLinkParser.parse(targetQuery) is QqMusicLinkParser.ParsedInput.NumericId) {
             hasMoreUsers = false
             return
         }
-        scope.launch {
-            isLoadingMoreUsers = true
-            val nextPage = userPage + 1
-            val nextList =
-                withContext(Dispatchers.IO) {
-                    try {
-                        apiService.searchUsers(activeQuery, page = nextPage, pageSize = 30)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Log.w("SearchScreen", "Failed to load more users for query: $activeQuery, page: $nextPage", e)
-                        emptyList()
+        loadMoreJobs[SearchTab.User]?.cancel()
+        loadMoreJobs[SearchTab.User] =
+            scope.launch {
+                isLoadingMoreUsers = true
+                try {
+                    val nextPage = userPage + 1
+                    val nextList =
+                        withContext(Dispatchers.IO) {
+                            try {
+                                apiService.searchUsers(targetQuery, page = nextPage, pageSize = 30)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                Log.w("SearchScreen", "Failed to load more users for query: $targetQuery, page: $nextPage", e)
+                                emptyList()
+                            }
+                        }
+                    if (activeQuery != targetQuery) return@launch
+                    if (nextList.isEmpty()) {
+                        hasMoreUsers = false
+                    } else {
+                        val existingKeys = userResults.map { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } }.toSet()
+                        val newUnique = nextList.filter { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } !in existingKeys }
+                        if (newUnique.isEmpty() || nextList.size < 30) {
+                            hasMoreUsers = false
+                        }
+                        userResults = userResults + newUnique
+                        userPage = nextPage
                     }
+                } finally {
+                    isLoadingMoreUsers = false
                 }
-            if (nextList.isEmpty()) {
-                hasMoreUsers = false
-            } else {
-                val existingKeys = userResults.map { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } }.toSet()
-                val newUnique = nextList.filter { it.encryptUin.ifBlank { it.uin.ifBlank { it.name } } !in existingKeys }
-                if (newUnique.isEmpty() || nextList.size < 30) {
-                    hasMoreUsers = false
-                }
-                userResults = userResults + newUnique
-                userPage = nextPage
             }
-            isLoadingMoreUsers = false
-        }
     }
 
     LaunchedEffect(songListState, hasMoreSongs, isLoadingMoreSongs, isLoading) {
@@ -917,10 +1001,45 @@ fun SearchScreen(
                 }
             }
 
-            if (searchState.showSuggestions && searchState.suggestions.isNotEmpty()) {
+            if (searchState.showSuggestions && !searchState.smartBoxResult.isEmpty) {
                 SearchSuggestionsList(
-                    suggestions = searchState.suggestions,
+                    smartBoxResult = searchState.smartBoxResult,
+                    query = query,
                     bottomPadding = contentPadding.calculateBottomPadding(),
+                    onSelectDirectItem = { item ->
+                        focusManager.clearFocus()
+                        keyboardController?.hide()
+                        searchState.showSuggestions = false
+                        when {
+                            item.type == SmartBoxDirectType.SINGER && item.mid.isNotBlank() -> {
+                                navController.navigateToArtist(item.mid, item.title)
+                            }
+
+                            item.type == SmartBoxDirectType.ALBUM && item.mid.isNotBlank() -> {
+                                navController.navigateToAlbum(item.mid, item.title)
+                            }
+
+                            item.type == SmartBoxDirectType.SONG && item.mid.isNotBlank() -> {
+                                scope.launch {
+                                    val song =
+                                        withContext(Dispatchers.IO) {
+                                            apiService.getSongDetail(item.mid)
+                                        }
+                                    if (song != null) {
+                                        PlaybackManager.setPlaylist(listOf(song), startIndex = 0)
+                                    } else {
+                                        searchState.queryState.setTextAndPlaceCursorAtEnd(item.title)
+                                        executeSearch(item.title, SearchTab.Song)
+                                    }
+                                }
+                            }
+
+                            else -> {
+                                searchState.queryState.setTextAndPlaceCursorAtEnd(item.title)
+                                executeSearch(item.title, currentTab)
+                            }
+                        }
+                    },
                     onSelectSuggestion = { suggestion ->
                         searchState.queryState.setTextAndPlaceCursorAtEnd(suggestion)
                         executeSearch(suggestion, currentTab)
@@ -949,7 +1068,7 @@ fun SearchScreen(
                 LaunchedEffect(pagerState.settledPage, activeQuery) {
                     val settledTab = SearchTab.entries[pagerState.settledPage]
                     currentTab = settledTab
-                    if (activeQuery.isNotBlank() && settledTab !in loadedTabs) {
+                    if (activeQuery.isNotBlank() && settledTab !in loadedTabs && searchJobs[settledTab]?.isActive != true) {
                         executeSearch(activeQuery, settledTab)
                     }
                 }

@@ -17,6 +17,7 @@ import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
+import org.melodist.model.SmartBoxResult
 import org.melodist.model.Song
 import org.melodist.model.SongSearchItem
 import org.melodist.model.UserSummary
@@ -83,7 +84,7 @@ class SearchScreenState {
     var isLoading by mutableStateOf(false)
     val preloadedUserPlaylists = mutableMapOf<String, List<Playlist>>()
     var hasSearched by mutableStateOf(false)
-    var suggestions by mutableStateOf<List<String>>(emptyList())
+    var smartBoxResult by mutableStateOf(SmartBoxResult())
     var showSuggestions by mutableStateOf(false)
     var focusAndSelectOnEntry by mutableStateOf(false)
 
@@ -92,7 +93,7 @@ class SearchScreenState {
         queryState.clearText()
         hasSearched = false
         activeQuery = ""
-        suggestions = emptyList()
+        smartBoxResult = SmartBoxResult()
         showSuggestions = false
         songResults = emptyList()
         songVersionsByMid = emptyMap()
@@ -152,49 +153,53 @@ internal class SearchSongPaginationSource(
             return emptyList()
         }
         searchState.isLoadingMoreSongs = true
-        val nextPage = searchState.songPage + 1
-        val pageResult =
-            withContext(Dispatchers.IO) {
-                try {
-                    apiService.searchSongsDetailed(
-                        query = targetQuery,
-                        page = nextPage,
-                        pageSize = 30,
-                        disableCorrection = searchState.disableSongCorrection,
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    Log.w("SearchScreen", "Failed to load more songs for query: $targetQuery, page: $nextPage", e)
-                    null
+        return try {
+            val nextPage = searchState.songPage + 1
+            val pageResult =
+                withContext(Dispatchers.IO) {
+                    try {
+                        apiService.searchSongsDetailed(
+                            query = targetQuery,
+                            page = nextPage,
+                            pageSize = 30,
+                            disableCorrection = searchState.disableSongCorrection,
+                        )
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SearchScreen", "Failed to load more songs for query: $targetQuery, page: $nextPage", e)
+                        null
+                    }
                 }
-            }
-        val nextItems = pageResult?.items.orEmpty()
-        val newUniqueItems =
-            if (nextItems.isEmpty()) {
-                searchState.hasMoreSongs = false
-                emptyList()
-            } else {
-                val existingMids = searchState.songResults.map { it.songMid }.toSet()
-                val filtered = nextItems.filter { it.song.songMid !in existingMids }
-                if (filtered.isEmpty() || pageResult?.hasMore == false) {
+            if (searchState.activeQuery != targetQuery) return emptyList()
+            val nextItems = pageResult?.items.orEmpty()
+            val newUniqueItems =
+                if (nextItems.isEmpty()) {
                     searchState.hasMoreSongs = false
+                    emptyList()
+                } else {
+                    val existingMids = searchState.songResults.map { it.songMid }.toSet()
+                    val filtered = nextItems.filter { it.song.songMid !in existingMids }.distinctBy { it.song.songMid }
+                    if (filtered.isEmpty() || pageResult?.hasMore == false) {
+                        searchState.hasMoreSongs = false
+                    }
+                    filtered
                 }
-                filtered
+            val newUniqueSongs = newUniqueItems.map { it.song }
+            if (newUniqueSongs.isNotEmpty()) {
+                searchState.songResults = searchState.songResults + newUniqueSongs
+                val extraVersions =
+                    newUniqueItems
+                        .filter { it.otherVersions.isNotEmpty() }
+                        .associate { it.song.songMid to it.otherVersions }
+                if (extraVersions.isNotEmpty()) {
+                    searchState.songVersionsByMid = searchState.songVersionsByMid + extraVersions
+                }
+                searchState.songPage = nextPage
             }
-        val newUniqueSongs = newUniqueItems.map { it.song }
-        if (newUniqueSongs.isNotEmpty()) {
-            searchState.songResults = searchState.songResults + newUniqueSongs
-            val extraVersions =
-                newUniqueItems
-                    .filter { it.otherVersions.isNotEmpty() }
-                    .associate { it.song.songMid to it.otherVersions }
-            if (extraVersions.isNotEmpty()) {
-                searchState.songVersionsByMid = searchState.songVersionsByMid + extraVersions
-            }
-            searchState.songPage = nextPage
+            newUniqueSongs
+        } finally {
+            searchState.isLoadingMoreSongs = false
         }
-        searchState.isLoadingMoreSongs = false
-        return newUniqueSongs
     }
 }

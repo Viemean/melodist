@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
@@ -27,20 +29,34 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.model.SmartBoxDirectItem
+import org.melodist.model.SmartBoxDirectType
+import org.melodist.model.SmartBoxHintItem
+import org.melodist.model.SmartBoxResult
 
 @Composable
 internal fun SearchSuggestionsList(
-    suggestions: List<String>,
+    smartBoxResult: SmartBoxResult,
+    query: String,
     bottomPadding: Dp,
+    onSelectDirectItem: (SmartBoxDirectItem) -> Unit,
     onSelectSuggestion: (String) -> Unit,
 ) {
+    val highlightColor = MaterialTheme.colorScheme.primary
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding =
@@ -51,16 +67,37 @@ internal fun SearchSuggestionsList(
                 bottom = bottomPadding + 16.dp,
             ),
     ) {
+        if (smartBoxResult.directItems.isNotEmpty()) {
+            itemsIndexed(
+                items = smartBoxResult.directItems,
+                key = { index, item -> "direct_${index}_${item.type}_${item.mid}_${item.id}" },
+            ) { _, item ->
+                SmartBoxDirectRow(
+                    item = item,
+                    onClick = { onSelectDirectItem(item) },
+                )
+            }
+        }
+
         itemsIndexed(
-            items = suggestions,
-            key = { index, item -> "${index}_$item" },
-        ) { _, suggestion ->
+            items = smartBoxResult.hints,
+            key = { index, item -> "hint_${index}_${item.hint}" },
+        ) { _, item ->
+            val annotated =
+                remember(item.hint, item.highlightedHint, query, highlightColor) {
+                    buildHighlightedSuggestionText(
+                        hint = item.hint,
+                        highlightedHint = item.highlightedHint,
+                        query = query,
+                        highlightColor = highlightColor,
+                    )
+                }
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSelectSuggestion(suggestion) }
+                        .clickable { onSelectSuggestion(item.hint) }
                         .padding(horizontal = 12.dp, vertical = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -72,7 +109,7 @@ internal fun SearchSuggestionsList(
                 )
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
-                    text = suggestion,
+                    text = annotated,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
@@ -82,6 +119,128 @@ internal fun SearchSuggestionsList(
         }
     }
 }
+
+@Composable
+private fun SmartBoxDirectRow(
+    item: SmartBoxDirectItem,
+    onClick: () -> Unit,
+) {
+    val badgeText =
+        when (item.type) {
+            SmartBoxDirectType.SINGER -> "歌手"
+            SmartBoxDirectType.ALBUM -> "专辑"
+            SmartBoxDirectType.SONG -> "单曲"
+            SmartBoxDirectType.OTHER -> ""
+        }
+    val shape = if (item.type == SmartBoxDirectType.SINGER) CircleShape else RoundedCornerShape(8.dp)
+
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable(onClick = onClick)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        AlbumArtImage(
+            coverUrl = item.coverUrl,
+            contentDescription = item.title,
+            shape = shape,
+            elevation = 2.dp,
+            placeholderIconSize = 20.dp,
+            modifier = Modifier.size(44.dp),
+        )
+        Spacer(modifier = Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (badgeText.isNotEmpty()) {
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                    ) {
+                        Text(
+                            text = badgeText,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            if (item.subtitle.isNotBlank()) {
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+private val EM_TAG_REGEX = Regex("""<em>(.*?)</em>""", RegexOption.IGNORE_CASE)
+
+private fun buildHighlightedSuggestionText(
+    hint: String,
+    highlightedHint: String,
+    query: String,
+    highlightColor: Color,
+): AnnotatedString =
+    buildAnnotatedString {
+        if (highlightedHint.contains("<em>", ignoreCase = true)) {
+            var cursor = 0
+            for (match in EM_TAG_REGEX.findAll(highlightedHint)) {
+                if (match.range.first > cursor) {
+                    append(highlightedHint.substring(cursor, match.range.first))
+                }
+                withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)) {
+                    append(match.groupValues[1])
+                }
+                cursor = match.range.last + 1
+            }
+            if (cursor < highlightedHint.length) {
+                append(highlightedHint.substring(cursor))
+            }
+            return@buildAnnotatedString
+        }
+
+        val needle = query.trim()
+        if (needle.isNotEmpty()) {
+            val matchIndex = hint.indexOf(needle, ignoreCase = true)
+            if (matchIndex >= 0) {
+                append(hint.substring(0, matchIndex))
+                withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)) {
+                    append(hint.substring(matchIndex, matchIndex + needle.length))
+                }
+                append(hint.substring(matchIndex + needle.length))
+                return@buildAnnotatedString
+            }
+        }
+
+        append(hint)
+    }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
