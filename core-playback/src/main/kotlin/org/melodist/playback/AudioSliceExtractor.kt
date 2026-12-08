@@ -32,8 +32,12 @@ object AudioSliceExtractor {
 
     /**
      * 提取音频切片特征与精确起始秒数
+     * @param preferredStartSeconds 可选指定切片起点（秒）；若文件总时长不足则直接返回 null
      */
-    suspend fun extractSliceWithTime(audioFile: File): AudioSliceResult? =
+    suspend fun extractSliceWithTime(
+        audioFile: File,
+        preferredStartSeconds: Long? = null,
+    ): AudioSliceResult? =
         withContext(Dispatchers.IO) {
             if (!audioFile.exists() || !audioFile.canRead() || audioFile.length() < 32 * 1024L) {
                 return@withContext null
@@ -87,10 +91,17 @@ object AudioSliceExtractor {
 
                 val durationSec = durationUs / 1_000_000L
                 val startSec =
-                    when {
-                        durationSec > 25L -> DEFAULT_START_SECONDS
-                        durationSec > 10L -> FALLBACK_START_SECONDS
-                        else -> 0L
+                    if (preferredStartSeconds != null) {
+                        if (durationSec <= preferredStartSeconds + SLICE_DURATION_SECONDS + 2L) {
+                            return@withContext null
+                        }
+                        preferredStartSeconds
+                    } else {
+                        when {
+                            durationSec > 25L -> DEFAULT_START_SECONDS
+                            durationSec > 10L -> FALLBACK_START_SECONDS
+                            else -> 0L
+                        }
                     }
 
                 // Seek 到目标切片起点

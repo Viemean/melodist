@@ -4,12 +4,14 @@ import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.melodist.api.MusicApiService
 import org.melodist.api.acr.AcousticRecognizeClient
+import org.melodist.api.acr.AcousticRecognizeResult
 import org.melodist.api.getLyrics
 import org.melodist.api.search
 import org.melodist.data.cache.CacheDirs
@@ -48,12 +50,33 @@ data class CachedLyricLine(
  */
 object LocalLyricAutoMatcher {
     private const val TAG = "LocalLyricAutoMatcher"
+    private const val MIN_ACR_INLIER = 15
+    private const val RETRY_SLICE_START_SECONDS = 45L
+    private const val RETRY_GAP_MS = 300L
     private val json = org.melodist.model.MelodistJson.default
     private val acrClient = AcousticRecognizeClient()
     private val apiService = MusicApiService()
 
     private var appContext: Context? = null
     private var cacheDir: File? = null
+
+    private suspend fun recognizeLocalSlice(audioFile: File): Pair<AudioSliceResult, AcousticRecognizeResult>? {
+        val primarySlice = AudioSliceExtractor.extractSliceWithTime(audioFile) ?: return null
+        val primaryResult = acrClient.search(primarySlice.feature)
+        if (primaryResult.success && !primaryResult.song?.songMid.isNullOrBlank() && primaryResult.inlier >= MIN_ACR_INLIER) {
+            return primarySlice to primaryResult
+        }
+
+        // 长前奏或极弱渐入场景，尝试中段 (45s) 单次兜底切片
+        val retrySlice = AudioSliceExtractor.extractSliceWithTime(audioFile, preferredStartSeconds = RETRY_SLICE_START_SECONDS) ?: return null
+        delay(RETRY_GAP_MS)
+        val retryResult = acrClient.search(retrySlice.feature)
+        return if (retryResult.success && !retryResult.song?.songMid.isNullOrBlank() && retryResult.inlier >= MIN_ACR_INLIER) {
+            retrySlice to retryResult
+        } else {
+            null
+        }
+    }
 
     /**
      * 初始化本地歌词自动匹配器并加载磁盘持久化匹配记录。
@@ -159,24 +182,25 @@ object LocalLyricAutoMatcher {
             if (matchedSongMid.isNullOrBlank() && audioFile != null && audioFile.exists() && audioFile.length() > 64 * 1024L) {
                 try {
                     Log.i(TAG, "Invoking audio slice ACR for: ${audioFile.name}")
-                    val sliceResult = AudioSliceExtractor.extractSliceWithTime(audioFile)
-                    if (sliceResult != null) {
-                        val acrResult = acrClient.search(sliceResult.feature)
-                        if (acrResult.success && !acrResult.song?.songMid.isNullOrBlank()) {
-                            val acrSong = acrResult.song!!
-                            matchedSongMid = acrSong.songMid
-                            matchedTitle = acrSong.name
-                            matchedArtist = acrSong.singer
-                            Log.i(TAG, "ACR successfully identified: ${acrSong.name} - ${acrSong.singer} (mid=${acrSong.songMid})")
+                    val matched = recognizeLocalSlice(audioFile)
+                    if (matched != null) {
+                        val (sliceResult, acrResult) = matched
+                        val acrSong = acrResult.song!!
+                        matchedSongMid = acrSong.songMid
+                        matchedTitle = acrSong.name
+                        matchedArtist = acrSong.singer
+                        Log.i(
+                            TAG,
+                            "ACR successfully identified: ${acrSong.name} - ${acrSong.singer} (mid=${acrSong.songMid}, inlier=${acrResult.inlier})",
+                        )
 
-                            val calculatedOffset = Math.round((acrResult.offsetSeconds - sliceResult.startSeconds) * 1000.0)
-                            val finalOffset = if (kotlin.math.abs(calculatedOffset) < 150L) 0L else calculatedOffset
-                            org.melodist.data.LyricCacheManager
-                                .saveLyricOffsetMs(song.songMid, finalOffset)
-                            Log.i(TAG, "ACR auto-calibrated lyric offset for ${song.name}: ${finalOffset}ms")
-                        } else {
-                            Log.w(TAG, "ACR returned no match: ${acrResult.errorMessage}")
-                        }
+                        val calculatedOffset = Math.round((acrResult.offsetSeconds - sliceResult.startSeconds) * 1000.0)
+                        val finalOffset = if (kotlin.math.abs(calculatedOffset) < 150L) 0L else calculatedOffset
+                        org.melodist.data.LyricCacheManager
+                            .saveLyricOffsetMs(song.songMid, finalOffset)
+                        Log.i(TAG, "ACR auto-calibrated lyric offset for ${song.name}: ${finalOffset}ms")
+                    } else {
+                        Log.w(TAG, "ACR returned no confident match for: ${audioFile.name}")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
@@ -251,26 +275,20 @@ object LocalLyricAutoMatcher {
 
             try {
                 Log.i(TAG, "Starting automatic lyric offset calibration for: ${song.name}")
-                val sliceResult = AudioSliceExtractor.extractSliceWithTime(audioFile)
-                if (sliceResult == null) {
-                    org.melodist.data.LyricCacheManager
-                        .saveLyricOffsetMs(song.songMid, 0L)
-                    return@withContext 0L
-                }
-
-                val acrResult = acrClient.search(sliceResult.feature)
-                if (acrResult.success && acrResult.song != null) {
+                val matched = recognizeLocalSlice(audioFile)
+                if (matched != null) {
+                    val (sliceResult, acrResult) = matched
                     val calculatedOffset = Math.round((acrResult.offsetSeconds - sliceResult.startSeconds) * 1000.0)
                     val finalOffset = if (kotlin.math.abs(calculatedOffset) < 150L) 0L else calculatedOffset
                     org.melodist.data.LyricCacheManager
                         .saveLyricOffsetMs(song.songMid, finalOffset)
                     Log.i(
                         TAG,
-                        "Successfully calibrated lyric offset for ${song.name}: ${finalOffset}ms (officialOffset=${acrResult.offsetSeconds}s, localStart=${sliceResult.startSeconds}s)",
+                        "Successfully calibrated lyric offset for ${song.name}: ${finalOffset}ms (officialOffset=${acrResult.offsetSeconds}s, localStart=${sliceResult.startSeconds}s, inlier=${acrResult.inlier})",
                     )
                     return@withContext finalOffset
                 } else {
-                    Log.w(TAG, "ACR offset calibration returned no match for: ${song.name}, recording 0ms")
+                    Log.w(TAG, "ACR offset calibration returned no confident match for: ${song.name}, recording 0ms")
                     org.melodist.data.LyricCacheManager
                         .saveLyricOffsetMs(song.songMid, 0L)
                     return@withContext 0L

@@ -157,8 +157,11 @@ internal class DlnaStreamMetadataHealer(
     ): Boolean {
         val sliceResult = AudioSliceExtractor.extractSliceWithTime(sampleFile) ?: return false
         val acrResult = acrClient.search(sliceResult.feature)
-        if (!acrResult.success || acrResult.song == null) {
-            Log.d(TAG, "ACR did not match DLNA stream: ${acrResult.errorMessage}")
+        if (!acrResult.success || acrResult.song == null || acrResult.inlier < MIN_ACR_INLIER) {
+            Log.d(
+                TAG,
+                "ACR did not match DLNA stream: inlier=${acrResult.inlier}, error=${acrResult.errorMessage}",
+            )
             return false
         }
 
@@ -401,6 +404,7 @@ internal class DlnaStreamMetadataHealer(
 
     companion object {
         private const val TAG = "DlnaMetadataHealer"
+        private const val MIN_ACR_INLIER = 15
         private const val MIN_SAMPLE_BYTES = 32 * 1024L
         private const val HEADER_READ_BYTES = 512 * 1024L
         private const val MAX_SAMPLE_BYTES = 4 * 1024 * 1024L
