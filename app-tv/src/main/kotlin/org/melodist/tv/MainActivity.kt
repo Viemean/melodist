@@ -213,7 +213,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        TclVoiceRouter.handleIntent(intent, lifecycleScope)
+        TclVoiceRouter.handleIntent(intent, lifecycleScope, applicationContext)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -277,9 +277,18 @@ class MainActivity : ComponentActivity() {
             }
         }
         checkAndRefreshUserSession("onCreate")
-        TclVoiceRouter.handleIntent(intent, lifecycleScope)
+        if (savedInstanceState == null) {
+            TclVoiceRouter.handleIntent(intent, lifecycleScope, applicationContext)
+        }
         setContent {
             MelodistTvTheme {
+                var activeMvArgs by remember { mutableStateOf<org.melodist.tv.ui.TvMvLaunchArgs?>(null) }
+                SideEffect {
+                    val mvActive = activeMvArgs != null
+                    isMvOverlayActive = mvActive
+                    TclVoiceRouter.isMvPlayerActive = mvActive
+                    ScreenSaverManager.setMvActive(mvActive)
+                }
                 val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
                 val activeMonetCoverUrl =
                     remember(currentPlayingSong) {
@@ -295,6 +304,11 @@ class MainActivity : ComponentActivity() {
                 CompositionLocalProvider(
                     org.melodist.tv.ui.theme.LocalMonetSurface provides globalMonetBg,
                     org.melodist.tv.ui.theme.LocalMonetSurfaceState provides globalMonetBgState,
+                    org.melodist.tv.ui.LocalTvMvNavigator provides { launchArgs ->
+                        if (launchArgs.vid.isNotBlank()) {
+                            activeMvArgs = launchArgs
+                        }
+                    },
                 ) {
                     Box(
                         modifier =
@@ -390,7 +404,18 @@ class MainActivity : ComponentActivity() {
 
                         LaunchedEffect(Unit) {
                             TclVoiceRouter.navigationEvents.collect { dest ->
+                                activeMvArgs = null
+                                ScreenSaverManager.dismissScreenSaver()
                                 navigateTo(dest)
+                            }
+                        }
+
+                        LaunchedEffect(Unit) {
+                            TclVoiceRouter.mvEvents.collect { launchArgs ->
+                                if (launchArgs.vid.isNotBlank()) {
+                                    ScreenSaverManager.dismissScreenSaver()
+                                    activeMvArgs = launchArgs
+                                }
                             }
                         }
 
@@ -728,6 +753,27 @@ class MainActivity : ComponentActivity() {
                                 onDismissRequest = { newVersionDialogResult = null },
                             )
                         }
+
+                        activeMvArgs?.let { mvArgs ->
+                            var mvDialogBackHandler by remember { mutableStateOf<(() -> Unit)?>(null) }
+                            androidx.compose.ui.window.Dialog(
+                                onDismissRequest = { mvDialogBackHandler?.invoke() ?: run { activeMvArgs = null } },
+                                properties =
+                                    androidx.compose.ui.window.DialogProperties(
+                                        usePlatformDefaultWidth = false,
+                                        decorFitsSystemWindows = false,
+                                    ),
+                            ) {
+                                key(mvArgs.vid) {
+                                    org.melodist.tv.ui.MvPlayerTvScreen(
+                                        args = mvArgs,
+                                        onBack = { activeMvArgs = null },
+                                        onRegisterBackHandler = { handler -> mvDialogBackHandler = handler },
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -739,13 +785,17 @@ class MainActivity : ComponentActivity() {
         return super.dispatchTouchEvent(ev)
     }
 
+    private var isMvOverlayActive: Boolean = false
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         ScreenSaverManager.onUserInteraction()
         if (event.action == android.view.KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 android.view.KeyEvent.KEYCODE_SPACE -> {
-                    PlaybackManager.togglePlayPause()
-                    return true
+                    if (!isMvOverlayActive) {
+                        PlaybackManager.togglePlayPause()
+                        return true
+                    }
                 }
 
                 android.view.KeyEvent.KEYCODE_ESCAPE -> {
@@ -754,8 +804,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    PlaybackManager.togglePlayPause()
-                    return true
+                    if (!isMvOverlayActive) {
+                        PlaybackManager.togglePlayPause()
+                        return true
+                    }
                 }
 
                 android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {

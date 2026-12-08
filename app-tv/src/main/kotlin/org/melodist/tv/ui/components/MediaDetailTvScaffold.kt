@@ -90,6 +90,7 @@ fun MediaDetailTvScaffold(
     onLoadMore: (() -> Unit)? = null,
     isLoadingMore: Boolean = false,
     customRightFocusRequester: FocusRequester? = null,
+    playAllTrailingContent: (@Composable RowScope.(rightFocusRequester: FocusRequester?) -> Unit)? = null,
     bottomContent: (@Composable (rightFocusRequester: FocusRequester?) -> Unit)? = null,
     rightContent: (@Composable () -> Unit)? = null,
 ) {
@@ -442,77 +443,102 @@ fun MediaDetailTvScaffold(
                                 songs.isNotEmpty() -> firstSongFocusRequester
                                 else -> null
                             }
-                        Button(
-                            onClick = {
-                                onPlayAll()
-                                if (isLowPerformanceTv && onNavigateToPlayer != null) {
-                                    onNavigateToPlayer()
-                                } else {
-                                    isControlsHidden = false
-                                    lastInteractionTimeMs = System.currentTimeMillis()
-                                    screenMode = MediaDetailScreenMode.Player
-                                }
-                            },
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                                    .focusRequester(playAllFocusRequester)
-                                    .focusProperties {
-                                        if (activeRightFocusRequester != null) {
-                                            right = activeRightFocusRequester
-                                        }
-                                    }.onFocusChanged {
-                                        isPlayAllFocused = it.isFocused
+                        val playAllButtonModifier =
+                            Modifier
+                                .height(42.dp)
+                                .focusRequester(playAllFocusRequester)
+                                .then(
+                                    if (playAllTrailingContent == null) {
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .focusProperties {
+                                                if (activeRightFocusRequester != null) {
+                                                    right = activeRightFocusRequester
+                                                }
+                                            }
+                                    } else {
+                                        Modifier
                                     },
-                            shape =
-                                ButtonDefaults.shape(
-                                    shape = RoundedCornerShape(8.dp),
-                                    focusedShape = RoundedCornerShape(8.dp),
-                                ),
-                            colors =
-                                ButtonDefaults.colors(
-                                    containerColor = Color.White.copy(alpha = 0.08f),
-                                    focusedContainerColor = MelodistColors.AccentGreen,
-                                    contentColor = Color.White,
-                                    focusedContentColor = Color.Black,
-                                ),
-                            border =
-                                ButtonDefaults.border(
-                                    border =
-                                        Border(
-                                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
-                                            shape = RoundedCornerShape(8.dp),
-                                        ),
-                                    focusedBorder =
-                                        Border(
-                                            border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                            shape = RoundedCornerShape(8.dp),
-                                        ),
-                                ),
-                            scale = ButtonDefaults.scale(focusedScale = 1.0f),
-                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 0.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier.fillMaxHeight(),
-                                contentAlignment = Alignment.Center,
+                                ).onFocusChanged {
+                                    isPlayAllFocused = it.isFocused
+                                }
+
+                        @Composable
+                        fun PlayAllButton(modifier: Modifier) {
+                            Button(
+                                onClick = {
+                                    onPlayAll()
+                                    if (isLowPerformanceTv && onNavigateToPlayer != null) {
+                                        onNavigateToPlayer()
+                                    } else {
+                                        isControlsHidden = false
+                                        lastInteractionTimeMs = System.currentTimeMillis()
+                                        screenMode = MediaDetailScreenMode.Player
+                                    }
+                                },
+                                modifier = modifier,
+                                shape =
+                                    ButtonDefaults.shape(
+                                        shape = RoundedCornerShape(8.dp),
+                                        focusedShape = RoundedCornerShape(8.dp),
+                                    ),
+                                colors =
+                                    ButtonDefaults.colors(
+                                        containerColor = Color.White.copy(alpha = 0.08f),
+                                        focusedContainerColor = MelodistColors.AccentGreen,
+                                        contentColor = Color.White,
+                                        focusedContentColor = Color.Black,
+                                    ),
+                                border =
+                                    ButtonDefaults.border(
+                                        border =
+                                            Border(
+                                                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.15f)),
+                                                shape = RoundedCornerShape(8.dp),
+                                            ),
+                                        focusedBorder =
+                                            Border(
+                                                border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
+                                                shape = RoundedCornerShape(8.dp),
+                                            ),
+                                    ),
+                                scale = ButtonDefaults.scale(focusedScale = 1.0f),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                Box(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PlayArrow,
-                                        contentDescription = "播放全部",
-                                        modifier = Modifier.size(20.dp),
-                                    )
-                                    Text(
-                                        text = "播放全部",
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.Bold,
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayArrow,
+                                            contentDescription = "播放全部",
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                        Text(
+                                            text = "播放全部",
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
                                 }
                             }
+                        }
+
+                        if (playAllTrailingContent != null) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                PlayAllButton(modifier = playAllButtonModifier.weight(1.75f))
+                                playAllTrailingContent(activeRightFocusRequester)
+                            }
+                        } else {
+                            PlayAllButton(modifier = playAllButtonModifier)
                         }
 
                         if (bottomContent != null) {

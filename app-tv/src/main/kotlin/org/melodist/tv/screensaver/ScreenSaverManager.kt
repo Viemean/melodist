@@ -18,6 +18,16 @@ object ScreenSaverManager {
 
     private var lastInteractionTimeMs = System.currentTimeMillis()
 
+    @Volatile
+    private var isMvActive: Boolean = false
+
+    fun setMvActive(active: Boolean) {
+        isMvActive = active
+        if (active) {
+            lastInteractionTimeMs = System.currentTimeMillis()
+        }
+    }
+
     private val _isScreenSaverActive = MutableStateFlow(false)
     val isScreenSaverActive: StateFlow<Boolean> = _isScreenSaverActive.asStateFlow()
 
@@ -57,6 +67,10 @@ object ScreenSaverManager {
 
     private fun checkInactivity() {
         if (_isScreenSaverActive.value) return
+        if (isMvActive) {
+            lastInteractionTimeMs = System.currentTimeMillis()
+            return
+        }
 
         val settings = AppSettingsManager.settings.value
         val timeout = settings.screenSaverTimeout

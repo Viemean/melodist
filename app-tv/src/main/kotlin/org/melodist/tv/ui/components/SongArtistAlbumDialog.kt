@@ -11,11 +11,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Album
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
@@ -31,9 +33,12 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.resolveSongMvVid
 import org.melodist.api.search
 import org.melodist.model.Artist
 import org.melodist.model.Song
+import org.melodist.tv.ui.LocalTvMvNavigator
+import org.melodist.tv.ui.TvMvLaunchArgs
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberMonetSurfaceColor
@@ -59,6 +64,17 @@ fun SongArtistAlbumDialog(
     }
 
     val firstFocusRequester = remember { FocusRequester() }
+    val mvNavigator = LocalTvMvNavigator.current
+    var resolvedMvVid by remember(song.songMid, song.mvVid) { mutableStateOf(song.mvVid) }
+
+    LaunchedEffect(song.songMid, song.mvVid) {
+        if (!song.isLocal && !song.isWebDav && resolvedMvVid.isBlank() && song.songMid.isNotBlank()) {
+            val fetched = withContext(Dispatchers.IO) { MusicApiService().resolveSongMvVid(song.songMid) }
+            if (fetched.isNotBlank()) {
+                resolvedMvVid = fetched
+            }
+        }
+    }
 
     // 提取歌手列表
     val artists =
@@ -71,6 +87,8 @@ fun SongArtistAlbumDialog(
                 }
             }
         }
+    val hasPrimaryTarget = artists.isNotEmpty() || song.album.isNotBlank() || song.albumMid.isNotBlank()
+    var allowMvFocus by remember { mutableStateOf(!hasPrimaryTarget) }
 
     val dialogOpenTime = remember { System.currentTimeMillis() }
 
@@ -133,22 +151,58 @@ fun SongArtistAlbumDialog(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp),
                 ) {
+                    // MV 卡片置于歌手/专辑左侧，进入弹窗后再左移选择以减少误触
+                    if (resolvedMvVid.isNotBlank()) {
+                        item(key = "mv_${song.songMid}") {
+                            MvActionCard(
+                                songTitle = song.name.ifBlank { "MV" },
+                                albumMid = song.albumMid,
+                                coverUrl = song.coverUrl,
+                                modifier =
+                                    Modifier
+                                        .focusProperties { canFocus = allowMvFocus }
+                                        .then(
+                                            if (!hasPrimaryTarget) {
+                                                Modifier.focusRequester(firstFocusRequester)
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                onClick = {
+                                    if (!canTriggerAction()) return@MvActionCard
+                                    onDismissRequest()
+                                    mvNavigator(
+                                        TvMvLaunchArgs(
+                                            vid = resolvedMvVid,
+                                            title = song.name,
+                                            artist = song.singer,
+                                            coverUrl = song.coverUrl,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
                     // 歌手卡片组（可左右滚动）
-                    itemsIndexed(artists) { index, artist ->
+                    itemsIndexed(
+                        items = artists,
+                        key = { index, artist -> "${artist.mid}_${artist.name}_$index" },
+                    ) { index, artist ->
                         ArtistActionCard(
                             artist = artist,
                             modifier = if (index == 0) Modifier.focusRequester(firstFocusRequester) else Modifier,
-                            onClick = {
+                            onClick = { resolvedMid ->
                                 if (!canTriggerAction()) return@ArtistActionCard
                                 onDismissRequest()
-                                onSelectArtist(artist.mid, artist.name)
+                                onSelectArtist(resolvedMid.ifBlank { artist.mid }, artist.name)
                             },
                         )
                     }
 
                     // 专辑卡片（单个）
                     if (song.album.isNotBlank() || song.albumMid.isNotBlank()) {
-                        item {
+                        item(key = "album_${song.albumMid}_${song.album}") {
                             AlbumActionCard(
                                 albumTitle = song.album.ifBlank { "专辑" },
                                 albumMid = song.albumMid,
@@ -164,16 +218,19 @@ fun SongArtistAlbumDialog(
                     }
                 }
             }
-        }
-    }
 
-    LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(100)
-        try {
-            firstFocusRequester.requestFocus()
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("SongArtistAlbumDialog", "Operation failed", e)
+            LaunchedEffect(hasPrimaryTarget, resolvedMvVid.isNotBlank()) {
+                try {
+                    firstFocusRequester.requestFocus()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w("SongArtistAlbumDialog", "Operation failed", e)
+                }
+                if (!allowMvFocus) {
+                    kotlinx.coroutines.delay(50)
+                    allowMvFocus = true
+                }
+            }
         }
     }
 }
@@ -183,7 +240,7 @@ fun SongArtistAlbumDialog(
 private fun ArtistActionCard(
     artist: Artist,
     modifier: Modifier = Modifier,
-    onClick: () -> Unit,
+    onClick: (String) -> Unit,
 ) {
     var isFocused by remember { mutableStateOf(false) }
     var resolvedMid by remember(artist) { mutableStateOf(artist.mid) }
@@ -226,7 +283,7 @@ private fun ArtistActionCard(
         }
 
     Card(
-        onClick = onClick,
+        onClick = { onClick(resolvedMid) },
         modifier =
             modifier
                 .width(160.dp)
@@ -395,6 +452,109 @@ private fun AlbumActionCard(
 
             Text(
                 text = "专辑",
+                color = if (isFocused) Color.DarkGray else Color.White.copy(alpha = 0.70f),
+                fontSize = 12.sp,
+                textAlign = TextAlign.Center,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalTvMaterial3Api::class)
+@Composable
+private fun MvActionCard(
+    songTitle: String,
+    albumMid: String,
+    coverUrl: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    var isFocused by remember { mutableStateOf(false) }
+
+    val resolvedCover =
+        remember(albumMid, coverUrl) {
+            if (albumMid.isNotBlank()) MusicApiService.getAlbumCoverUrl(albumMid) else coverUrl
+        }
+
+    Card(
+        onClick = onClick,
+        modifier =
+            modifier
+                .width(160.dp)
+                .height(196.dp)
+                .onFocusChanged { isFocused = it.isFocused },
+        shape = CardDefaults.shape(MelodistShapes.CardCorner),
+        colors =
+            CardDefaults.colors(
+                containerColor = Color.White.copy(alpha = 0.08f),
+                focusedContainerColor = Color.White,
+            ),
+        border =
+            CardDefaults.border(
+                border = Border(border = BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)), shape = MelodistShapes.CardCorner),
+                focusedBorder = Border(border = BorderStroke(2.5.dp, MelodistColors.FocusTeal), shape = MelodistShapes.CardCorner),
+            ),
+        scale = CardDefaults.scale(focusedScale = 1.06f),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(100.dp)
+                        .clip(MelodistShapes.CardCorner)
+                        .background(if (isFocused) Color.Black.copy(alpha = 0.06f) else Color.White.copy(alpha = 0.08f))
+                        .border(
+                            1.dp,
+                            if (isFocused) Color.Black.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.22f),
+                            MelodistShapes.CardCorner,
+                        ),
+                contentAlignment = Alignment.Center,
+            ) {
+                MelodistAsyncImage(
+                    coverUrl = resolvedCover,
+                    albumMid = albumMid,
+                    contentDescription = songTitle,
+                    shape = MelodistShapes.CardCorner,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                Box(
+                    modifier =
+                        Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(Color.Black.copy(alpha = 0.62f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = "播放 MV",
+                        tint = Color.White,
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Text(
+                text = songTitle,
+                color = if (isFocused) Color.Black else Color.White,
+                fontSize = 15.sp,
+                fontWeight = if (isFocused) FontWeight.Bold else FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
+
+            Text(
+                text = "播放 MV",
                 color = if (isFocused) Color.DarkGray else Color.White.copy(alpha = 0.70f),
                 fontSize = 12.sp,
                 textAlign = TextAlign.Center,
