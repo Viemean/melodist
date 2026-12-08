@@ -22,6 +22,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -30,7 +32,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -44,6 +48,8 @@ import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
+import org.melodist.model.Song
+import org.melodist.model.SongSearchItem
 import org.melodist.model.UserSummary
 
 @Composable
@@ -102,6 +108,251 @@ private fun LazyListScope.searchLoadMoreFooterItem(
     }
 }
 
+@Composable
+internal fun SearchCorrectionBanner(
+    correctedQuery: String,
+    onSearchOriginal: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(12.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "已为你展示「$correctedQuery」的结果",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onSearchOriginal,
+                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+            ) {
+                Text(
+                    text = "仍搜原词",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchSongVersionsBlock(
+    otherVersions: List<Song>,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onPlayVersion: (Song) -> Unit,
+    onMoreVersion: (Song) -> Unit,
+) {
+    if (otherVersions.isEmpty()) return
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .padding(start = 68.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleExpand)
+                    .padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (expanded) "收起其他版本" else "展开 ${otherVersions.size} 个其他版本",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(modifier = Modifier.width(2.dp))
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+
+        if (expanded) {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                shape = RoundedCornerShape(10.dp),
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 24.dp, end = 12.dp, top = 2.dp),
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    otherVersions.forEach { versionSong ->
+                        Row(
+                            modifier =
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onPlayVersion(versionSong) }
+                                    .padding(start = 10.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            AlbumArtImage(
+                                coverUrl = versionSong.thumbnailCoverUrl,
+                                candidates = versionSong.thumbnailCandidates,
+                                songMid = versionSong.songMid,
+                                contentDescription = versionSong.name,
+                                shape = RoundedCornerShape(6.dp),
+                                placeholderIconSize = 16.dp,
+                                modifier = Modifier.size(36.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = versionSong.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                val sub =
+                                    listOf(versionSong.singer, versionSong.album)
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                if (sub.isNotBlank()) {
+                                    Text(
+                                        text = sub,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            IconButton(
+                                onClick = { onMoreVersion(versionSong) },
+                                modifier = Modifier.size(34.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "更多操作",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SearchLyricResults(
+    items: List<SongSearchItem>,
+    listState: LazyListState,
+    hasMore: Boolean,
+    isLoadingMore: Boolean,
+    bottomPadding: Dp,
+    onSongClick: (songs: List<Song>, index: Int) -> Unit,
+) {
+    if (items.isEmpty()) {
+        SearchEmptyResultBox("未找到匹配歌词的歌曲")
+        return
+    }
+    val allSongs = items.map { it.song }
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        contentPadding =
+            PaddingValues(
+                top = 4.dp,
+                bottom = bottomPadding + 16.dp,
+            ),
+    ) {
+        val hintSuffix = if (hasMore) " · 下滑加载更多" else ""
+        searchCountHeaderItem(
+            key = "search_lyrics_header",
+            text = "共找到 ${items.size} 条歌词匹配$hintSuffix",
+        )
+        itemsIndexed(
+            items = items,
+            key = { index, item -> "${item.song.songMid.ifBlank { item.song.songId.toString() }}_$index" },
+        ) { index, item ->
+            val song = item.song
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clickable { onSongClick(allSongs, index) }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AlbumArtImage(
+                        coverUrl = song.thumbnailCoverUrl,
+                        candidates = song.thumbnailCandidates,
+                        songMid = song.songMid,
+                        contentDescription = song.name,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.size(44.dp),
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = song.name,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val sub =
+                            listOf(song.singer, song.album)
+                                .filter { it.isNotBlank() }
+                                .joinToString(" · ")
+                        if (sub.isNotBlank()) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                if (item.matchedLyric.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            text = item.matchedLyric,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+        searchLoadMoreFooterItem("lyric_load_more_indicator", isLoadingMore)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SearchPlaylistResults(
@@ -131,7 +382,7 @@ internal fun SearchPlaylistResults(
             key = "search_playlists_header",
             text = "共找到 ${playlists.size} 个歌单$hintSuffix",
         )
-        itemsIndexed(playlists, key = { _, pl -> pl.dirId }) { _, playlist ->
+        itemsIndexed(playlists, key = { index, pl -> "${pl.dirId}_$index" }) { _, playlist ->
             Row(
                 modifier =
                     Modifier
@@ -207,7 +458,7 @@ internal fun SearchAlbumResults(
             key = "search_albums_header",
             text = "共找到 ${albums.size} 张专辑$hintSuffix",
         )
-        itemsIndexed(albums, key = { _, album -> album.mid.ifBlank { album.id.toString() } }) { _, album ->
+        itemsIndexed(albums, key = { index, album -> "${album.mid.ifBlank { album.id.toString() }}_$index" }) { _, album ->
             Row(
                 modifier =
                     Modifier
@@ -293,7 +544,7 @@ internal fun SearchArtistResults(
         )
         itemsIndexed(
             artists,
-            key = { _, artist -> artist.mid.ifBlank { artist.id.toString() } },
+            key = { index, artist -> "${artist.mid.ifBlank { artist.id.toString() }}_$index" },
         ) { _, artist ->
             Row(
                 modifier =

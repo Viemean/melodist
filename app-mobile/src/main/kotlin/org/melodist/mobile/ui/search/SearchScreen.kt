@@ -104,10 +104,11 @@ import org.melodist.api.getSongDetail
 import org.melodist.api.getUserPlaylistsByEuin
 import org.melodist.api.getUserPlaylistsByUin
 import org.melodist.api.resolveShortShareLink
-import org.melodist.api.search
 import org.melodist.api.searchAlbums
 import org.melodist.api.searchArtists
+import org.melodist.api.searchLyrics
 import org.melodist.api.searchPlaylists
+import org.melodist.api.searchSongsDetailed
 import org.melodist.api.searchUsers
 import org.melodist.data.FavoriteArtistsManager
 import org.melodist.data.SearchKeywordHistoryManager
@@ -199,30 +200,39 @@ fun SearchScreen(
     var historyKeywords by searchState::historyKeywords
 
     val songListState = searchState.songListState
+    val lyricListState = searchState.lyricListState
     val playlistListState = searchState.playlistListState
     val albumListState = searchState.albumListState
     val artistListState = searchState.artistListState
     val userListState = searchState.userListState
 
     var songResults by searchState::songResults
+    var songVersionsByMid by searchState::songVersionsByMid
+    var expandedVersionMids by searchState::expandedVersionMids
+    var songCorrectedQuery by searchState::songCorrectedQuery
+    var disableSongCorrection by searchState::disableSongCorrection
+    var lyricResults by searchState::lyricResults
     var playlistResults by searchState::playlistResults
     var albumResults by searchState::albumResults
     var artistResults by searchState::artistResults
     var userResults by searchState::userResults
 
     var songPage by searchState::songPage
+    var lyricPage by searchState::lyricPage
     var playlistPage by searchState::playlistPage
     var albumPage by searchState::albumPage
     var artistPage by searchState::artistPage
     var userPage by searchState::userPage
 
     var hasMoreSongs by searchState::hasMoreSongs
+    var hasMoreLyrics by searchState::hasMoreLyrics
     var hasMorePlaylists by searchState::hasMorePlaylists
     var hasMoreAlbums by searchState::hasMoreAlbums
     var hasMoreArtists by searchState::hasMoreArtists
     var hasMoreUsers by searchState::hasMoreUsers
 
     var isLoadingMoreSongs by searchState::isLoadingMoreSongs
+    var isLoadingMoreLyrics by searchState::isLoadingMoreLyrics
     var isLoadingMorePlaylists by searchState::isLoadingMorePlaylists
     var isLoadingMoreAlbums by searchState::isLoadingMoreAlbums
     var isLoadingMoreArtists by searchState::isLoadingMoreArtists
@@ -244,6 +254,7 @@ fun SearchScreen(
     remember(searchContext) {
         FavoriteArtistsManager.init(searchContext)
         SearchKeywordHistoryManager.init(searchContext)
+        historyKeywords = SearchKeywordHistoryManager.getKeywords()
         true
     }
     val followedArtistMids by FavoriteArtistsManager.followedArtistMids.collectAsState()
@@ -285,6 +296,7 @@ fun SearchScreen(
     fun executeSearch(
         targetKeyword: String,
         targetTab: SearchTab,
+        forceNoCorrection: Boolean = false,
     ) {
         val trimmed = targetKeyword.trim()
         if (trimmed.isBlank()) return
@@ -395,6 +407,11 @@ fun SearchScreen(
         if (isNewQuery) {
             activeQuery = trimmed
             songResults = emptyList()
+            songVersionsByMid = emptyMap()
+            expandedVersionMids = emptySet()
+            songCorrectedQuery = ""
+            disableSongCorrection = forceNoCorrection
+            lyricResults = emptyList()
             playlistResults = emptyList()
             albumResults = emptyList()
             artistResults = emptyList()
@@ -403,15 +420,24 @@ fun SearchScreen(
             hasSearched = true
 
             songPage = 1
+            lyricPage = 1
             playlistPage = 1
             albumPage = 1
             artistPage = 1
             userPage = 1
             hasMoreSongs = true
+            hasMoreLyrics = true
             hasMorePlaylists = true
             hasMoreAlbums = true
             hasMoreArtists = true
             hasMoreUsers = true
+        } else if (forceNoCorrection && targetTab == SearchTab.Song) {
+            disableSongCorrection = true
+            songCorrectedQuery = ""
+            songResults = emptyList()
+            songVersionsByMid = emptyMap()
+            expandedVersionMids = emptySet()
+            loadedTabs = loadedTabs - SearchTab.Song
         }
 
         currentTab = targetTab
@@ -425,9 +451,27 @@ fun SearchScreen(
                     when (targetTab) {
                         SearchTab.Song -> {
                             songPage = 1
-                            val list = apiService.search(trimmed, page = 1, pageSize = 30)
-                            songResults = list
-                            hasMoreSongs = list.size >= 30
+                            val pageResult =
+                                apiService.searchSongsDetailed(
+                                    query = trimmed,
+                                    page = 1,
+                                    pageSize = 30,
+                                    disableCorrection = disableSongCorrection,
+                                )
+                            songResults = pageResult.items.map { it.song }
+                            songVersionsByMid =
+                                pageResult.items
+                                    .filter { it.otherVersions.isNotEmpty() }
+                                    .associate { it.song.songMid to it.otherVersions }
+                            songCorrectedQuery = if (disableSongCorrection) "" else pageResult.correctedQuery
+                            hasMoreSongs = pageResult.hasMore
+                        }
+
+                        SearchTab.Lyric -> {
+                            lyricPage = 1
+                            val pageResult = apiService.searchLyrics(trimmed, page = 1, pageSize = 30)
+                            lyricResults = pageResult.items
+                            hasMoreLyrics = pageResult.hasMore
                         }
 
                         SearchTab.Playlist -> {
@@ -529,6 +573,38 @@ fun SearchScreen(
         if (isLoadingMoreSongs || !hasMoreSongs || isLoading || activeQuery.isBlank()) return
         scope.launch {
             searchQueuePaginationSource?.loadMore()
+        }
+    }
+
+    fun loadMoreLyrics() {
+        if (isLoadingMoreLyrics || !hasMoreLyrics || isLoading || activeQuery.isBlank()) return
+        scope.launch {
+            isLoadingMoreLyrics = true
+            val nextPage = lyricPage + 1
+            val pageResult =
+                withContext(Dispatchers.IO) {
+                    try {
+                        apiService.searchLyrics(activeQuery, page = nextPage, pageSize = 30)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        Log.w("SearchScreen", "Failed to load more lyrics for query: $activeQuery, page: $nextPage", e)
+                        null
+                    }
+                }
+            val nextItems = pageResult?.items.orEmpty()
+            if (nextItems.isEmpty()) {
+                hasMoreLyrics = false
+            } else {
+                val existingMids = lyricResults.map { it.song.songMid }.toSet()
+                val newUnique = nextItems.filter { it.song.songMid !in existingMids }
+                if (newUnique.isEmpty() || pageResult?.hasMore == false) {
+                    hasMoreLyrics = false
+                }
+                lyricResults = lyricResults + newUnique
+                lyricPage = nextPage
+            }
+            isLoadingMoreLyrics = false
         }
     }
 
@@ -669,6 +745,19 @@ fun SearchScreen(
         }.collect { shouldLoadMore ->
             if (shouldLoadMore && hasMoreSongs && !isLoadingMoreSongs && !isLoading && activeQuery.isNotBlank()) {
                 loadMoreSongs()
+            }
+        }
+    }
+
+    LaunchedEffect(lyricListState, hasMoreLyrics, isLoadingMoreLyrics, isLoading) {
+        snapshotFlow {
+            val layoutInfo = lyricListState.layoutInfo
+            val totalItems = layoutInfo.totalItemsCount
+            val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            totalItems > 0 && lastVisibleItemIndex >= totalItems - 4
+        }.collect { shouldLoadMore ->
+            if (shouldLoadMore && hasMoreLyrics && !isLoadingMoreLyrics && !isLoading && activeQuery.isNotBlank()) {
+                loadMoreLyrics()
             }
         }
     }
@@ -941,6 +1030,23 @@ fun SearchScreen(
                                                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
                                             ),
                                         headerItems = {
+                                            if (songCorrectedQuery.isNotBlank() &&
+                                                !songCorrectedQuery.equals(activeQuery, ignoreCase = true) &&
+                                                !disableSongCorrection
+                                            ) {
+                                                item(key = "search_correction_banner") {
+                                                    SearchCorrectionBanner(
+                                                        correctedQuery = songCorrectedQuery,
+                                                        onSearchOriginal = {
+                                                            executeSearch(
+                                                                targetKeyword = activeQuery,
+                                                                targetTab = SearchTab.Song,
+                                                                forceNoCorrection = true,
+                                                            )
+                                                        },
+                                                    )
+                                                }
+                                            }
                                             item(key = "search_results_header") {
                                                 Row(
                                                     modifier =
@@ -956,6 +1062,29 @@ fun SearchScreen(
                                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
                                                 }
+                                            }
+                                        },
+                                        itemExtraContent = { song, onOpenMore ->
+                                            val otherVersions = songVersionsByMid[song.songMid].orEmpty()
+                                            if (otherVersions.isNotEmpty()) {
+                                                val isExpanded = song.songMid in expandedVersionMids
+                                                SearchSongVersionsBlock(
+                                                    otherVersions = otherVersions,
+                                                    expanded = isExpanded,
+                                                    onToggleExpand = {
+                                                        expandedVersionMids =
+                                                            if (isExpanded) {
+                                                                expandedVersionMids - song.songMid
+                                                            } else {
+                                                                expandedVersionMids + song.songMid
+                                                            }
+                                                    },
+                                                    onPlayVersion = { versionSong ->
+                                                        PlaybackManager.playSong(versionSong)
+                                                        onOpenPlayer()
+                                                    },
+                                                    onMoreVersion = onOpenMore,
+                                                )
                                             }
                                         },
                                         footerItems = {
@@ -978,6 +1107,20 @@ fun SearchScreen(
                                         },
                                     )
                                 }
+                            }
+
+                            SearchTab.Lyric -> {
+                                SearchLyricResults(
+                                    items = lyricResults,
+                                    listState = lyricListState,
+                                    hasMore = hasMoreLyrics,
+                                    isLoadingMore = isLoadingMoreLyrics,
+                                    bottomPadding = contentPadding.calculateBottomPadding(),
+                                    onSongClick = { songs, index ->
+                                        PlaybackManager.setPlaylist(songs, startIndex = index)
+                                        onOpenPlayer()
+                                    },
+                                )
                             }
 
                             SearchTab.Playlist -> {

@@ -5,6 +5,7 @@ import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -88,6 +89,7 @@ fun CommonSongList(
     onSongClick: ((songs: List<Song>, index: Int) -> Unit)? = null,
     onMoreClick: ((Song) -> Unit)? = null,
     onDeleteLocalFile: ((Song) -> Unit)? = null,
+    itemExtraContent: (@Composable (song: Song, onOpenMore: (Song) -> Unit) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
@@ -288,25 +290,35 @@ fun CommonSongList(
                 ) { index, song ->
                     val songKey = getSongItemKey(song)
                     val isSelected = selectedMids.containsKey(songKey)
-                    SongItemRow(
-                        song = song,
-                        isPlayingThis = song.songMid.isNotBlank() && song.songMid == currentPlayingMid,
-                        highlightQuery = filterQuery,
-                        showLocalBadge = showLocalBadge,
-                        showWebDavBadge = showWebDavBadge,
-                        showQualityBadge = showQualityBadge,
-                        isMultiSelectMode = isMultiSelectMode,
-                        isSelected = isSelected,
-                        onClick = { handleSongClick(song, index) },
-                        onSelectToggle = { toggleSongSelection(song) },
-                        onLongClick = {
-                            if (!isMultiSelectMode) {
-                                isMultiSelectMode = true
-                                selectedMids[songKey] = song
-                            }
-                        },
-                        onMoreClick = { handleMoreClick(song) },
-                    )
+                    val rowContent: @Composable () -> Unit = {
+                        SongItemRow(
+                            song = song,
+                            isPlayingThis = song.songMid.isNotBlank() && song.songMid == currentPlayingMid,
+                            highlightQuery = filterQuery,
+                            showLocalBadge = showLocalBadge,
+                            showWebDavBadge = showWebDavBadge,
+                            showQualityBadge = showQualityBadge,
+                            isMultiSelectMode = isMultiSelectMode,
+                            isSelected = isSelected,
+                            onClick = { handleSongClick(song, index) },
+                            onSelectToggle = { toggleSongSelection(song) },
+                            onLongClick = {
+                                if (!isMultiSelectMode) {
+                                    isMultiSelectMode = true
+                                    selectedMids[songKey] = song
+                                }
+                            },
+                            onMoreClick = { handleMoreClick(song) },
+                        )
+                    }
+                    if (itemExtraContent != null) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            rowContent()
+                            itemExtraContent(song, handleMoreClick)
+                        }
+                    } else {
+                        rowContent()
+                    }
                 }
 
                 footerItems?.invoke(this)

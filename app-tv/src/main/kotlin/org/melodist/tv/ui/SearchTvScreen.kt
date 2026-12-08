@@ -47,7 +47,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
-import org.melodist.api.search
+import org.melodist.api.searchSongsDetailed
 import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -61,6 +61,8 @@ import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 internal object SearchStateHolder {
     var searchQuery by mutableStateOf("")
     var searchResults by mutableStateOf<List<Song>>(emptyList())
+    var correctedQuery by mutableStateOf("")
+    var disableCorrection by mutableStateOf(false)
     var hasSearched by mutableStateOf(false)
     var currentPage by mutableIntStateOf(1)
     var hasMore by mutableStateOf(true)
@@ -68,6 +70,8 @@ internal object SearchStateHolder {
     fun reset() {
         searchQuery = ""
         searchResults = emptyList()
+        correctedQuery = ""
+        disableCorrection = false
         hasSearched = false
         currentPage = 1
         hasMore = true
@@ -90,6 +94,8 @@ fun SearchTvScreen(
     var actionSong by remember { mutableStateOf<Song?>(null) }
     var searchQuery by SearchStateHolder::searchQuery
     var searchResults by SearchStateHolder::searchResults
+    var correctedQuery by SearchStateHolder::correctedQuery
+    var disableCorrection by SearchStateHolder::disableCorrection
     var hasSearched by SearchStateHolder::hasSearched
     var currentPage by SearchStateHolder::currentPage
     var hasMore by SearchStateHolder::hasMore
@@ -104,18 +110,29 @@ fun SearchTvScreen(
     var historyKeywords by remember { mutableStateOf(SearchKeywordHistoryManager.getKeywords()) }
 
     var searchJob by remember { mutableStateOf<Job?>(null) }
+    var loadMoreJob by remember { mutableStateOf<Job?>(null) }
     val listState = rememberLazyListState()
 
-    fun performSearch(queryText: String) {
+    fun performSearch(
+        queryText: String,
+        forceNoCorrection: Boolean = false,
+    ) {
         val trimmed = queryText.trim()
+        loadMoreJob?.cancel()
+        isLoadingMore = false
         if (trimmed.length < 2) {
+            searchJob?.cancel()
+            isSearching = false
             searchResults = emptyList()
+            correctedQuery = ""
+            disableCorrection = false
             hasSearched = false
             currentPage = 1
             hasMore = true
             return
         }
 
+        disableCorrection = forceNoCorrection
         searchJob?.cancel()
         searchJob =
             scope.launch {
@@ -124,12 +141,22 @@ fun SearchTvScreen(
                 currentPage = 1
                 hasMore = true
                 try {
-                    val songs = apiService.search(trimmed, page = 1, pageSize = 50)
-                    searchResults = songs
-                    hasMore = songs.size >= 50
+                    val pageResult =
+                        apiService.searchSongsDetailed(
+                            query = trimmed,
+                            page = 1,
+                            pageSize = 50,
+                            disableCorrection = forceNoCorrection,
+                        )
+                    if (searchQuery.trim() == trimmed) {
+                        searchResults = pageResult.items.map { it.song }.distinctBy { it.songMid }
+                        correctedQuery = if (forceNoCorrection) "" else pageResult.correctedQuery
+                        hasMore = pageResult.hasMore && searchResults.isNotEmpty()
+                    }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     searchResults = emptyList()
+                    correctedQuery = ""
                     hasMore = false
                 } finally {
                     if (isActive) {
@@ -141,27 +168,44 @@ fun SearchTvScreen(
 
     fun loadMoreResults() {
         val trimmed = searchQuery.trim()
+        val reqDisableCorrection = disableCorrection
         if (isLoadingMore || isSearching || !hasMore || trimmed.length < 2) return
 
-        isLoadingMore = true
-        scope.launch {
-            try {
-                val nextPage = currentPage + 1
-                val newSongs = apiService.search(trimmed, page = nextPage, pageSize = 50)
-                if (newSongs.isNotEmpty()) {
-                    searchResults = searchResults + newSongs
-                    currentPage = nextPage
-                    hasMore = newSongs.size >= 50
-                } else {
+        loadMoreJob?.cancel()
+        loadMoreJob =
+            scope.launch {
+                isLoadingMore = true
+                try {
+                    val nextPage = currentPage + 1
+                    val pageResult =
+                        apiService.searchSongsDetailed(
+                            query = trimmed,
+                            page = nextPage,
+                            pageSize = 50,
+                            disableCorrection = reqDisableCorrection,
+                        )
+                    if (searchQuery.trim() == trimmed && disableCorrection == reqDisableCorrection) {
+                        val existingMids = searchResults.map { it.songMid }.toSet()
+                        val newSongs =
+                            pageResult.items
+                                .map { it.song }
+                                .filter { it.songMid !in existingMids }
+                                .distinctBy { it.songMid }
+                        if (newSongs.isNotEmpty()) {
+                            searchResults = searchResults + newSongs
+                            currentPage = nextPage
+                            hasMore = pageResult.hasMore
+                        } else {
+                            hasMore = false
+                        }
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
                     hasMore = false
+                } finally {
+                    isLoadingMore = false
                 }
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                hasMore = false
-            } finally {
-                isLoadingMore = false
             }
-        }
     }
 
     // 焦点分配
@@ -349,8 +393,16 @@ fun SearchTvScreen(
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.14f))
                                     .clickable {
+                                        searchJob?.cancel()
+                                        loadMoreJob?.cancel()
+                                        isSearching = false
+                                        isLoadingMore = false
                                         searchQuery = ""
                                         searchResults = emptyList()
+                                        correctedQuery = ""
+                                        disableCorrection = false
+                                        currentPage = 1
+                                        hasMore = true
                                         hasSearched = false
                                         searchFieldRequester.requestFocus()
                                     },
@@ -588,6 +640,32 @@ fun SearchTvScreen(
                                     },
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
+                            if (correctedQuery.isNotBlank() &&
+                                !correctedQuery.equals(searchQuery.trim(), ignoreCase = true) &&
+                                !disableCorrection
+                            ) {
+                                item(key = "tv_search_correction") {
+                                    Row(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxWidth()
+                                                .padding(bottom = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        Text(
+                                            text = "已为你展示「$correctedQuery」的结果",
+                                            color = MelodistColors.TextSecondary,
+                                            fontSize = 14.sp,
+                                        )
+                                        Button(
+                                            onClick = { performSearch(searchQuery, forceNoCorrection = true) },
+                                        ) {
+                                            Text(text = "仍搜原词", fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
                             itemsIndexed(searchResults) { index, song ->
                                 val isPlaying = currentPlayingSong?.songMid == song.songMid
                                 SearchResultSongItem(

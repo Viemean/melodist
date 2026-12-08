@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.WorkspacePremium
@@ -214,6 +215,7 @@ fun ArtistDetailScreen(
     var showAvatarViewer by remember { mutableStateOf(false) }
 
     var showMedalSheet by remember { mutableStateOf(false) }
+    var showArtistSearchSheet by remember { mutableStateOf(false) }
     var showingAllMedals by remember { mutableStateOf(false) }
     var medalInfo by remember(artistMid) { mutableStateOf<ArtistMedalInfo?>(null) }
     var isLoadingMedal by remember { mutableStateOf(false) }
@@ -621,6 +623,16 @@ fun ArtistDetailScreen(
                         }
                     },
                     actions = {
+                        if ((artistDetail?.id ?: 0L) > 0L) {
+                            IconButton(
+                                onClick = { showArtistSearchSheet = true },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Search,
+                                    contentDescription = "搜索歌手歌曲",
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 val targetMid = artistDetail?.mid?.ifBlank { artistMid } ?: artistMid
@@ -957,5 +969,19 @@ fun ArtistDetailScreen(
                 showingAllMedals = false
             },
         )
+    }
+
+    if (showArtistSearchSheet) {
+        val targetSingerId = artistDetail?.id ?: 0L
+        if (targetSingerId > 0L) {
+            ArtistSongSearchBottomSheet(
+                singerId = targetSingerId,
+                artistName = displayName,
+                apiService = apiService,
+                onDismiss = { showArtistSearchSheet = false },
+            )
+        } else {
+            showArtistSearchSheet = false
+        }
     }
 }
