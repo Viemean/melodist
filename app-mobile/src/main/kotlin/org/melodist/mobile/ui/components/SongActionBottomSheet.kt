@@ -44,12 +44,14 @@ import androidx.compose.material.icons.rounded.MusicVideo
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -151,8 +153,16 @@ fun SongActionBottomSheet(
     val isSleepTimerWaitingForSongEnd by SleepTimerManager.isWaitingForSongEnd.collectAsState()
 
     val connectState by MobileConnectManager.connectionState.collectAsState()
-    val isTvConnected = connectState is MobileConnectionState.Paired
-    val pairedDevice = (connectState as? MobileConnectionState.Paired)?.targetDevice
+    val connectSessionsState by MobileConnectManager.sessionsState.collectAsState()
+    val activeControlTarget by MobileConnectManager.activeControlTarget.collectAsState()
+    val connectedConnectDevices =
+        remember(connectSessionsState) {
+            connectSessionsState.values.mapNotNull { (it as? MobileConnectionState.Paired)?.targetDevice }
+        }
+    val isTvConnected = connectedConnectDevices.isNotEmpty()
+    val pairedDevice =
+        (connectState as? MobileConnectionState.Paired)?.targetDevice
+            ?: connectedConnectDevices.firstOrNull()
     var showTvMenu by remember { mutableStateOf(false) }
 
     val dlnaCastingDevice by org.melodist.mobile.connect.dlna.DlnaCastManager.castingDevice
@@ -482,6 +492,57 @@ fun SongActionBottomSheet(
                             ) {
                                 val hasTvConnect = isTvConnected && pairedDevice != null
                                 if (hasTvConnect) {
+                                    if (connectedConnectDevices.size > 1) {
+                                        Text(
+                                            text = "设备列表",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        )
+                                        connectedConnectDevices.forEach { dev ->
+                                            val isSelectedDev =
+                                                activeControlTarget is org.melodist.mobile.connect.ActiveControlTarget.Connect &&
+                                                    (activeControlTarget as org.melodist.mobile.connect.ActiveControlTarget.Connect).deviceId == dev.id
+                                            val devIcon =
+                                                if (dev.type == org.melodist.connect.model.DeviceType.MOBILE) {
+                                                    Icons.Rounded.Smartphone
+                                                } else {
+                                                    Icons.Rounded.Tv
+                                                }
+                                            DropdownMenuItem(
+                                                text = {
+                                                    Text(
+                                                        text = dev.name,
+                                                        color =
+                                                            if (isSelectedDev) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurface
+                                                            },
+                                                        fontWeight = if (isSelectedDev) FontWeight.SemiBold else FontWeight.Normal,
+                                                    )
+                                                },
+                                                leadingIcon = {
+                                                    Icon(
+                                                        imageVector = devIcon,
+                                                        contentDescription = null,
+                                                        tint =
+                                                            if (isSelectedDev) {
+                                                                MaterialTheme.colorScheme.primary
+                                                            } else {
+                                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                                            },
+                                                    )
+                                                },
+                                                onClick = {
+                                                    MobileConnectManager.switchActiveConnectDevice(dev.id)
+                                                    Toast.makeText(context, "已切换至 ${dev.name}", Toast.LENGTH_SHORT).show()
+                                                },
+                                            )
+                                        }
+                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                                    }
+
                                     val tvModelName =
                                         if (pairedDevice.name.contains("(") && pairedDevice.name.contains(")")) {
                                             pairedDevice.name.substringAfter("(").substringBeforeLast(")")
@@ -498,22 +559,24 @@ fun SongActionBottomSheet(
                                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("立即在电视播放") },
+                                        text = { Text("立即在该设备播放") },
                                         leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
                                         onClick = {
                                             showTvMenu = false
+                                            MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
                                             MobileConnectManager.playOnTv(song, queue = playlistContext)
-                                            Toast.makeText(context, "已发送至 TV 播放", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "已发送至 $tvModelName 播放", Toast.LENGTH_SHORT).show()
                                             onDismissRequest()
                                         },
                                     )
                                     DropdownMenuItem(
-                                        text = { Text("稍后在电视播放") },
+                                        text = { Text("稍后在该设备播放") },
                                         leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
                                         onClick = {
                                             showTvMenu = false
+                                            MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
                                             MobileConnectManager.enqueueNextOnTv(song)
-                                            Toast.makeText(context, "已插播至 TV 队列", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "已插播至 $tvModelName 队列", Toast.LENGTH_SHORT).show()
                                             onDismissRequest()
                                         },
                                     )
@@ -527,11 +590,12 @@ fun SongActionBottomSheet(
                                             leadingIcon = { Icon(Icons.Rounded.CastConnected, contentDescription = null) },
                                             onClick = {
                                                 showTvMenu = false
+                                                MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
                                                 if (isTakeover) {
                                                     Toast
                                                         .makeText(
                                                             context,
-                                                            "当前处于全面接管模式，播放直通 TV",
+                                                            "当前处于全面接管模式，播放直通 $tvModelName",
                                                             Toast.LENGTH_SHORT,
                                                         ).show()
                                                 } else {
@@ -539,7 +603,7 @@ fun SongActionBottomSheet(
                                                     Toast
                                                         .makeText(
                                                             context,
-                                                            "已接力至 TV 播放",
+                                                            "已接力至 $tvModelName 播放",
                                                             Toast.LENGTH_SHORT,
                                                         ).show()
                                                 }

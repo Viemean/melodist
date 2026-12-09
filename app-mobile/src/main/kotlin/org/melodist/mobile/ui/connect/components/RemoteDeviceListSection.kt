@@ -14,9 +14,12 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -34,18 +37,28 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.melodist.connect.client.MobileConnectionState
 import org.melodist.connect.model.ConnectDevice
+import org.melodist.connect.model.DeviceType
+import org.melodist.mobile.connect.ActiveControlTarget
+import org.melodist.mobile.connect.dlna.DlnaDevice
 
 /**
- * 局域网发现设备与记忆配对历史列表条目扩展
+ * 局域网发现设备（Melodist Connect 与 DLNA）及记忆配对历史列表条目扩展
  */
 fun LazyListScope.remoteDeviceListSection(
     discoveredDevices: List<ConnectDevice>,
     pairedDevices: List<ConnectDevice>,
-    connectionState: MobileConnectionState,
+    sessionsState: Map<String, MobileConnectionState>,
+    activeControlTarget: ActiveControlTarget,
+    dlnaDevices: List<DlnaDevice>,
+    castingDlnaDevice: DlnaDevice?,
+    isDlnaScanning: Boolean,
     onRequestRefresh: () -> Unit,
     onSelectDeviceToConnect: (ConnectDevice) -> Unit,
     onConnectToPairedDevice: (ConnectDevice) -> Unit,
+    onSwitchActiveConnectDevice: (deviceId: String) -> Unit,
+    onDisconnectConnectDevice: (deviceId: String) -> Unit,
     onRemovePairedDevice: (deviceId: String) -> Unit,
+    onSelectDlnaDevice: (DlnaDevice) -> Unit,
 ) {
     // 标题与操作栏
     item {
@@ -72,7 +85,7 @@ fun LazyListScope.remoteDeviceListSection(
     }
 
     // 扫描中或无设备占位
-    if (discoveredDevices.isEmpty() && pairedDevices.isEmpty()) {
+    if (discoveredDevices.isEmpty() && pairedDevices.isEmpty() && dlnaDevices.isEmpty()) {
         item {
             Box(
                 modifier =
@@ -91,7 +104,7 @@ fun LazyListScope.remoteDeviceListSection(
         }
     }
 
-    // 附近发现的设备列表
+    // 附近发现的 Melodist Connect 设备列表
     if (discoveredDevices.isNotEmpty()) {
         item {
             Text(
@@ -101,15 +114,26 @@ fun LazyListScope.remoteDeviceListSection(
             )
         }
         items(discoveredDevices, key = { it.id }) { device ->
-            val isConnected = (connectionState as? MobileConnectionState.Paired)?.targetDevice?.id == device.id
+            val sessionState = sessionsState[device.id]
+            val isConnected = sessionState is MobileConnectionState.Paired
+            val isActive = isConnected && activeControlTarget is ActiveControlTarget.Connect && activeControlTarget.deviceId == device.id
+            val deviceIcon = if (device.type == DeviceType.MOBILE) Icons.Rounded.Smartphone else Icons.Rounded.Tv
+
             Surface(
                 onClick = {
-                    if (!isConnected) {
+                    if (isConnected) {
+                        if (!isActive) onSwitchActiveConnectDevice(device.id)
+                    } else {
                         onSelectDeviceToConnect(device)
                     }
                 },
                 shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer,
+                color =
+                    if (isActive) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -122,7 +146,7 @@ fun LazyListScope.remoteDeviceListSection(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        Icon(Icons.Rounded.Tv, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Icon(deviceIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
                         Column(modifier = Modifier.weight(1f, fill = false)) {
                             Text(
                                 text = device.name,
@@ -141,14 +165,123 @@ fun LazyListScope.remoteDeviceListSection(
                         }
                     }
                     Spacer(modifier = Modifier.width(8.dp))
-                    if (isConnected) {
-                        Text("已连接", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                    when {
+                        isActive -> {
+                            Text("当前控制", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        isConnected -> {
+                            FilledTonalButton(
+                                onClick = { onSwitchActiveConnectDevice(device.id) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("切换", fontSize = 12.sp)
+                            }
+                        }
+
+                        else -> {
+                            FilledTonalButton(
+                                onClick = { onSelectDeviceToConnect(device) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text("连接", fontSize = 12.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // DLNA 投屏设备列表
+    if (dlnaDevices.isNotEmpty() || isDlnaScanning) {
+        item {
+            Text(
+                text =
+                    if (isDlnaScanning && dlnaDevices.isEmpty()) {
+                        "DLNA 投屏设备 (扫描中...)"
                     } else {
-                        FilledTonalButton(
-                            onClick = { onSelectDeviceToConnect(device) },
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        ) {
-                            Text("连接", fontSize = 12.sp)
+                        "DLNA 投屏设备 (${dlnaDevices.size})"
+                    },
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.secondary,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
+        items(dlnaDevices, key = { "dlna_${it.id}" }) { dlna ->
+            val isCasting = castingDlnaDevice?.id == dlna.id
+            val isActive = isCasting && activeControlTarget is ActiveControlTarget.Dlna
+            val subtitle =
+                listOf(dlna.manufacturer, dlna.modelName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" · ")
+                    .ifBlank { "DLNA 音频渲染设备" }
+
+            Surface(
+                onClick = { onSelectDlnaDevice(dlna) },
+                shape = RoundedCornerShape(12.dp),
+                color =
+                    if (isCasting) {
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainer
+                    },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier.padding(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                            contentDescription = null,
+                            tint = if (isCasting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                            Text(
+                                text = dlna.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = if (isCasting) FontWeight.Bold else FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Text(
+                                text = if (isCasting) "正在投屏 · $subtitle" else subtitle,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (isCasting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    when {
+                        isActive -> {
+                            Text("投屏中", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelMedium)
+                        }
+
+                        isCasting -> {
+                            FilledTonalButton(
+                                onClick = { onSelectDlnaDevice(dlna) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            ) {
+                                Text("切换", fontSize = 12.sp)
+                            }
+                        }
+
+                        else -> {
+                            FilledTonalButton(
+                                onClick = { onSelectDlnaDevice(dlna) },
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text("投屏", fontSize = 12.sp)
+                            }
                         }
                     }
                 }
@@ -169,18 +302,23 @@ fun LazyListScope.remoteDeviceListSection(
         items(pairedDevices, key = { "paired_${it.id}" }) { device ->
             val liveDevice = discoveredDevices.find { it.id == device.id }
             val target = liveDevice ?: device
-            val isConnected = (connectionState as? MobileConnectionState.Paired)?.targetDevice?.id == device.id
+            val sessionState = sessionsState[device.id]
+            val isConnected = sessionState is MobileConnectionState.Paired
+            val isActive = isConnected && activeControlTarget is ActiveControlTarget.Connect && activeControlTarget.deviceId == device.id
+            val connectedIcon = if (target.type == DeviceType.MOBILE) Icons.Rounded.Smartphone else Icons.Rounded.Tv
 
             Surface(
                 onClick = {
-                    if (!isConnected) {
+                    if (isConnected) {
+                        if (!isActive) onSwitchActiveConnectDevice(device.id)
+                    } else {
                         onConnectToPairedDevice(target)
                     }
                 },
                 shape = RoundedCornerShape(12.dp),
                 color =
                     if (isConnected) {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (isActive) 0.4f else 0.2f)
                     } else {
                         MaterialTheme.colorScheme.surfaceContainerLow
                     },
@@ -197,7 +335,7 @@ fun LazyListScope.remoteDeviceListSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
-                            imageVector = if (isConnected) Icons.Rounded.Tv else Icons.Rounded.History,
+                            imageVector = if (isConnected) connectedIcon else Icons.Rounded.History,
                             contentDescription = null,
                             tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -211,10 +349,10 @@ fun LazyListScope.remoteDeviceListSection(
                             )
                             Text(
                                 text =
-                                    if (isConnected) {
-                                        "当前已连接"
-                                    } else {
-                                        "地址: ${target.host.ifBlank { "局域网已记忆" }}:${target.port}"
+                                    when {
+                                        isActive -> "当前控制"
+                                        isConnected -> "已连接"
+                                        else -> "地址: ${target.host.ifBlank { "局域网已记忆" }}:${target.port}"
                                     },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -228,19 +366,42 @@ fun LazyListScope.remoteDeviceListSection(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        if (!isConnected) {
-                            FilledTonalButton(
-                                onClick = { onConnectToPairedDevice(target) },
-                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            ) {
-                                Text("连接", fontSize = 12.sp)
+                        when {
+                            isActive -> {}
+
+                            isConnected -> {
+                                FilledTonalButton(
+                                    onClick = { onSwitchActiveConnectDevice(device.id) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text("切换", fontSize = 12.sp)
+                                }
+                            }
+
+                            else -> {
+                                FilledTonalButton(
+                                    onClick = { onConnectToPairedDevice(target) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                ) {
+                                    Text("连接", fontSize = 12.sp)
+                                }
                             }
                         }
                         IconButton(
-                            onClick = { onRemovePairedDevice(device.id) },
+                            onClick = {
+                                if (isConnected) {
+                                    onDisconnectConnectDevice(device.id)
+                                } else {
+                                    onRemovePairedDevice(device.id)
+                                }
+                            },
                             modifier = Modifier.size(32.dp),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "删除记录", modifier = Modifier.size(16.dp))
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = if (isConnected) "断开设备" else "删除记录",
+                                modifier = Modifier.size(16.dp),
+                            )
                         }
                     }
                 }

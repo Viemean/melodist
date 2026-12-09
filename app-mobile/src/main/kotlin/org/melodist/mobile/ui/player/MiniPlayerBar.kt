@@ -34,6 +34,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Computer
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Smartphone
+import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -68,6 +72,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.melodist.connect.client.MobileConnectionState
+import org.melodist.connect.model.DeviceType
+import org.melodist.connect.model.RemoteControlMode
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Song
@@ -103,6 +109,13 @@ fun MiniPlayerBar(
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var settleGeneration by remember { mutableIntStateOf(0) }
     val connectState by MobileConnectManager.connectionState.collectAsState()
+    val connectSessionsState by MobileConnectManager.sessionsState.collectAsState()
+    val remoteControlMode by MobileConnectManager.remoteControlMode.collectAsState()
+    val isReceiverModeEnabled by MobileConnectManager.isReceiverModeEnabled.collectAsState()
+    val standbyConnectDevices =
+        remember(connectSessionsState) {
+            connectSessionsState.values.mapNotNull { (it as? MobileConnectionState.Paired)?.targetDevice }
+        }
 
     val currentSongState by rememberUpdatedState(song)
     val currentOnPlayNext by rememberUpdatedState(onPlayNext)
@@ -487,38 +500,73 @@ fun MiniPlayerBar(
 
                 Spacer(modifier = Modifier.width(10.dp))
 
-                if (connectState is MobileConnectionState.Paired) {
+                val showQuickRelayButton =
+                    !isReceiverModeEnabled &&
+                        remoteControlMode == RemoteControlMode.BROWSE &&
+                        standbyConnectDevices.isNotEmpty()
+                if (showQuickRelayButton) {
                     val localCtx = androidx.compose.ui.platform.LocalContext.current
-                    val isTakeover = MobileConnectManager.remoteControlMode.collectAsState().value == org.melodist.connect.model.RemoteControlMode.TAKEOVER
-                    val isRemoteActive = PlaybackManager.isRemoteActive.collectAsState().value
-                    androidx.compose.material3.IconButton(
-                        onClick = {
-                            if (isTakeover) {
-                                if (!isRemoteActive) {
+                    var showRelayDeviceMenu by remember { mutableStateOf(false) }
+                    Box {
+                        androidx.compose.material3.IconButton(
+                            onClick = {
+                                if (standbyConnectDevices.size == 1) {
+                                    val target = standbyConnectDevices.first()
+                                    MobileConnectManager.switchActiveConnectDevice(target.id)
                                     MobileConnectManager.relayCurrentPlaybackToTv()
                                     android.widget.Toast
-                                        .makeText(localCtx, "已将当前播放接力至 TV", android.widget.Toast.LENGTH_SHORT)
+                                        .makeText(localCtx, "正在接力至 ${target.name} 播放", android.widget.Toast.LENGTH_SHORT)
                                         .show()
                                 } else {
-                                    android.widget.Toast
-                                        .makeText(localCtx, "全面接管模式生效中：播放直通 TV", android.widget.Toast.LENGTH_SHORT)
-                                        .show()
+                                    showRelayDeviceMenu = true
                                 }
-                            } else {
-                                MobileConnectManager.relayCurrentPlaybackToTv()
-                                android.widget.Toast
-                                    .makeText(localCtx, "正在接力至 TV 播放", android.widget.Toast.LENGTH_SHORT)
-                                    .show()
+                            },
+                            modifier = Modifier.size(36.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Computer,
+                                contentDescription = "快速进度接力",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+
+                        DropdownMenu(
+                            expanded = showRelayDeviceMenu,
+                            onDismissRequest = { showRelayDeviceMenu = false },
+                        ) {
+                            Text(
+                                text = "进度接力",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                            standbyConnectDevices.forEach { target ->
+                                DropdownMenuItem(
+                                    text = { Text(target.name) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector =
+                                                if (target.type == DeviceType.MOBILE) {
+                                                    Icons.Rounded.Smartphone
+                                                } else {
+                                                    Icons.Rounded.Tv
+                                                },
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    onClick = {
+                                        showRelayDeviceMenu = false
+                                        MobileConnectManager.switchActiveConnectDevice(target.id)
+                                        MobileConnectManager.relayCurrentPlaybackToTv()
+                                        android.widget.Toast
+                                            .makeText(localCtx, "正在接力至 ${target.name} 播放", android.widget.Toast.LENGTH_SHORT)
+                                            .show()
+                                    },
+                                )
                             }
-                        },
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Computer,
-                            contentDescription = "已连接电脑/电视",
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        }
                     }
                     Spacer(modifier = Modifier.width(4.dp))
                 }

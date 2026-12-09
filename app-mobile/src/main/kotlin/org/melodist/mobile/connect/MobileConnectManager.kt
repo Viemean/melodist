@@ -1,23 +1,28 @@
 package org.melodist.mobile.connect
 
 import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
+import android.graphics.Bitmap
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.util.Log
-import androidx.core.content.ContextCompat
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.Json
 import org.melodist.api.MusicApiService
 import org.melodist.api.getGuessRecommendSongs
 import org.melodist.api.getLyrics
@@ -33,13 +38,26 @@ import org.melodist.connect.model.LyricsSyncPayload
 import org.melodist.connect.model.PlayerStateEvent
 import org.melodist.connect.model.QrPairData
 import org.melodist.connect.model.RemoteControlMode
+import org.melodist.connect.server.PendingPairRequest
 import org.melodist.connect.storage.ConnectStorageManager
+import org.melodist.data.AppLifecycleManager
 import org.melodist.data.LyricCacheManager
+import org.melodist.mobile.connect.dlna.DlnaCastManager
 import org.melodist.mobile.util.LocalNetworkPermissionHelper
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackInterceptor
 import org.melodist.playback.PlaybackManager
+
+sealed interface ActiveControlTarget {
+    data object None : ActiveControlTarget
+
+    data class Connect(
+        val deviceId: String,
+    ) : ActiveControlTarget
+
+    data object Dlna : ActiveControlTarget
+}
 
 object MobileConnectManager {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
@@ -47,13 +65,21 @@ object MobileConnectManager {
 
     private var storageManager: ConnectStorageManager? = null
     private var connectClient: MobileConnectClient? = null
+    private var receiverController: MobileReceiverController? = null
     private val apiService = MusicApiService()
     private var nsdHelper: ConnectNsdHelper? = null
     private var streamServer: LocalAudioStreamServer? = null
     val audioStreamServer: LocalAudioStreamServer?
         get() = streamServer
-    private var userManuallyDisconnected = false
+    private val manuallyDisconnectedIds =
+        java.util.concurrent.ConcurrentHashMap
+            .newKeySet<String>()
     private var autoConnectJob: Job? = null
+    private var burstNsdJob: Job? = null
+    private var wifiNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Volatile
+    private var isUiDiscoveryActive = false
     private var isSyncingFromTv = false
     private var autoConnectFailureCount = 0
     private const val MAX_AUTO_CONNECT_FAILURES = 6
@@ -63,13 +89,46 @@ object MobileConnectManager {
     private var pendingTrackTargetMid: String? = null
     private var pendingTrackTransitionTimestamp = 0L
     private const val PENDING_TRACK_TRANSITION_TIMEOUT_MS = 2500L
-    private val AUTO_CONNECT_BACKOFF_DELAYS = longArrayOf(3000L, 6000L, 12000L, 20000L, 35000L, 60000L)
+    private val AUTO_CONNECT_BACKOFF_DELAYS = longArrayOf(15000L, 30000L, 60000L, 60000L, 60000L, 60000L)
 
     @Volatile
     private var isFetchingRadioBatch = false
 
     private val _connectionState = MutableStateFlow<MobileConnectionState>(MobileConnectionState.Disconnected)
     val connectionState: StateFlow<MobileConnectionState> = _connectionState.asStateFlow()
+
+    private val _sessionsState = MutableStateFlow<Map<String, MobileConnectionState>>(emptyMap())
+    val sessionsState: StateFlow<Map<String, MobileConnectionState>> = _sessionsState.asStateFlow()
+
+    private val _sessionsPlayerState = MutableStateFlow<Map<String, PlayerStateEvent>>(emptyMap())
+    val sessionsPlayerState: StateFlow<Map<String, PlayerStateEvent>> = _sessionsPlayerState.asStateFlow()
+
+    private val _activeDeviceId = MutableStateFlow<String?>(null)
+    val activeDeviceId: StateFlow<String?> = _activeDeviceId.asStateFlow()
+
+    private val _activeControlTarget = MutableStateFlow<ActiveControlTarget>(ActiveControlTarget.None)
+    val activeControlTarget: StateFlow<ActiveControlTarget> = _activeControlTarget.asStateFlow()
+
+    private val _isReceiverModeEnabled = MutableStateFlow(false)
+    val isReceiverModeEnabled: StateFlow<Boolean> = _isReceiverModeEnabled.asStateFlow()
+
+    private val _receiverLocalIp = MutableStateFlow("")
+    val receiverLocalIp: StateFlow<String> = _receiverLocalIp.asStateFlow()
+
+    private val _receiverListenPort = MutableStateFlow(8765)
+    val receiverListenPort: StateFlow<Int> = _receiverListenPort.asStateFlow()
+
+    private val _receiverPinCode = MutableStateFlow("")
+    val receiverPinCode: StateFlow<String> = _receiverPinCode.asStateFlow()
+
+    private val _receiverQrBitmap = MutableStateFlow<Bitmap?>(null)
+    val receiverQrBitmap: StateFlow<Bitmap?> = _receiverQrBitmap.asStateFlow()
+
+    private val _receiverConnectedDevice = MutableStateFlow<ConnectDevice?>(null)
+    val receiverConnectedDevice: StateFlow<ConnectDevice?> = _receiverConnectedDevice.asStateFlow()
+
+    private val _receiverPendingPair = MutableStateFlow<PendingPairRequest?>(null)
+    val receiverPendingPair: StateFlow<PendingPairRequest?> = _receiverPendingPair.asStateFlow()
 
     private val _tvPlayerState = MutableStateFlow<PlayerStateEvent?>(null)
     val tvPlayerState: StateFlow<PlayerStateEvent?> = _tvPlayerState.asStateFlow()
@@ -92,7 +151,20 @@ object MobileConnectManager {
     private var appContext: Context? = null
 
     val isTvOnline: Boolean
-        get() = connectionState.value is MobileConnectionState.Paired
+        get() = !_isReceiverModeEnabled.value && connectionState.value is MobileConnectionState.Paired
+
+    private val isDlnaTakeoverActive: Boolean
+        get() =
+            !_isReceiverModeEnabled.value &&
+                remoteControlMode.value == RemoteControlMode.TAKEOVER &&
+                _activeControlTarget.value is ActiveControlTarget.Dlna &&
+                DlnaCastManager.isCasting.value
+
+    private val isConnectTakeoverActive: Boolean
+        get() =
+            isTvOnline &&
+                remoteControlMode.value == RemoteControlMode.TAKEOVER &&
+                _activeControlTarget.value !is ActiveControlTarget.Dlna
 
     fun init(context: Context) {
         if (storageManager != null) return
@@ -110,17 +182,93 @@ object MobileConnectManager {
         val nsd = ConnectNsdHelper(app)
         nsdHelper = nsd
 
+        val receiver = MobileReceiverController(app, storage, nsd)
+        receiverController = receiver
+
         val server = LocalAudioStreamServer()
         streamServer = server
         server.start()
 
+        DlnaCastManager.onCastActivated = {
+            scope.launch {
+                pauseOtherPlayingDevices(exceptConnectDeviceId = null, exceptDlna = true)
+                _activeControlTarget.value = ActiveControlTarget.Dlna
+            }
+        }
+        DlnaCastManager.onCastPlaybackStarted = {
+            scope.launch {
+                pauseOtherPlayingDevices(exceptConnectDeviceId = null, exceptDlna = true)
+            }
+        }
+        DlnaCastManager.onCastDisconnected = {
+            scope.launch {
+                val wasDlnaTarget = _activeControlTarget.value is ActiveControlTarget.Dlna
+                if (wasDlnaTarget) {
+                    val fallbackConnectId = _activeDeviceId.value
+                    _activeControlTarget.value =
+                        if (fallbackConnectId != null) {
+                            ActiveControlTarget.Connect(fallbackConnectId)
+                        } else {
+                            ActiveControlTarget.None
+                        }
+                    if (fallbackConnectId == null && PlaybackManager.isRemoteActive.value) {
+                        PlaybackManager.setRemoteActive(false, null)
+                        PlaybackManager.clearRemotePlayback()
+                        PlaybackManager.setVolume(1f)
+                    }
+                }
+            }
+        }
+
         setupPlaybackInterceptor()
         org.melodist.playback.DeviceAudioCapability.isRemotePlaybackActive = {
-            PlaybackManager.isRemoteActive.value || isTvOnline
+            PlaybackManager.isRemoteActive.value || isTvOnline || DlnaCastManager.isCasting.value
         }
 
         scope.launch {
             client.connectionState.collect { _connectionState.value = it }
+        }
+        scope.launch {
+            client.sessionsState.collect { _sessionsState.value = it }
+        }
+        scope.launch {
+            client.sessionsPlayerState.collect { _sessionsPlayerState.value = it }
+        }
+        scope.launch {
+            client.activeDeviceId.collect { id ->
+                _activeDeviceId.value = id
+                if (_activeControlTarget.value !is ActiveControlTarget.Dlna) {
+                    _activeControlTarget.value =
+                        if (id != null) {
+                            ActiveControlTarget.Connect(id)
+                        } else if (DlnaCastManager.isCasting.value) {
+                            ActiveControlTarget.Dlna
+                        } else {
+                            ActiveControlTarget.None
+                        }
+                }
+            }
+        }
+        scope.launch {
+            receiver.isEnabled.collect { _isReceiverModeEnabled.value = it }
+        }
+        scope.launch {
+            receiver.localIp.collect { _receiverLocalIp.value = it }
+        }
+        scope.launch {
+            receiver.listenPort.collect { _receiverListenPort.value = it }
+        }
+        scope.launch {
+            receiver.pinCode.collect { _receiverPinCode.value = it }
+        }
+        scope.launch {
+            receiver.qrBitmap.collect { _receiverQrBitmap.value = it }
+        }
+        scope.launch {
+            receiver.connectedController.collect { _receiverConnectedDevice.value = it }
+        }
+        scope.launch {
+            receiver.pendingPair.collect { _receiverPendingPair.value = it }
         }
         scope.launch {
             nsd.discoveredDevices.collect { _discoveredDevices.value = it }
@@ -159,12 +307,45 @@ object MobileConnectManager {
                         PlaybackManager.setVolume(1f)
                     }
                 } else {
-                    if (PlaybackManager.isRemoteActive.value) {
+                    if (_activeControlTarget.value !is ActiveControlTarget.Dlna && PlaybackManager.isRemoteActive.value) {
                         PlaybackManager.setRemoteActive(false, null)
                         PlaybackManager.clearRemotePlayback()
+                        PlaybackManager.setVolume(1f)
                     }
-                    PlaybackManager.setVolume(1f)
                 }
+            }
+        }
+
+        // DLNA 全面接管同步：仅同步 DLNA 支持的曲目、播放状态、进度与时长，不同步收藏/音质/循环模式
+        scope.launch {
+            combine(
+                _activeControlTarget,
+                _remoteControlMode,
+                DlnaCastManager.castingDevice,
+                DlnaCastManager.currentSong,
+                DlnaCastManager.isPlaying,
+            ) { target, mode, dlnaDev, dlnaSong, dlnaPlaying ->
+                DlnaTakeoverSnapshot(
+                    isActive = !_isReceiverModeEnabled.value && mode == RemoteControlMode.TAKEOVER && target is ActiveControlTarget.Dlna && dlnaDev != null,
+                    deviceName = dlnaDev?.name,
+                    song = dlnaSong,
+                    isPlaying = dlnaPlaying,
+                )
+            }.combine(
+                combine(DlnaCastManager.positionMs, DlnaCastManager.durationMs) { pos, dur -> pos to dur },
+            ) { snap, (pos, dur) ->
+                Pair(snap, pos to dur)
+            }.collect { (snap, posDur) ->
+                if (!snap.isActive) return@collect
+                val dlnaSong = snap.song ?: return@collect
+                val (dlnaPos, dlnaDur) = posDur
+                syncDlnaStateToLocalPlayer(
+                    deviceName = snap.deviceName,
+                    song = dlnaSong,
+                    isPlaying = snap.isPlaying,
+                    positionMs = dlnaPos,
+                    durationMs = dlnaDur,
+                )
             }
         }
 
@@ -184,7 +365,7 @@ object MobileConnectManager {
                         null
                     }
                 _tvPlayerState.value = resolvedState
-                if (remoteControlMode.value == RemoteControlMode.TAKEOVER && isTvOnline) {
+                if (isConnectTakeoverActive) {
                     if (resolvedState != null) {
                         val tvSong = resolvedState.currentSong
                         val isPlaying = resolvedState.isPlaying
@@ -373,7 +554,7 @@ object MobileConnectManager {
 
         scope.launch {
             PlaybackManager.songFavoriteToggledEvent.collect { (song, isFav) ->
-                if (remoteControlMode.value == RemoteControlMode.TAKEOVER && isTvOnline) {
+                if (isConnectTakeoverActive) {
                     connectClient?.toggleFavorite(song = song, songMid = song.songMid, isFavorite = isFav)
                 }
             }
@@ -436,7 +617,156 @@ object MobileConnectManager {
             }
         }
 
+        registerWifiNetworkCallback(app)
+        scope.launch {
+            var wasForeground = AppLifecycleManager.isForeground.value
+            AppLifecycleManager.isForeground.collect { isForeground ->
+                if (isForeground && !wasForeground && !_isReceiverModeEnabled.value) {
+                    autoConnectFailureCount = 0
+                    triggerBurstStandbyProbe()
+                }
+                wasForeground = isForeground
+            }
+        }
+
         startAutoConnectLoop()
+    }
+
+    private fun isOnWifiNetwork(): Boolean {
+        val ctx = appContext ?: return true
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
+        val activeNetwork = cm.activeNetwork ?: return false
+        val caps = cm.getNetworkCapabilities(activeNetwork) ?: return false
+        return caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+            caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+    }
+
+    private fun registerWifiNetworkCallback(app: Context) {
+        if (wifiNetworkCallback != null) return
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val request =
+            NetworkRequest
+                .Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+        val callback =
+            object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (_isReceiverModeEnabled.value) return
+                    manuallyDisconnectedIds.clear()
+                    autoConnectFailureCount = 0
+                    triggerBurstStandbyProbe()
+                }
+            }
+        wifiNetworkCallback = callback
+        try {
+            cm.registerNetworkCallback(request, callback)
+        } catch (e: Exception) {
+            Log.w("MobileConnectManager", "Failed to register Wi-Fi network callback", e)
+            wifiNetworkCallback = null
+        }
+    }
+
+    private fun triggerBurstStandbyProbe() {
+        if (_isReceiverModeEnabled.value || !isOnWifiNetwork()) return
+        val app = appContext
+        val canNsd = app == null || LocalNetworkPermissionHelper.hasPermission(app)
+        if (canNsd && !isUiDiscoveryActive) {
+            burstNsdJob?.cancel()
+            burstNsdJob =
+                scope.launch {
+                    val localId = storageManager?.getOrCreateLocalDevice()?.id
+                    nsdHelper?.startDiscovery(ignoreDeviceId = localId)
+                    delay(8000L)
+                    if (!isUiDiscoveryActive) {
+                        nsdHelper?.stopDiscovery()
+                    }
+                }
+        }
+        scope.launch {
+            probeAndAutoConnectPairedDevices()
+        }
+        if (autoConnectJob?.isActive != true) {
+            startAutoConnectLoop()
+        }
+    }
+
+    private fun autoConnectStandbyDevice(target: ConnectDevice) {
+        if (_isReceiverModeEnabled.value) return
+        if (manuallyDisconnectedIds.contains(target.id)) return
+        val currentState = _sessionsState.value[target.id]
+        if (currentState is MobileConnectionState.Paired ||
+            currentState is MobileConnectionState.Connected ||
+            currentState is MobileConnectionState.Connecting ||
+            currentState is MobileConnectionState.Reconnecting
+        ) {
+            return
+        }
+        val hasExistingActive =
+            _activeDeviceId.value != null ||
+                _activeControlTarget.value !is ActiveControlTarget.None ||
+                DlnaCastManager.isCasting.value
+        if (!hasExistingActive && remoteControlMode.value != RemoteControlMode.BROWSE) {
+            // 首次自动连入时默认回到浏览待命状态，避免后台接管打断本地播放
+            storageManager?.setRemoteControlMode(RemoteControlMode.BROWSE)
+        }
+        connectClient?.connect(target, makeActive = !hasExistingActive)
+    }
+
+    private suspend fun probeAndAutoConnectPairedDevices(): Boolean {
+        if (_isReceiverModeEnabled.value || !isOnWifiNetwork()) return false
+        val paired = storageManager?.pairedDevicesFlow?.value.orEmpty()
+        if (paired.isEmpty()) return false
+        val discoveredById = _discoveredDevices.value.associateBy { it.id }
+        val candidates =
+            paired.filter { dev ->
+                !manuallyDisconnectedIds.contains(dev.id) &&
+                    _sessionsState.value[dev.id].let { st ->
+                        st !is MobileConnectionState.Paired &&
+                            st !is MobileConnectionState.Connected &&
+                            st !is MobileConnectionState.Connecting &&
+                            st !is MobileConnectionState.Reconnecting
+                    }
+            }
+        if (candidates.isEmpty()) return false
+
+        val connectedAny =
+            withContext(Dispatchers.IO) {
+                coroutineScope {
+                    candidates
+                        .map { saved ->
+                            async {
+                                val live = discoveredById[saved.id]
+                                val candidate =
+                                    if (live != null) {
+                                        saved.copy(
+                                            host = live.host,
+                                            port = live.port,
+                                            name = live.name,
+                                            type = live.type,
+                                        )
+                                    } else {
+                                        saved
+                                    }
+                                if (candidate.host.isBlank() || candidate.port <= 0) return@async false
+                                val startPort = if (candidate.port in 8765..8775) 8765 else candidate.port
+                                val reachablePort = findReachablePort(candidate.host, startPort, timeoutMs = 350)
+                                if (reachablePort != null) {
+                                    val target = if (reachablePort != candidate.port) candidate.copy(port = reachablePort) else candidate
+                                    Log.i("MobileConnectManager", "Standby probe reachable ($reachablePort), auto-connecting: ${target.name}")
+                                    withContext(Dispatchers.Main) {
+                                        autoConnectStandbyDevice(target)
+                                    }
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                        }.awaitAll()
+                        .any { it }
+                }
+            }
+        return connectedAny
     }
 
     private suspend fun isPortReachable(
@@ -476,7 +806,7 @@ object MobileConnectManager {
         }
 
     fun resetAndRetryAutoConnect() {
-        userManuallyDisconnected = false
+        manuallyDisconnectedIds.clear()
         autoConnectFailureCount = 0
         startAutoConnectLoop()
     }
@@ -485,78 +815,60 @@ object MobileConnectManager {
         autoConnectJob?.cancel()
         autoConnectJob =
             scope.launch {
-                // 监听 NSD 发现的设备并自动连接
+                // 监听 NSD 发现的已配对设备，自动静默连入浏览待命池
                 launch {
                     nsdHelper?.discoveredDevices?.collect { devices ->
-                        if (userManuallyDisconnected) return@collect
-                        val state = connectionState.value
-                        if (state is MobileConnectionState.Connected || state is MobileConnectionState.Paired || state is MobileConnectionState.Connecting) {
-                            return@collect
-                        }
-                        val lastDevice = storageManager?.getLastConnectedDevice()
-                        val matched =
-                            if (lastDevice != null) {
-                                devices.find { it.id == lastDevice.id }
-                            } else {
-                                devices.find { storageManager?.isDevicePaired(it.id) == true }
+                        if (_isReceiverModeEnabled.value) return@collect
+                        devices.forEach { dev ->
+                            if (storageManager?.isDevicePaired(dev.id) == true) {
+                                autoConnectFailureCount = 0
+                                autoConnectStandbyDevice(dev)
                             }
-                        if (matched != null) {
-                            autoConnectFailureCount = 0
-                            android.util.Log.i(
-                                "MobileConnectManager",
-                                "Auto-connecting to discovered device: ${matched.name} (${matched.host}:${matched.port})",
-                            )
-                            connectClient?.connect(matched)
                         }
                     }
                 }
 
-                // 自适应探测重连循环
+                // 前台低频多设备并发探活循环
                 var isFirstCheck = true
                 while (isActive) {
                     if (isFirstCheck) {
                         delay(1500L)
                         isFirstCheck = false
                     }
-                    if (userManuallyDisconnected) {
-                        delay(5000L)
+                    if (_isReceiverModeEnabled.value || !AppLifecycleManager.isForeground.value || !isOnWifiNetwork()) {
+                        delay(8000L)
                         continue
                     }
-                    val state = connectionState.value
-                    if (state is MobileConnectionState.Connected || state is MobileConnectionState.Paired || state is MobileConnectionState.Connecting) {
+
+                    val paired = storageManager?.pairedDevicesFlow?.value.orEmpty()
+                    val hasUnconnectedCandidates =
+                        paired.any { dev ->
+                            !manuallyDisconnectedIds.contains(dev.id) &&
+                                _sessionsState.value[dev.id].let { st ->
+                                    st !is MobileConnectionState.Paired &&
+                                        st !is MobileConnectionState.Connected &&
+                                        st !is MobileConnectionState.Connecting &&
+                                        st !is MobileConnectionState.Reconnecting
+                                }
+                        }
+                    if (!hasUnconnectedCandidates) {
                         autoConnectFailureCount = 0
-                        delay(6000L)
+                        delay(15000L)
                         continue
                     }
 
-                    // 达到最大失败次数后终止探测
                     if (autoConnectFailureCount >= MAX_AUTO_CONNECT_FAILURES) {
-                        android.util.Log.i("MobileConnectManager", "Auto-connect stopped after reaching maximum failure attempts ($autoConnectFailureCount).")
-                        break
-                    }
-
-                    val lastDevice = storageManager?.getLastConnectedDevice()
-                    if (lastDevice == null || lastDevice.host.isBlank() || lastDevice.port <= 0) {
-                        delay(6000L)
+                        delay(60000L)
                         continue
                     }
 
-                    // 多端口探测（8765..8775），在线才尝试建立 WebSocket 握手
-                    val startPort = if (lastDevice.port in 8765..8775) 8765 else lastDevice.port
-                    val reachablePort = findReachablePort(lastDevice.host, startPort, timeoutMs = 400)
-                    if (reachablePort != null) {
-                        val target = if (reachablePort != lastDevice.port) lastDevice.copy(port = reachablePort) else lastDevice
-                        android.util.Log.i("MobileConnectManager", "Device port reachable ($reachablePort), auto-connecting: ${target.name}")
-                        connectClient?.connect(target)
-                        // 等待连接握手结果
-                        delay(4000L)
+                    val foundAny = probeAndAutoConnectPairedDevices()
+                    if (foundAny) {
+                        autoConnectFailureCount = 0
+                        delay(5000L)
                     } else {
                         autoConnectFailureCount++
                         val backoff = AUTO_CONNECT_BACKOFF_DELAYS.getOrElse(autoConnectFailureCount - 1) { 60000L }
-                        android.util.Log.d(
-                            "MobileConnectManager",
-                            "Device ${lastDevice.host} unreachable on ports $startPort..${startPort + 10}, probeFailure=$autoConnectFailureCount, nextBackoff=${backoff}ms",
-                        )
                         delay(backoff)
                     }
                 }
@@ -569,13 +881,23 @@ object MobileConnectManager {
             Log.w("MobileConnectManager", "Local network permission not granted, skipping NSD discovery")
             return
         }
-        nsdHelper?.startDiscovery()
-        if (!userManuallyDisconnected && autoConnectJob?.isActive != true && connectionState.value !is MobileConnectionState.Paired) {
-            resetAndRetryAutoConnect()
+        isUiDiscoveryActive = true
+        burstNsdJob?.cancel()
+        val localId = storageManager?.getOrCreateLocalDevice()?.id
+        nsdHelper?.startDiscovery(ignoreDeviceId = localId)
+        if (!_isReceiverModeEnabled.value) {
+            autoConnectFailureCount = 0
+            scope.launch {
+                probeAndAutoConnectPairedDevices()
+            }
+            if (autoConnectJob?.isActive != true) {
+                startAutoConnectLoop()
+            }
         }
     }
 
     fun stopDiscovery() {
+        isUiDiscoveryActive = false
         nsdHelper?.stopDiscovery()
     }
 
@@ -583,14 +905,199 @@ object MobileConnectManager {
         device: ConnectDevice,
         pinCode: String = "",
     ) {
-        userManuallyDisconnected = false
+        if (_isReceiverModeEnabled.value) {
+            setReceiverModeEnabled(false)
+        }
+        manuallyDisconnectedIds.remove(device.id)
+        _activeControlTarget.value = ActiveControlTarget.Connect(device.id)
         scope.launch {
             val startPort = if (device.port in 8765..8775) 8765 else device.port
             val reachablePort = findReachablePort(device.host, startPort, timeoutMs = 400)
             val effectiveDevice = if (reachablePort != null) device.copy(port = reachablePort) else device
-            connectClient?.connect(effectiveDevice, pinCode)
+            connectClient?.connect(effectiveDevice, pinCode, makeActive = true)
         }
     }
+
+    fun switchActiveConnectDevice(deviceId: String) {
+        if (_isReceiverModeEnabled.value) return
+        val currentTarget = _activeControlTarget.value
+        if (currentTarget is ActiveControlTarget.Connect && currentTarget.deviceId == deviceId) return
+        connectClient?.setActiveDevice(deviceId)
+        _activeControlTarget.value = ActiveControlTarget.Connect(deviceId)
+        pendingTrackTargetMid = null
+    }
+
+    fun switchActiveToDlna() {
+        if (_isReceiverModeEnabled.value || !DlnaCastManager.isCasting.value) return
+        if (_activeControlTarget.value is ActiveControlTarget.Dlna) return
+        _activeControlTarget.value = ActiveControlTarget.Dlna
+    }
+
+    private fun pauseOtherPlayingDevices(
+        exceptConnectDeviceId: String? = null,
+        exceptDlna: Boolean = false,
+    ) {
+        _sessionsState.value.forEach { (id, state) ->
+            if (id != exceptConnectDeviceId &&
+                state is MobileConnectionState.Paired &&
+                _sessionsPlayerState.value[id]?.isPlaying == true
+            ) {
+                connectClient?.pauseDevice(id)
+            }
+        }
+        if (!exceptDlna && DlnaCastManager.isCasting.value && DlnaCastManager.isPlaying.value) {
+            DlnaCastManager.pause()
+        }
+    }
+
+    private data class DlnaTakeoverSnapshot(
+        val isActive: Boolean,
+        val deviceName: String?,
+        val song: Song?,
+        val isPlaying: Boolean,
+    )
+
+    private fun syncDlnaStateToLocalPlayer(
+        deviceName: String?,
+        song: Song,
+        isPlaying: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+    ) {
+        val shouldSyncToLocalPlayer = isPlaying || PlaybackManager.isRemoteActive.value
+        if (!shouldSyncToLocalPlayer) return
+
+        appContext?.let { PlaybackManager.startPlaybackService(it) }
+        PlaybackManager.setRemoteActive(true, deviceName)
+        PlaybackManager.syncRemotePlaybackState(
+            song = song,
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs.coerceAtLeast((song.durationSeconds * 1000L).coerceAtLeast(0L)),
+            currentIndex = PlaybackManager.currentIndex.value,
+            loopModeName = PlaybackManager.loopMode.value.name,
+            prevSong = PlaybackManager.getPreviousSong(),
+            nextSong = PlaybackManager.getNextSong(),
+            currentTier = PlaybackManager.currentTier.value,
+            availableTiers = PlaybackManager.availableTiers.value,
+            isRadioMode = PlaybackManager.isRadioMode.value,
+            lyricOffsetMs = PlaybackManager.currentLyricOffsetMs.value,
+        )
+
+        if (localMute.value) {
+            PlaybackManager.resetPlaybackSpeed()
+            PlaybackManager.setVolume(1f)
+            if (isPlaying) {
+                PlaybackManager.startSilentKeepAlive()
+            } else {
+                PlaybackManager.pauseSilentKeepAlive()
+            }
+        } else {
+            PlaybackManager.stopSilentKeepAlive()
+            PlaybackManager.setVolume(1f)
+            val isSameSong = PlaybackManager.activeMediaId == song.songMid
+            if (!isSameSong) {
+                isSyncingFromTv = true
+                try {
+                    PlaybackManager.resetPlaybackSpeed()
+                    PlaybackManager.playSong(song, seekToMs = positionMs)
+                    if (!isPlaying) {
+                        PlaybackManager.pause()
+                    }
+                } finally {
+                    isSyncingFromTv = false
+                }
+            } else {
+                if (isPlaying) {
+                    if (!PlaybackManager.actualAudioIsPlaying) {
+                        isSyncingFromTv = true
+                        try {
+                            PlaybackManager.play()
+                        } finally {
+                            isSyncingFromTv = false
+                        }
+                    }
+                    if (!PlaybackManager.isTransitioning.value && durationMs > 0L) {
+                        val localPos = PlaybackManager.actualAudioPositionMs
+                        val diffMs = positionMs - localPos
+                        when {
+                            kotlin.math.abs(diffMs) >= 4000L -> {
+                                isSyncingFromTv = true
+                                try {
+                                    PlaybackManager.resetPlaybackSpeed()
+                                    PlaybackManager.seekTo(positionMs)
+                                } finally {
+                                    isSyncingFromTv = false
+                                }
+                            }
+
+                            diffMs > 900L -> {
+                                PlaybackManager.setPlaybackSpeed(1.06f)
+                            }
+
+                            diffMs < -900L -> {
+                                PlaybackManager.setPlaybackSpeed(0.94f)
+                            }
+
+                            else -> {
+                                PlaybackManager.resetPlaybackSpeed()
+                            }
+                        }
+                    }
+                } else {
+                    PlaybackManager.resetPlaybackSpeed()
+                    if (PlaybackManager.actualAudioIsPlaying) {
+                        isSyncingFromTv = true
+                        try {
+                            PlaybackManager.pause()
+                        } finally {
+                            isSyncingFromTv = false
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun setReceiverModeEnabled(enabled: Boolean) {
+        val receiver = receiverController ?: return
+        if (enabled) {
+            queueBatchSyncJob?.cancel()
+            autoConnectJob?.cancel()
+            connectClient?.disconnectAll()
+            _tvPlayerState.value = null
+            _activeControlTarget.value = ActiveControlTarget.None
+            if (PlaybackManager.isRemoteActive.value) {
+                PlaybackManager.setRemoteActive(false, null)
+                PlaybackManager.clearRemotePlayback()
+            }
+            PlaybackManager.setVolume(1f)
+            receiver.start()
+        } else {
+            receiver.stop()
+            val fallbackId = _activeDeviceId.value
+            _activeControlTarget.value =
+                when {
+                    fallbackId != null -> ActiveControlTarget.Connect(fallbackId)
+                    DlnaCastManager.isCasting.value -> ActiveControlTarget.Dlna
+                    else -> ActiveControlTarget.None
+                }
+        }
+    }
+
+    fun refreshReceiverPinCode() {
+        receiverController?.refreshPinCode()
+    }
+
+    fun acceptReceiverPairRequest(requestId: String) {
+        receiverController?.acceptPairRequest(requestId)
+    }
+
+    fun rejectReceiverPairRequest(requestId: String) {
+        receiverController?.rejectPairRequest(requestId)
+    }
+
+    fun getLocalDeviceName(): String = storageManager?.getOrCreateLocalDevice()?.name ?: "Melodist Mobile"
 
     fun connectByQrJson(qrJson: String): Boolean =
         try {
@@ -612,27 +1119,61 @@ object MobileConnectManager {
         }
 
     fun disconnect() {
-        queueBatchSyncJob?.cancel()
-        userManuallyDisconnected = true
-        connectClient?.disconnect()
-        _tvPlayerState.value = null
-        if (PlaybackManager.isRemoteActive.value) {
-            PlaybackManager.setRemoteActive(false, null)
-            PlaybackManager.clearRemotePlayback()
+        val activeId = _activeDeviceId.value
+        if (activeId != null) {
+            disconnectDevice(activeId)
+        } else {
+            queueBatchSyncJob?.cancel()
+            _sessionsState.value.keys.forEach { manuallyDisconnectedIds.add(it) }
+            connectClient?.disconnectAll()
+            _tvPlayerState.value = null
+            if (PlaybackManager.isRemoteActive.value) {
+                PlaybackManager.setRemoteActive(false, null)
+                PlaybackManager.clearRemotePlayback()
+            }
+            PlaybackManager.setVolume(1f)
         }
-        PlaybackManager.setVolume(1f)
+    }
+
+    fun disconnectDevice(deviceId: String) {
+        queueBatchSyncJob?.cancel()
+        manuallyDisconnectedIds.add(deviceId)
+        connectClient?.disconnect(deviceId)
+        if (_sessionsState.value.isEmpty()) {
+            _tvPlayerState.value = null
+            if (_activeControlTarget.value !is ActiveControlTarget.Dlna && PlaybackManager.isRemoteActive.value) {
+                PlaybackManager.setRemoteActive(false, null)
+                PlaybackManager.clearRemotePlayback()
+                PlaybackManager.setVolume(1f)
+            }
+        }
     }
 
     fun setLocalMute(enabled: Boolean) {
         storageManager?.setLocalMute(enabled)
         if (remoteControlMode.value == RemoteControlMode.TAKEOVER) {
             PlaybackManager.setVolume(1f)
+            val activeSong: Song?
+            val activePlaying: Boolean
+            val activePosMs: Long
+            val activeTier: AudioQualityTier?
+            if (isDlnaTakeoverActive) {
+                activeSong = DlnaCastManager.currentSong.value
+                activePlaying = DlnaCastManager.isPlaying.value
+                activePosMs = DlnaCastManager.positionMs.value
+                activeTier = null
+            } else {
+                val state = tvPlayerState.value
+                activeSong = state?.currentSong
+                activePlaying = state?.isPlaying == true
+                activePosMs = state?.positionMs ?: 0L
+                activeTier = state?.currentTier
+            }
             if (enabled) {
-                // 开启静音：停止真实音频流，若 TV 处于播放状态则启动静音保活
+                // 开启静音：停止真实音频流，若远端处于播放状态则启动静音保活
                 isSyncingFromTv = true
                 try {
-                    val state = tvPlayerState.value
-                    if (PlaybackManager.isRemoteActive.value && state?.isPlaying == true && state.currentSong != null) {
+                    if (PlaybackManager.isRemoteActive.value && activePlaying && activeSong != null) {
                         PlaybackManager.startSilentKeepAlive()
                     } else {
                         PlaybackManager.stopSilentKeepAlive()
@@ -644,15 +1185,13 @@ object MobileConnectManager {
             } else {
                 PlaybackManager.stopSilentKeepAlive()
                 PlaybackManager.resetPlaybackSpeed()
-                val state = tvPlayerState.value
-                val tvSong = state?.currentSong
-                if (PlaybackManager.isRemoteActive.value && state?.isPlaying == true && tvSong != null) {
+                if (PlaybackManager.isRemoteActive.value && activePlaying && activeSong != null) {
                     isSyncingFromTv = true
                     try {
                         PlaybackManager.playSong(
-                            tvSong,
-                            seekToMs = state.positionMs,
-                            forceTier = state.currentTier,
+                            activeSong,
+                            seekToMs = activePosMs,
+                            forceTier = activeTier,
                         )
                     } finally {
                         isSyncingFromTv = false
@@ -674,6 +1213,26 @@ object MobileConnectManager {
                 PlaybackManager.clearRemotePlayback()
             }
             PlaybackManager.setVolume(1f)
+        } else if (isDlnaTakeoverActive) {
+            if (PlaybackManager.isPlaying.value && !PlaybackManager.isRemoteActive.value) {
+                isSyncingFromTv = true
+                try {
+                    PlaybackManager.pause()
+                } finally {
+                    isSyncingFromTv = false
+                }
+            }
+            PlaybackManager.setVolume(if (localMute.value) 0f else 1f)
+            val dlnaSong = DlnaCastManager.currentSong.value
+            if (dlnaSong != null && DlnaCastManager.isPlaying.value) {
+                syncDlnaStateToLocalPlayer(
+                    deviceName = DlnaCastManager.castingDevice.value?.name,
+                    song = dlnaSong,
+                    isPlaying = true,
+                    positionMs = DlnaCastManager.positionMs.value,
+                    durationMs = DlnaCastManager.durationMs.value,
+                )
+            }
         } else if (isTvOnline) {
             // 用户切换至接管模式：若手机端正在播放，暂停本地播放进度，保留当前播放位置
             if (PlaybackManager.isPlaying.value && !PlaybackManager.isRemoteActive.value) {
@@ -774,6 +1333,7 @@ object MobileConnectManager {
                     audioSource
                 }
 
+            pauseOtherPlayingDevices(exceptConnectDeviceId = _activeDeviceId.value, exceptDlna = false)
             connectClient?.playSong(
                 song = effectiveSong,
                 queue = preparedInitialQueue,
@@ -894,9 +1454,13 @@ object MobileConnectManager {
 
     fun tvPause() = connectClient?.pause()
 
-    fun tvResume() = connectClient?.resume()
+    fun tvResume() {
+        pauseOtherPlayingDevices(exceptConnectDeviceId = _activeDeviceId.value, exceptDlna = false)
+        connectClient?.resume()
+    }
 
     fun tvNext() {
+        pauseOtherPlayingDevices(exceptConnectDeviceId = _activeDeviceId.value, exceptDlna = false)
         val remoteNext = tvPlayerState.value?.nextSong
         val targetSong =
             remoteNext
@@ -919,6 +1483,7 @@ object MobileConnectManager {
     }
 
     fun tvPrev() {
+        pauseOtherPlayingDevices(exceptConnectDeviceId = _activeDeviceId.value, exceptDlna = false)
         val targetSong =
             tvPlayerState.value?.prevSong
                 ?: PlaybackManager.getPreviousSong()
@@ -995,7 +1560,17 @@ object MobileConnectManager {
                     seekToMs: Long,
                 ): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        val dlna = DlnaCastManager.castingDevice.value ?: return false
+                        scope.launch {
+                            val ok = DlnaCastManager.cast(song, dlna)
+                            if (ok && seekToMs > 0L) {
+                                DlnaCastManager.seekTo(seekToMs)
+                            }
+                        }
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     val localSong = PlaybackManager.currentSong.value
@@ -1013,7 +1588,7 @@ object MobileConnectManager {
 
                 override fun onInterceptSwitchTier(tier: AudioQualityTier): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     connectClient?.switchTier(tier)
@@ -1022,7 +1597,15 @@ object MobileConnectManager {
 
                 override fun onInterceptTogglePlayPause(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        if (DlnaCastManager.isPlaying.value) {
+                            DlnaCastManager.pause()
+                        } else {
+                            DlnaCastManager.resume()
+                        }
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     if (PlaybackManager.isRemoteActive.value) {
@@ -1049,7 +1632,11 @@ object MobileConnectManager {
 
                 override fun onInterceptPause(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        DlnaCastManager.pause()
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     tvPause()
@@ -1058,7 +1645,11 @@ object MobileConnectManager {
 
                 override fun onInterceptResume(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        DlnaCastManager.resume()
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     if (PlaybackManager.isRemoteActive.value) {
@@ -1077,7 +1668,11 @@ object MobileConnectManager {
 
                 override fun onInterceptSeekTo(positionMs: Long): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        DlnaCastManager.seekTo(positionMs)
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     tvSeekTo(positionMs)
@@ -1086,7 +1681,11 @@ object MobileConnectManager {
 
                 override fun onInterceptPlayNext(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        DlnaCastManager.playNext()
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     tvNext()
@@ -1095,7 +1694,11 @@ object MobileConnectManager {
 
                 override fun onInterceptPlayPrevious(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (isDlnaTakeoverActive) {
+                        DlnaCastManager.playPrevious()
+                        return true
+                    }
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     tvPrev()
@@ -1104,7 +1707,7 @@ object MobileConnectManager {
 
                 override fun onInterceptCycleLoopMode(): Boolean {
                     if (isSyncingFromTv) return false
-                    if (!isTvOnline || remoteControlMode.value != RemoteControlMode.TAKEOVER) {
+                    if (!isConnectTakeoverActive) {
                         return false
                     }
                     tvCycleLoopMode()
