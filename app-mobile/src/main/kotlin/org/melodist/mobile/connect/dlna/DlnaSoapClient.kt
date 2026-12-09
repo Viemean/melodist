@@ -9,9 +9,19 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.Song
+import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
+
+data class DlnaPositionInfo(
+    val positionMs: Long,
+    val durationMs: Long,
+)
 
 object DlnaSoapClient {
+    private const val SERVICE_AV_TRANSPORT = "urn:schemas-upnp-org:service:AVTransport:1"
+    private const val SERVICE_RENDERING_CONTROL = "urn:schemas-upnp-org:service:RenderingControl:1"
+
     private val client =
         OkHttpClient
             .Builder()
@@ -19,6 +29,11 @@ object DlnaSoapClient {
             .readTimeout(8, TimeUnit.SECONDS)
             .writeTimeout(8, TimeUnit.SECONDS)
             .build()
+
+    private val trackDurationRegex = Pattern.compile("<TrackDuration>([^<]*)</TrackDuration>", Pattern.CASE_INSENSITIVE)
+    private val relTimeRegex = Pattern.compile("<RelTime>([^<]*)</RelTime>", Pattern.CASE_INSENSITIVE)
+    private val transportStateRegex = Pattern.compile("<CurrentTransportState>([^<]*)</CurrentTransportState>", Pattern.CASE_INSENSITIVE)
+    private val currentVolumeRegex = Pattern.compile("<CurrentVolume>([^<]*)</CurrentVolume>", Pattern.CASE_INSENSITIVE)
 
     suspend fun setAVTransportUri(
         controlUrl: String,
@@ -47,48 +62,140 @@ object DlnaSoapClient {
             val body =
                 """<InstanceID>0</InstanceID><CurrentURI>$escapedStreamUrl</CurrentURI><CurrentURIMetaData>$escapedDidl</CurrentURIMetaData>"""
 
-            sendSoap(controlUrl, "SetAVTransportURI", body)
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "SetAVTransportURI", body)
         }
 
     suspend fun play(controlUrl: String): Boolean =
         withContext(Dispatchers.IO) {
             val body = "<InstanceID>0</InstanceID><Speed>1</Speed>"
-            sendSoap(controlUrl, "Play", body)
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "Play", body)
+        }
+
+    suspend fun pause(controlUrl: String): Boolean =
+        withContext(Dispatchers.IO) {
+            val body = "<InstanceID>0</InstanceID>"
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "Pause", body)
         }
 
     suspend fun stop(controlUrl: String): Boolean =
         withContext(Dispatchers.IO) {
             val body = "<InstanceID>0</InstanceID>"
-            sendSoap(controlUrl, "Stop", body)
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "Stop", body)
+        }
+
+    suspend fun seek(
+        controlUrl: String,
+        positionMs: Long,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val formatted = formatUpnpTime(positionMs.coerceAtLeast(0L))
+            val body = "<InstanceID>0</InstanceID><Unit>REL_TIME</Unit><Target>$formatted</Target>"
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "Seek", body)
+        }
+
+    suspend fun getPositionInfo(controlUrl: String): DlnaPositionInfo? =
+        withContext(Dispatchers.IO) {
+            val xml =
+                sendSoapForResponse(controlUrl, SERVICE_AV_TRANSPORT, "GetPositionInfo", "<InstanceID>0</InstanceID>")
+                    ?: return@withContext null
+            val durationMs = parseUpnpTimeMs(extractTag(trackDurationRegex, xml)) ?: 0L
+            val positionMs = parseUpnpTimeMs(extractTag(relTimeRegex, xml)) ?: 0L
+            DlnaPositionInfo(positionMs = positionMs, durationMs = durationMs)
+        }
+
+    suspend fun getTransportInfo(controlUrl: String): String? =
+        withContext(Dispatchers.IO) {
+            val xml =
+                sendSoapForResponse(controlUrl, SERVICE_AV_TRANSPORT, "GetTransportInfo", "<InstanceID>0</InstanceID>")
+                    ?: return@withContext null
+            extractTag(transportStateRegex, xml)?.trim()?.uppercase(Locale.US)?.takeIf { it.isNotBlank() }
+        }
+
+    suspend fun getVolume(renderingControlUrl: String): Int? =
+        withContext(Dispatchers.IO) {
+            val body = "<InstanceID>0</InstanceID><Channel>Master</Channel>"
+            val xml =
+                sendSoapForResponse(renderingControlUrl, SERVICE_RENDERING_CONTROL, "GetVolume", body)
+                    ?: return@withContext null
+            extractTag(currentVolumeRegex, xml)?.trim()?.toIntOrNull()?.coerceIn(0, 100)
+        }
+
+    suspend fun setVolume(
+        renderingControlUrl: String,
+        volumePercent: Int,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val clamped = volumePercent.coerceIn(0, 100)
+            val body = "<InstanceID>0</InstanceID><Channel>Master</Channel><DesiredVolume>$clamped</DesiredVolume>"
+            sendSoap(renderingControlUrl, SERVICE_RENDERING_CONTROL, "SetVolume", body)
         }
 
     private fun sendSoap(
         controlUrl: String,
+        serviceType: String,
         action: String,
         innerXml: String,
-    ): Boolean {
+    ): Boolean = sendSoapForResponse(controlUrl, serviceType, action, innerXml) != null
+
+    private fun sendSoapForResponse(
+        controlUrl: String,
+        serviceType: String,
+        action: String,
+        innerXml: String,
+    ): String? {
         val envelope =
-            """<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:$action xmlns:u="urn:schemas-upnp-org:service:AVTransport:1">$innerXml</u:$action></s:Body></s:Envelope>"""
+            """<?xml version="1.0" encoding="utf-8"?><s:Envelope s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/" xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body><u:$action xmlns:u="$serviceType">$innerXml</u:$action></s:Body></s:Envelope>"""
 
         val requestBody = envelope.toRequestBody("text/xml; charset=utf-8".toMediaType())
         val request =
             Request
                 .Builder()
                 .url(controlUrl)
-                .addHeader("SOAPAction", "\"urn:schemas-upnp-org:service:AVTransport:1#$action\"")
+                .addHeader("SOAPAction", "\"$serviceType#$action\"")
                 .addHeader("User-Agent", "DLNADOC/1.50")
                 .post(requestBody)
                 .build()
 
         return try {
             client.newCall(request).execute().use { response ->
-                response.isSuccessful
+                if (!response.isSuccessful) {
+                    Log.d("DlnaSoapClient", "SOAP $action HTTP ${response.code}")
+                    return null
+                }
+                response.body?.string().orEmpty()
             }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w("DlnaSoapClient", "SOAP $action failed", e)
-            false
+            null
         }
+    }
+
+    private fun extractTag(
+        pattern: Pattern,
+        xml: String,
+    ): String? {
+        val matcher = pattern.matcher(xml)
+        return if (matcher.find()) matcher.group(1) else null
+    }
+
+    internal fun formatUpnpTime(ms: Long): String {
+        val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return String.format(Locale.US, "%02d:%02d:%02d", hours, minutes, seconds)
+    }
+
+    internal fun parseUpnpTimeMs(raw: String?): Long? {
+        val trimmed = raw?.trim()?.substringBefore('.') ?: return null
+        if (trimmed.isBlank() || trimmed.equals("NOT_IMPLEMENTED", ignoreCase = true)) return null
+        val parts = trimmed.split(":")
+        if (parts.size != 3) return null
+        val h = parts[0].toLongOrNull() ?: return null
+        val m = parts[1].toLongOrNull() ?: return null
+        val s = parts[2].toLongOrNull() ?: return null
+        return ((h * 3600L) + (m * 60L) + s) * 1000L
     }
 
     private fun escapeXml(str: String): String =

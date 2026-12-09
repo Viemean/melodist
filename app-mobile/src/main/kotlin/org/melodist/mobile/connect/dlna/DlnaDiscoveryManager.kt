@@ -16,8 +16,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.DatagramPacket
-import java.net.DatagramSocket
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.MulticastSocket
+import java.net.NetworkInterface
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -85,15 +87,32 @@ object DlnaDiscoveryManager {
                     "ST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n"
 
             val foundLocations = mutableSetOf<String>()
-            var socket: DatagramSocket? = null
+            var socket: MulticastSocket? = null
 
             try {
-                socket = DatagramSocket(0)
+                socket = MulticastSocket(0)
                 socket.soTimeout = 2000
                 socket.broadcast = true
 
+                val lanInterfaces = findLanInterfaces()
+                lanInterfaces.firstOrNull()?.let { primaryIf ->
+                    try {
+                        socket.networkInterface = primaryIf
+                    } catch (e: Exception) {
+                        Log.w("DlnaDiscoveryManager", "Failed to bind multicast interface ${primaryIf.name}", e)
+                    }
+                }
+
                 val targetGroup = InetAddress.getByName("239.255.255.250")
                 val broadcastAddr = InetAddress.getByName("255.255.255.255")
+                val subnetBroadcasts =
+                    lanInterfaces
+                        .flatMap { it.interfaceAddresses }
+                        .mapNotNull { ifaceAddr ->
+                            val addr = ifaceAddr.address
+                            val bcast = ifaceAddr.broadcast
+                            if (addr is Inet4Address && bcast is Inet4Address) bcast else null
+                        }.distinct()
 
                 val dmrBytes = ssdpDmrMsg.toByteArray(Charsets.UTF_8)
                 val avtBytes = ssdpAvtMsg.toByteArray(Charsets.UTF_8)
@@ -102,6 +121,10 @@ object DlnaDiscoveryManager {
                 socket.send(DatagramPacket(dmrBytes, dmrBytes.size, broadcastAddr, 1900))
                 socket.send(DatagramPacket(avtBytes, avtBytes.size, targetGroup, 1900))
                 socket.send(DatagramPacket(avtBytes, avtBytes.size, broadcastAddr, 1900))
+                for (subnetBcast in subnetBroadcasts) {
+                    socket.send(DatagramPacket(dmrBytes, dmrBytes.size, subnetBcast, 1900))
+                    socket.send(DatagramPacket(avtBytes, avtBytes.size, subnetBcast, 1900))
+                }
 
                 val buffer = ByteArray(4096)
                 val recvPacket = DatagramPacket(buffer, buffer.size)
@@ -174,14 +197,20 @@ object DlnaDiscoveryManager {
 
             val serviceMatcher = serviceBlockRegex.matcher(xml)
             var controlUrl: String? = null
+            var renderingControlUrl: String? = null
             while (serviceMatcher.find()) {
                 val serviceBlock = serviceMatcher.group()
-                if (serviceBlock.contains("AVTransport:1", ignoreCase = true)) {
+                if (controlUrl == null && serviceBlock.contains("AVTransport:1", ignoreCase = true)) {
                     val cuMatcher = controlUrlRegex.matcher(serviceBlock)
                     if (cuMatcher.find()) {
                         val rawCu = cuMatcher.group(1)?.trim().orEmpty()
                         controlUrl = resolveControlUrl(location, rawCu, xml)
-                        break
+                    }
+                } else if (renderingControlUrl == null && serviceBlock.contains("RenderingControl:1", ignoreCase = true)) {
+                    val cuMatcher = controlUrlRegex.matcher(serviceBlock)
+                    if (cuMatcher.find()) {
+                        val rawCu = cuMatcher.group(1)?.trim().orEmpty()
+                        renderingControlUrl = resolveControlUrl(location, rawCu, xml)
                     }
                 }
             }
@@ -192,6 +221,7 @@ object DlnaDiscoveryManager {
                 name = friendlyName,
                 location = location,
                 controlUrl = validControlUrl,
+                renderingControlUrl = renderingControlUrl,
                 modelName = modelName,
                 manufacturer = manufacturer,
             )
@@ -225,6 +255,40 @@ object DlnaDiscoveryManager {
             val basePath = uri.path?.takeIf { it.isNotBlank() }?.let { if (it.endsWith("/")) it else "$it/" } ?: "/"
             "$hostPart$basePath$rawCu"
         }
+    }
+
+    private fun findLanInterfaces(): List<NetworkInterface> {
+        val result = mutableListOf<NetworkInterface>()
+        try {
+            val interfaces = NetworkInterface.getNetworkInterfaces() ?: return emptyList()
+            while (interfaces.hasMoreElements()) {
+                val nif = interfaces.nextElement()
+                if (!nif.isUp || nif.isLoopback || nif.isVirtual || nif.isPointToPoint) continue
+                val name = nif.name.lowercase()
+                if (name.startsWith("tun") ||
+                    name.startsWith("tap") ||
+                    name.startsWith("ppp") ||
+                    name.startsWith("wg") ||
+                    name.startsWith("utun") ||
+                    name.startsWith("rmnet") ||
+                    name.startsWith("ccmni") ||
+                    name.contains("dummy")
+                ) {
+                    continue
+                }
+                val hasPrivateIpv4 =
+                    nif.interfaceAddresses.any { ia ->
+                        val addr = ia.address
+                        addr is Inet4Address && !addr.isLoopbackAddress && addr.isSiteLocalAddress
+                    }
+                if (hasPrivateIpv4) {
+                    result.add(nif)
+                }
+            }
+        } catch (e: Exception) {
+            Log.w("DlnaDiscoveryManager", "Failed to enumerate LAN interfaces", e)
+        }
+        return result.sortedByDescending { it.name.startsWith("wlan", ignoreCase = true) || it.name.startsWith("eth", ignoreCase = true) }
     }
 
     private fun extractFirstMatch(

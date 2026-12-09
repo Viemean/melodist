@@ -2,10 +2,16 @@ package org.melodist.mobile.connect.dlna
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.getPlayUrl
@@ -18,14 +24,39 @@ import org.melodist.playback.PlaybackManager
 import java.io.File
 
 object DlnaCastManager {
+    private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private var statusPollJob: Job? = null
+
     private val _castingDevice = MutableStateFlow<DlnaDevice?>(null)
     val castingDevice: StateFlow<DlnaDevice?> = _castingDevice.asStateFlow()
 
     private val _isCasting = MutableStateFlow(false)
     val isCasting: StateFlow<Boolean> = _isCasting.asStateFlow()
 
+    private val _currentSong = MutableStateFlow<Song?>(null)
+    val currentSong: StateFlow<Song?> = _currentSong.asStateFlow()
+
+    private val _isPlaying = MutableStateFlow(false)
+    val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
+
+    private val _positionMs = MutableStateFlow(0L)
+    val positionMs: StateFlow<Long> = _positionMs.asStateFlow()
+
+    private val _durationMs = MutableStateFlow(0L)
+    val durationMs: StateFlow<Long> = _durationMs.asStateFlow()
+
+    private val _volumePercent = MutableStateFlow<Int?>(null)
+    val volumePercent: StateFlow<Int?> = _volumePercent.asStateFlow()
+
+    private val _transportState = MutableStateFlow("STOPPED")
+    val transportState: StateFlow<String> = _transportState.asStateFlow()
+
     val discoveredDevices: StateFlow<List<DlnaDevice>> = DlnaDiscoveryManager.discoveredDevices
     val isScanning: StateFlow<Boolean> = DlnaDiscoveryManager.isScanning
+
+    var onCastActivated: (() -> Unit)? = null
+    var onCastPlaybackStarted: (() -> Unit)? = null
+    var onCastDisconnected: (() -> Unit)? = null
 
     fun startScan() {
         DlnaDiscoveryManager.startScan()
@@ -60,12 +91,20 @@ object DlnaCastManager {
                     return@withContext false
                 }
 
-                kotlinx.coroutines.delay(800)
+                delay(800)
 
                 val playOk = DlnaSoapClient.play(device.controlUrl)
                 if (playOk) {
                     _castingDevice.value = device
                     _isCasting.value = true
+                    _currentSong.value = song
+                    _isPlaying.value = true
+                    _positionMs.value = 0L
+                    _durationMs.value = (song.durationSeconds * 1000L).coerceAtLeast(0L)
+                    _transportState.value = "PLAYING"
+                    _volumePercent.value = null
+                    startStatusPolling(device)
+                    onCastActivated?.invoke()
                     true
                 } else {
                     Log.w("DlnaCastManager", "Play failed for device: ${device.name}")
@@ -78,8 +117,111 @@ object DlnaCastManager {
             }
         }
 
+    fun pause() {
+        val device = _castingDevice.value ?: return
+        scope.launch {
+            val ok = DlnaSoapClient.pause(device.controlUrl)
+            if (ok) {
+                _isPlaying.value = false
+                _transportState.value = "PAUSED_PLAYBACK"
+            }
+        }
+    }
+
+    fun resume() {
+        val device = _castingDevice.value ?: return
+        scope.launch {
+            val ok = DlnaSoapClient.play(device.controlUrl)
+            if (ok) {
+                _isPlaying.value = true
+                _transportState.value = "PLAYING"
+                onCastPlaybackStarted?.invoke()
+            }
+        }
+    }
+
+    fun seekTo(targetMs: Long) {
+        val device = _castingDevice.value ?: return
+        val clamped = targetMs.coerceAtLeast(0L)
+        _positionMs.value = clamped
+        scope.launch {
+            DlnaSoapClient.seek(device.controlUrl, clamped)
+        }
+    }
+
+    fun setVolume(volumePercent: Int) {
+        val device = _castingDevice.value ?: return
+        val renderingUrl = device.renderingControlUrl ?: return
+        val clamped = volumePercent.coerceIn(0, 100)
+        _volumePercent.value = clamped
+        scope.launch {
+            DlnaSoapClient.setVolume(renderingUrl, clamped)
+        }
+    }
+
+    fun playNext() {
+        val device = _castingDevice.value ?: return
+        val playlist = PlaybackManager.playlist.value
+        if (playlist.isEmpty()) return
+        val curMid = _currentSong.value?.songMid ?: PlaybackManager.currentSong.value?.songMid
+        val idx = playlist.indexOfFirst { it.songMid == curMid }
+        val nextSong = playlist.getOrNull(if (idx >= 0) (idx + 1) % playlist.size else 0) ?: return
+        scope.launch {
+            cast(nextSong, device)
+        }
+    }
+
+    fun playPrevious() {
+        val device = _castingDevice.value ?: return
+        val playlist = PlaybackManager.playlist.value
+        if (playlist.isEmpty()) return
+        val curMid = _currentSong.value?.songMid ?: PlaybackManager.currentSong.value?.songMid
+        val idx = playlist.indexOfFirst { it.songMid == curMid }
+        val prevIdx = if (idx > 0) idx - 1 else (playlist.size - 1).coerceAtLeast(0)
+        val prevSong = playlist.getOrNull(prevIdx) ?: return
+        scope.launch {
+            cast(prevSong, device)
+        }
+    }
+
+    private fun startStatusPolling(device: DlnaDevice) {
+        statusPollJob?.cancel()
+        statusPollJob =
+            scope.launch {
+                while (isActive && _castingDevice.value?.id == device.id) {
+                    val state = DlnaSoapClient.getTransportInfo(device.controlUrl)
+                    if (state != null) {
+                        _transportState.value = state
+                        when (state) {
+                            "PLAYING" -> _isPlaying.value = true
+                            "PAUSED_PLAYBACK", "STOPPED", "NO_MEDIA_PRESENT" -> _isPlaying.value = false
+                        }
+                    }
+                    val posInfo = DlnaSoapClient.getPositionInfo(device.controlUrl)
+                    if (posInfo != null) {
+                        if (posInfo.durationMs > 0L) {
+                            _durationMs.value = posInfo.durationMs
+                        }
+                        if (posInfo.positionMs >= 0L) {
+                            _positionMs.value = posInfo.positionMs
+                        }
+                    }
+                    val renderingUrl = device.renderingControlUrl
+                    if (!renderingUrl.isNullOrBlank()) {
+                        val vol = DlnaSoapClient.getVolume(renderingUrl)
+                        if (vol != null) {
+                            _volumePercent.value = vol
+                        }
+                    }
+                    delay(2000L)
+                }
+            }
+    }
+
     suspend fun disconnect(): Boolean =
         withContext(Dispatchers.IO) {
+            statusPollJob?.cancel()
+            statusPollJob = null
             val device = _castingDevice.value ?: return@withContext true
             try {
                 DlnaSoapClient.stop(device.controlUrl)
@@ -89,6 +231,13 @@ object DlnaCastManager {
             } finally {
                 _castingDevice.value = null
                 _isCasting.value = false
+                _currentSong.value = null
+                _isPlaying.value = false
+                _positionMs.value = 0L
+                _durationMs.value = 0L
+                _volumePercent.value = null
+                _transportState.value = "STOPPED"
+                onCastDisconnected?.invoke()
             }
             true
         }

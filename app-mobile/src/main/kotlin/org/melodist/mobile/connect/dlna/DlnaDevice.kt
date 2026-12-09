@@ -5,6 +5,7 @@ data class DlnaDevice(
     val name: String,
     val location: String,
     val controlUrl: String,
+    val renderingControlUrl: String? = null,
     val modelName: String = "",
     val manufacturer: String = "",
 )
