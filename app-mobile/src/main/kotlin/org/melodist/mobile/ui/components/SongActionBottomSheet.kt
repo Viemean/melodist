@@ -44,6 +44,7 @@ import androidx.compose.material.icons.rounded.MusicVideo
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
@@ -111,6 +112,7 @@ fun SongActionBottomSheet(
     showTvCast: Boolean = true,
     onViewCover: (() -> Unit)? = null,
     showTogether: Boolean = isFromPlayer && onViewCover != null,
+    showSleepTimer: Boolean = isFromPlayer && onViewCover != null,
     onRemoveFromQueue: (() -> Unit)? = null,
     onDeleteLocalFile: ((Song) -> Unit)? = null,
     onNavigate: ((() -> Unit) -> Unit)? = null,
@@ -145,6 +147,8 @@ fun SongActionBottomSheet(
     var showListenTogetherSheet by remember { mutableStateOf(false) }
     var showSleepTimerSelectDialog by remember { mutableStateOf(false) }
     var showSleepTimerActiveConfirmDialog by remember { mutableStateOf(false) }
+    val isSleepTimerActive by SleepTimerManager.isTimerActive.collectAsState()
+    val isSleepTimerWaitingForSongEnd by SleepTimerManager.isWaitingForSongEnd.collectAsState()
 
     val connectState by MobileConnectManager.connectionState.collectAsState()
     val isTvConnected = connectState is MobileConnectionState.Paired
@@ -347,16 +351,18 @@ fun SongActionBottomSheet(
                     shape = CircleShape,
                 ) {}
 
-                SleepTimerActionBadge(
-                    modifier = Modifier.align(Alignment.CenterEnd),
-                    onClick = {
-                        if (SleepTimerManager.isTimerActive.value) {
-                            showSleepTimerActiveConfirmDialog = true
-                        } else {
-                            showSleepTimerSelectDialog = true
-                        }
-                    },
-                )
+                if (isSleepTimerActive) {
+                    SleepTimerActionBadge(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        onClick = {
+                            if (SleepTimerManager.isTimerActive.value) {
+                                showSleepTimerActiveConfirmDialog = true
+                            } else {
+                                showSleepTimerSelectDialog = true
+                            }
+                        },
+                    )
+                }
             }
         },
     ) {
@@ -730,6 +736,26 @@ fun SongActionBottomSheet(
                             artist = song.singer,
                             coverUrl = song.coverUrl,
                         )
+                    },
+                )
+            }
+
+            if (showSleepTimer) {
+                ActionSheetItem(
+                    icon = Icons.Rounded.Timer,
+                    title = "倒计时",
+                    subtitle =
+                        when {
+                            !isSleepTimerActive -> null
+                            isSleepTimerWaitingForSongEnd -> "播完当前歌曲后停止"
+                            else -> "已开启"
+                        },
+                    onClick = {
+                        if (SleepTimerManager.isTimerActive.value) {
+                            showSleepTimerActiveConfirmDialog = true
+                        } else {
+                            showSleepTimerSelectDialog = true
+                        }
                     },
                 )
             }
