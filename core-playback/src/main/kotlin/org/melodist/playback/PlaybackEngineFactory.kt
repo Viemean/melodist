@@ -20,6 +20,13 @@ import org.melodist.data.AppSettingsManager
 object PlaybackEngineFactory {
     val loudnessProcessor = LoudnessNormalizationAudioProcessor()
     val surroundDownmixer = AntiClippingSurroundDownmixer()
+    val defaultAudioAttributes: AudioAttributes =
+        AudioAttributes
+            .Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .setUsage(C.USAGE_MEDIA)
+            .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
+            .build()
 
     fun createRenderersFactory(context: Context): DefaultRenderersFactory {
         return object : DefaultRenderersFactory(context.applicationContext) {
@@ -95,13 +102,12 @@ object PlaybackEngineFactory {
         listener: Player.Listener,
         analyticsListener: AnalyticsListener? = null,
     ): ExoPlayer {
-        val audioAttributes =
-            AudioAttributes
-                .Builder()
-                .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                .setUsage(C.USAGE_MEDIA)
-                .setAllowedCapturePolicy(C.ALLOW_CAPTURE_BY_ALL)
-                .build()
+        val allowSimultaneous = AppSettingsManager.settings.value.allowSimultaneousPlayback
+        val isUsbTakenOver =
+            org.melodist.playback.usb.UsbAudioDevice
+                .getInstance(context.applicationContext)
+                .isOpened
+        val handleAudioFocus = !allowSimultaneous || isUsbTakenOver
 
         val httpDataSourceFactory =
             DefaultHttpDataSource
@@ -137,7 +143,7 @@ object PlaybackEngineFactory {
             .Builder(context.applicationContext, createRenderersFactory(context))
             .setMediaSourceFactory(mediaSourceFactory)
             .setLoadControl(loadControl)
-            .setAudioAttributes(audioAttributes, true)
+            .setAudioAttributes(defaultAudioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_LOCAL)
             .build()

@@ -16,6 +16,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Remove
@@ -151,6 +152,16 @@ fun SettingsPlaybackSection(
                 checked = settings.enableLoudnessNormalization,
                 onCheckedChange = {
                     AppSettingsManager.setEnableLoudnessNormalization(it)
+                },
+            )
+
+            SettingsSwitchRow(
+                icon = Icons.Rounded.Layers,
+                title = "与其他应用同时播放",
+                subtitle = "不处于 USB 独占输出时生效",
+                checked = settings.allowSimultaneousPlayback,
+                onCheckedChange = {
+                    AppSettingsManager.setAllowSimultaneousPlayback(it)
                 },
             )
 

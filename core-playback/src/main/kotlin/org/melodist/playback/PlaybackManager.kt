@@ -782,10 +782,39 @@ object PlaybackManager {
             updateUsbExclusiveRouting()
         }
         startLoudnessObserver()
+        startAudioFocusObserver()
         startPlaybackService(appCtx)
     }
 
     private var loudnessObserverJob: Job? = null
+    private var audioFocusObserverJob: Job? = null
+
+    private fun startAudioFocusObserver() {
+        if (audioFocusObserverJob?.isActive == true) return
+        audioFocusObserverJob =
+            scope.launch {
+                combine(
+                    org.melodist.data.AppSettingsManager.settings,
+                    _usbBitPerfectStatus,
+                ) { settings, usbStatus ->
+                    val isUsbTakenOver =
+                        usbStatus.isConnected ||
+                            usbStatus.isStreaming ||
+                            appContext?.let {
+                                org.melodist.playback.usb.UsbAudioDevice
+                                    .getInstance(it)
+                                    .isOpened
+                            } == true
+                    !settings.allowSimultaneousPlayback || isUsbTakenOver
+                }.distinctUntilChanged()
+                    .collect { handleAudioFocus ->
+                        exoPlayer?.setAudioAttributes(
+                            PlaybackEngineFactory.defaultAudioAttributes,
+                            handleAudioFocus,
+                        )
+                    }
+            }
+    }
 
     private fun startLoudnessObserver() {
         if (loudnessObserverJob?.isActive == true) return
