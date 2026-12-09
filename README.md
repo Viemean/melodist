@@ -7,7 +7,7 @@
   - OriginOS：支持 `arm64-v8a`（通过伪装包名支持 OriginOS 与 ColorOS 媒体控制中心）
   - originos-widget：OriginOS 桌面原子组件，需要打开关联启动权限，否则被系统杀死或者冻结后无法响应歌曲信息
   - Android TV：支持 `arm64-v8a`、`armeabi-v7a`
-  - Android TV (qqtv)：支持 `arm64-v8a`、`armeabi-v7a`（通过伪装 QQ 音乐 TV 包名以通过系统白名单，支持部分厂商桌面音乐卡片与语音点播功能）
+  - Android TV (qqtv)：支持 `arm64-v8a`、`armeabi-v7a`（通过伪装 QQ 音乐 TV 包名以通过系统白名单，支持部分厂商桌面音乐卡片与语音点播功能，小T助手 6.20 测试通过）
 - 杜比需要手机或TV支持对应的解码器才会显示。DTS仅在TV可用
 
 ## 屏幕截图
