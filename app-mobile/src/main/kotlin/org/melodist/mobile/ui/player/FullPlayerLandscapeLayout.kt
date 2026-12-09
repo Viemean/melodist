@@ -77,6 +77,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.delay
 import org.melodist.mobile.ui.lyrics.LyricsMobileView
+import org.melodist.mobile.ui.player.components.PlayerArtistAlbumMenuBox
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
@@ -109,6 +110,7 @@ internal fun FullPlayerLandscapeLayout(
     animatedHighlightColor: Color,
     contentPrimary: Color,
     contentSecondary: Color,
+    menuContainerColor: Color,
     onPlayNext: () -> Unit,
     onPlayPrevious: () -> Unit,
     onSeekTo: (Long) -> Unit,
@@ -117,6 +119,8 @@ internal fun FullPlayerLandscapeLayout(
     onOpenQualitySheet: () -> Unit,
     onOpenQueueSheet: () -> Unit,
     onLongClickCover: (Song?) -> Unit,
+    onNavigateToArtist: (String, String) -> Unit,
+    onNavigateToAlbum: (String, String) -> Unit,
 ) {
     BoxWithConstraints(
         modifier =
@@ -254,13 +258,23 @@ internal fun FullPlayerLandscapeLayout(
 
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            Text(
-                                text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = contentSecondary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
+                            PlayerArtistAlbumMenuBox(
+                                song = song,
+                                menuContainerColor = menuContainerColor,
+                                contentPrimary = contentPrimary,
+                                contentSecondary = contentSecondary,
+                                isDark = isDark,
+                                onNavigateToArtist = onNavigateToArtist,
+                                onNavigateToAlbum = onNavigateToAlbum,
+                            ) {
+                                Text(
+                                    text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = contentSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
                         }
 
                         Box(
@@ -412,13 +426,23 @@ internal fun FullPlayerLandscapeLayout(
 
                             Spacer(modifier = Modifier.height(2.dp))
 
-                            Text(
-                                text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = contentSecondary,
-                                textAlign = TextAlign.Center,
-                                maxLines = 1,
-                            )
+                            PlayerArtistAlbumMenuBox(
+                                song = song,
+                                menuContainerColor = menuContainerColor,
+                                contentPrimary = contentPrimary,
+                                contentSecondary = contentSecondary,
+                                isDark = isDark,
+                                onNavigateToArtist = onNavigateToArtist,
+                                onNavigateToAlbum = onNavigateToAlbum,
+                            ) {
+                                Text(
+                                    text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = contentSecondary,
+                                    textAlign = TextAlign.Center,
+                                    maxLines = 1,
+                                )
+                            }
                         }
 
                         Box(

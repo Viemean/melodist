@@ -73,6 +73,7 @@ internal fun FullPlayerPortraitLayout(
     contentPrimary: Color,
     contentSecondary: Color,
     contentTertiary: Color,
+    menuContainerColor: Color,
     lyricsDismissModifier: Modifier,
     onCollapse: () -> Unit,
     onPlayNext: () -> Unit,
@@ -83,6 +84,8 @@ internal fun FullPlayerPortraitLayout(
     onOpenQualitySheet: () -> Unit,
     onOpenQueueSheet: () -> Unit,
     onLongClickCover: (Song?) -> Unit,
+    onNavigateToArtist: (String, String) -> Unit,
+    onNavigateToAlbum: (String, String) -> Unit,
 ) {
     BoxWithConstraints(
         modifier =
@@ -231,6 +234,10 @@ internal fun FullPlayerPortraitLayout(
                     },
                     onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
                     onOpenQualitySheet = onOpenQualitySheet,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onNavigateToAlbum = onNavigateToAlbum,
+                    menuContainerColor = menuContainerColor,
+                    isDark = isDark,
                     isLandscape = false,
                 )
 

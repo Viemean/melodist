@@ -107,6 +107,7 @@ fun SongActionBottomSheet(
     showNextPlay: Boolean = true,
     showFavorite: Boolean = true,
     isFromPlayer: Boolean = false,
+    showArtistAndAlbum: Boolean = true,
     showTvCast: Boolean = true,
     onViewCover: (() -> Unit)? = null,
     showTogether: Boolean = isFromPlayer && onViewCover != null,
@@ -295,8 +296,8 @@ fun SongActionBottomSheet(
         song.isWebDav || song.isLocal || (!song.localFilePath.isNullOrBlank() && song.albumMid.isBlank() && song.singerList.none { it.mid.isNotBlank() })
 
     val canShowArtistAction =
-        remember(isSingleArtistCurrentPage, artists, song, isWebDavOrLocal) {
-            if (isWebDavOrLocal || isSingleArtistCurrentPage) {
+        remember(showArtistAndAlbum, isSingleArtistCurrentPage, artists, song, isWebDavOrLocal) {
+            if (!showArtistAndAlbum || isWebDavOrLocal || isSingleArtistCurrentPage) {
                 false
             } else {
                 artists.isNotEmpty() || song.singer.isNotBlank()
@@ -766,7 +767,7 @@ fun SongActionBottomSheet(
                 )
             }
 
-            if (!isWebDavOrLocal && !isCurrentAlbumPage && (song.albumMid.isNotBlank() || song.album.isNotBlank())) {
+            if (showArtistAndAlbum && !isWebDavOrLocal && !isCurrentAlbumPage && (song.albumMid.isNotBlank() || song.album.isNotBlank())) {
                 ActionSheetItem(
                     icon = Icons.Rounded.Album,
                     title = "查看专辑",

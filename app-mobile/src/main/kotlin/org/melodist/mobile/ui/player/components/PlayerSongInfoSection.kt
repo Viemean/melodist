@@ -1,21 +1,30 @@
 package org.melodist.mobile.ui.player.components
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -25,16 +34,149 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.melodist.model.Artist
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+
+@Composable
+internal fun PlayerArtistAlbumMenuBox(
+    song: Song?,
+    menuContainerColor: Color,
+    contentPrimary: Color,
+    contentSecondary: Color,
+    isDark: Boolean,
+    onNavigateToArtist: (artistMid: String, artistName: String) -> Unit,
+    onNavigateToAlbum: (albumMid: String, albumName: String) -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val context = LocalContext.current
+    val isWebDavOrLocal =
+        song == null ||
+            song.isWebDav ||
+            song.isLocal ||
+            (!song.localFilePath.isNullOrBlank() && song.albumMid.isBlank() && song.singerList.none { it.mid.isNotBlank() })
+
+    val artists =
+        remember(song) {
+            if (song == null) {
+                emptyList()
+            } else if (song.singerList.isNotEmpty()) {
+                song.singerList.filter { it.name.isNotBlank() }
+            } else {
+                song.singer
+                    .split("/", "、", "&", ",")
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .map { name -> Artist(id = 0L, mid = "", name = name) }
+            }
+        }
+
+    val hasAlbum = song != null && (song.albumMid.isNotBlank() || song.album.isNotBlank())
+    val canOpenMenu = !isWebDavOrLocal && (artists.isNotEmpty() || hasAlbum)
+    var expanded by remember(song?.songMid) { mutableStateOf(false) }
+
+    Box(
+        modifier =
+            modifier
+                .wrapContentWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .then(if (canOpenMenu) Modifier.clickable { expanded = true } else Modifier),
+    ) {
+        content()
+
+        if (canOpenMenu) {
+            DropdownMenu(
+                expanded = expanded,
+                onDismissRequest = { expanded = false },
+                offset = DpOffset(0.dp, 6.dp),
+                shape = RoundedCornerShape(8.dp),
+                containerColor = menuContainerColor,
+                tonalElevation = 0.dp,
+                shadowElevation = 6.dp,
+                border = BorderStroke(0.75.dp, contentPrimary.copy(alpha = if (isDark) 0.12f else 0.08f)),
+            ) {
+                artists.forEach { artist ->
+                    DropdownMenuItem(
+                        modifier = Modifier.heightIn(min = 42.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Person,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = contentSecondary,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = artist.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            if (artist.mid.isNotBlank()) {
+                                onNavigateToArtist(artist.mid, artist.name)
+                            } else {
+                                Toast.makeText(context, "暂无歌手详情数据", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
+
+                if (hasAlbum) {
+                    DropdownMenuItem(
+                        modifier = Modifier.heightIn(min = 42.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.Album,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = contentSecondary,
+                            )
+                        },
+                        text = {
+                            Text(
+                                text = song.album.ifBlank { "查看专辑" },
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        onClick = {
+                            expanded = false
+                            if (song.albumMid.isNotBlank()) {
+                                onNavigateToAlbum(song.albumMid, song.album)
+                            } else {
+                                Toast.makeText(context, "暂无专辑详情数据", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun PlayerSongInfoSection(
@@ -51,6 +193,10 @@ fun PlayerSongInfoSection(
     onToggleFavorite: () -> Unit,
     onOpenQualitySheet: () -> Unit,
     modifier: Modifier = Modifier,
+    onNavigateToArtist: (String, String) -> Unit = { _, _ -> },
+    onNavigateToAlbum: (String, String) -> Unit = { _, _ -> },
+    menuContainerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+    isDark: Boolean = false,
     isFromCache: Boolean = false,
     isLandscape: Boolean = false,
     isLargeLandscape: Boolean = false,
@@ -102,12 +248,22 @@ fun PlayerSongInfoSection(
 
                 Spacer(modifier = Modifier.height(2.dp))
 
-                Text(
-                    text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = contentSecondary,
-                    maxLines = 1,
-                )
+                PlayerArtistAlbumMenuBox(
+                    song = song,
+                    menuContainerColor = menuContainerColor,
+                    contentPrimary = contentPrimary,
+                    contentSecondary = contentSecondary,
+                    isDark = isDark,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onNavigateToAlbum = onNavigateToAlbum,
+                ) {
+                    Text(
+                        text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = contentSecondary,
+                        maxLines = 1,
+                    )
+                }
             }
 
             Column(
@@ -188,26 +344,38 @@ fun PlayerSongInfoSection(
                     modifier = Modifier.basicMarquee(),
                 )
                 Spacer(modifier = Modifier.height(if (isLargeLandscape) 2.dp else 4.dp))
-                Text(
-                    text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
-                    style =
-                        if (isLargeLandscape) {
-                            MaterialTheme.typography.bodyMedium
-                        } else {
-                            MaterialTheme.typography.titleMedium
-                        },
-                    color = contentSecondary,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                )
-                if (showAlbum && !song?.album.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = song.album,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = contentTertiary,
-                        maxLines = 1,
-                    )
+                PlayerArtistAlbumMenuBox(
+                    song = song,
+                    menuContainerColor = menuContainerColor,
+                    contentPrimary = contentPrimary,
+                    contentSecondary = contentSecondary,
+                    isDark = isDark,
+                    onNavigateToArtist = onNavigateToArtist,
+                    onNavigateToAlbum = onNavigateToAlbum,
+                ) {
+                    Column(horizontalAlignment = Alignment.Start) {
+                        Text(
+                            text = song?.singer?.ifBlank { "未知歌手" } ?: "未知歌手",
+                            style =
+                                if (isLargeLandscape) {
+                                    MaterialTheme.typography.bodyMedium
+                                } else {
+                                    MaterialTheme.typography.titleMedium
+                                },
+                            color = contentSecondary,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                        )
+                        if (showAlbum && !song?.album.isNullOrBlank()) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = song.album,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = contentTertiary,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
             }
 

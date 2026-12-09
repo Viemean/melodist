@@ -81,6 +81,7 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -103,6 +104,7 @@ import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.components.FullScreenCoverViewer
 import org.melodist.mobile.ui.components.SongActionBottomSheet
 import org.melodist.mobile.ui.lyrics.LyricsMobileView
+import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetCacheManager
@@ -146,6 +148,7 @@ fun FullPlayerSheet(
     isFullyExpanded: Boolean = true,
 ) {
     val context = LocalContext.current
+    val navController = LocalAppNavigation.current
     val durationMs by PlaybackManager.durationMs.collectAsState()
     val playlist by PlaybackManager.playlist.collectAsState()
     val currentIndex by PlaybackManager.currentIndex.collectAsState()
@@ -269,6 +272,7 @@ fun FullPlayerSheet(
         label = "monet_bg_color",
     )
     val solidBgColor = animatedBgColor
+    val menuContainerColor = if (isDark && isAmoled) lerp(solidBgColor, Color.White, 0.08f) else solidBgColor
     val contentPrimary = if (isDark) MaterialTheme.colorScheme.onSurface else Color(0xFF1C1B1F)
     val contentSecondary = if (isDark) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF49454F)
     val contentTertiary = if (isDark) MaterialTheme.colorScheme.outline else Color(0xFF79747E)
@@ -383,6 +387,25 @@ fun FullPlayerSheet(
         }
     }
 
+    fun performPlayerNavigation(navigateAction: () -> Unit) {
+        if (onCollapseAndNavigate != null) {
+            onCollapseAndNavigate(navigateAction)
+        } else {
+            onCollapse()
+            navigateAction()
+        }
+    }
+    val onNavigateToArtist: (String, String) -> Unit = { artistMid, artistName ->
+        performPlayerNavigation {
+            navController.navigateToArtist(artistMid, artistName)
+        }
+    }
+    val onNavigateToAlbum: (String, String) -> Unit = { albumMid, albumName ->
+        performPlayerNavigation {
+            navController.navigateToAlbum(albumMid, albumName)
+        }
+    }
+
     Box(
         modifier =
             modifier
@@ -422,6 +445,7 @@ fun FullPlayerSheet(
                 animatedHighlightColor = animatedHighlightColor,
                 contentPrimary = contentPrimary,
                 contentSecondary = contentSecondary,
+                menuContainerColor = menuContainerColor,
                 onPlayNext = onPlayNext,
                 onPlayPrevious = onPlayPrevious,
                 onSeekTo = onSeekTo,
@@ -430,6 +454,8 @@ fun FullPlayerSheet(
                 onOpenQualitySheet = openQualitySheetAction,
                 onOpenQueueSheet = { showQueueSheet = true },
                 onLongClickCover = { actionTargetSong = it },
+                onNavigateToArtist = onNavigateToArtist,
+                onNavigateToAlbum = onNavigateToAlbum,
             )
         } else {
             FullPlayerPortraitLayout(
@@ -456,6 +482,7 @@ fun FullPlayerSheet(
                 contentPrimary = contentPrimary,
                 contentSecondary = contentSecondary,
                 contentTertiary = contentTertiary,
+                menuContainerColor = menuContainerColor,
                 lyricsDismissModifier = verticalDismissModifier(displayMode == PlayerDisplayMode.Lyrics),
                 onCollapse = onCollapse,
                 onPlayNext = onPlayNext,
@@ -466,6 +493,8 @@ fun FullPlayerSheet(
                 onOpenQualitySheet = openQualitySheetAction,
                 onOpenQueueSheet = { showQueueSheet = true },
                 onLongClickCover = { actionTargetSong = it },
+                onNavigateToArtist = onNavigateToArtist,
+                onNavigateToAlbum = onNavigateToAlbum,
             )
         }
 
@@ -508,6 +537,7 @@ fun FullPlayerSheet(
                 showNextPlay = false,
                 showFavorite = false,
                 isFromPlayer = true,
+                showArtistAndAlbum = false,
                 onViewCover = { coverTargetSong = targetSong },
                 onNavigate = { navigateAction ->
                     actionTargetSong = null
