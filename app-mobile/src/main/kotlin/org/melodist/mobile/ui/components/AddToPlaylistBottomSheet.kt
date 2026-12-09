@@ -226,7 +226,7 @@ fun AddToPlaylistBottomSheet(
     }
 
     if (showCreatePlaylistDialog) {
-        CreatePlaylistDialog(
+        PlaylistEditorDialog(
             onDismissRequest = {
                 showCreatePlaylistDialog = false
                 isOperating = false
