@@ -15,7 +15,6 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -35,6 +34,7 @@ import org.melodist.connect.model.SeekCommand
 import org.melodist.connect.model.SetVolumeCommand
 import org.melodist.connect.storage.ConnectStorageManager
 import org.melodist.model.Song
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 sealed interface MobileConnectionState {
@@ -85,24 +85,32 @@ class MobileConnectClient(
 ) {
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val json = org.melodist.model.MelodistJson.withDefaults
-
-    @Volatile
-    private var activeSocket: WebSocket? = null
-
-    @Volatile
-    private var currentTarget: ConnectDevice? = null
-
-    @Volatile
-    private var isManualDisconnect = false
-
-    @Volatile
-    private var wasPairedSuccessfully = false
-    private var lastPinCode: String = ""
-
-    @Volatile
-    private var reconnectAttempt = 0
     private val maxReconnectAttempts = 5
-    private var reconnectJob: Job? = null
+
+    private class DeviceSession(
+        val deviceId: String,
+        @Volatile var targetDevice: ConnectDevice,
+        @Volatile var lastPinCode: String = "",
+        @Volatile var socket: WebSocket? = null,
+        @Volatile var isManualDisconnect: Boolean = false,
+        @Volatile var wasPairedSuccessfully: Boolean = false,
+        @Volatile var reconnectAttempt: Int = 0,
+        @Volatile var reconnectJob: Job? = null,
+        @Volatile var connectionState: MobileConnectionState = MobileConnectionState.Disconnected,
+        @Volatile var playerState: PlayerStateEvent? = null,
+        @Volatile var queueState: QueueStateEvent? = null,
+    )
+
+    private val sessions = ConcurrentHashMap<String, DeviceSession>()
+
+    private val _activeDeviceId = MutableStateFlow<String?>(null)
+    val activeDeviceId: StateFlow<String?> = _activeDeviceId.asStateFlow()
+
+    private val _sessionsState = MutableStateFlow<Map<String, MobileConnectionState>>(emptyMap())
+    val sessionsState: StateFlow<Map<String, MobileConnectionState>> = _sessionsState.asStateFlow()
+
+    private val _sessionsPlayerState = MutableStateFlow<Map<String, PlayerStateEvent>>(emptyMap())
+    val sessionsPlayerState: StateFlow<Map<String, PlayerStateEvent>> = _sessionsPlayerState.asStateFlow()
 
     private val _connectionState = MutableStateFlow<MobileConnectionState>(MobileConnectionState.Disconnected)
     val connectionState: StateFlow<MobileConnectionState> = _connectionState.asStateFlow()
@@ -120,36 +128,94 @@ class MobileConnectClient(
     val lyricsSyncFlow: SharedFlow<org.melodist.connect.model.LyricsSyncPayload> = _lyricsSyncFlow.asSharedFlow()
 
     /**
-     * 连接到目标 TV 端 Connect 服务；若存在旧连接或重连任务则先清理并建立新 WebSocket 会话。
+     * 连接到目标 Connect 服务，支持多台设备同时保持在线待命；若该设备已存在旧会话则重建其 WebSocket。
      *
      * @param targetDevice 目标设备信息（含主机、端口与信任令牌）
      * @param pinCode 首次配对所需的 PIN 码（已配对设备可为空）
+     * @param makeActive 是否将该设备设为当前活跃控制目标
      */
     fun connect(
         targetDevice: ConnectDevice,
         pinCode: String = "",
+        makeActive: Boolean = true,
     ) {
-        isManualDisconnect = false
-        wasPairedSuccessfully = false
-        reconnectAttempt = 0
-        reconnectJob?.cancel()
-        reconnectJob = null
-        closeSocket()
-        currentTarget = targetDevice
-        lastPinCode = pinCode
-        _connectionState.value = MobileConnectionState.Connecting
-        startSocket(targetDevice, pinCode)
+        val existing = sessions[targetDevice.id]
+        if (existing != null &&
+            existing.connectionState is MobileConnectionState.Paired &&
+            existing.socket != null &&
+            existing.targetDevice.host == targetDevice.host &&
+            existing.targetDevice.port == targetDevice.port
+        ) {
+            if (makeActive) {
+                setActiveDevice(targetDevice.id)
+            }
+            return
+        }
+
+        val session =
+            existing?.also {
+                it.isManualDisconnect = false
+                it.wasPairedSuccessfully = false
+                it.reconnectAttempt = 0
+                it.reconnectJob?.cancel()
+                it.reconnectJob = null
+                closeSocket(it)
+                it.targetDevice = targetDevice
+                it.lastPinCode = pinCode
+                it.connectionState = MobileConnectionState.Connecting
+            } ?: DeviceSession(
+                deviceId = targetDevice.id,
+                targetDevice = targetDevice,
+                lastPinCode = pinCode,
+                connectionState = MobileConnectionState.Connecting,
+            ).also { sessions[targetDevice.id] = it }
+
+        if (makeActive || _activeDeviceId.value == null) {
+            _activeDeviceId.value = targetDevice.id
+        }
+        publishSnapshots()
+        startSocket(session)
     }
 
-    private fun startSocket(
-        targetDevice: ConnectDevice,
-        pinCode: String,
-    ) {
+    /**
+     * 切换当前活跃控制设备，不断开其他待命设备连接。
+     */
+    fun setActiveDevice(deviceId: String?) {
+        if (deviceId == null) {
+            _activeDeviceId.value = null
+            publishSnapshots()
+            return
+        }
+        if (sessions.containsKey(deviceId)) {
+            _activeDeviceId.value = deviceId
+            publishSnapshots()
+            requestPlayerState(deviceId)
+            requestQueueState(deviceId)
+        }
+    }
+
+    /**
+     * 检查指定设备当前是否处于已配对在线状态。
+     */
+    fun isDevicePaired(deviceId: String): Boolean = sessions[deviceId]?.connectionState is MobileConnectionState.Paired
+
+    /**
+     * 向指定设备发送暂停指令（用于切换活跃设备时暂停旧设备）。
+     */
+    fun pauseDevice(deviceId: String) {
+        val session = sessions[deviceId] ?: return
+        if (session.connectionState is MobileConnectionState.Paired) {
+            sendAction(session, ConnectActions.CMD_PAUSE)
+        }
+    }
+
+    private fun startSocket(session: DeviceSession) {
+        val targetDevice = session.targetDevice
         val url = "ws://${targetDevice.host}:${targetDevice.port}"
         android.util.Log.d("MelodistConnectClient", "Connecting to $url (deviceName: ${targetDevice.name})")
         val request = Request.Builder().url(url).build()
 
-        activeSocket =
+        session.socket =
             okHttpClient.newWebSocket(
                 request,
                 object : WebSocketListener() {
@@ -157,16 +223,19 @@ class MobileConnectClient(
                         webSocket: WebSocket,
                         response: Response,
                     ) {
+                        if (webSocket !== session.socket) return
                         android.util.Log.i("MelodistConnectClient", "Connected to $url successfully")
-                        reconnectJob?.cancel()
-                        reconnectJob = null
-                        _connectionState.value = MobileConnectionState.Connected
+                        session.reconnectJob?.cancel()
+                        session.reconnectJob = null
+                        session.connectionState = MobileConnectionState.Connected
+                        publishSnapshots()
                         val local = storageManager.getOrCreateLocalDevice()
                         sendData(
+                            session,
                             ConnectActions.PAIR_REQUEST,
                             PairRequestPayload(
                                 device = local,
-                                pinCode = pinCode,
+                                pinCode = session.lastPinCode,
                             ),
                         )
                     }
@@ -175,8 +244,9 @@ class MobileConnectClient(
                         webSocket: WebSocket,
                         text: String,
                     ) {
-                        android.util.Log.d("MelodistConnectClient", "Received message from TV: $text")
-                        handleIncomingMessage(text)
+                        if (webSocket !== session.socket) return
+                        android.util.Log.d("MelodistConnectClient", "Received message from ${targetDevice.name}: $text")
+                        handleIncomingMessage(session, text)
                     }
 
                     override fun onClosed(
@@ -184,9 +254,9 @@ class MobileConnectClient(
                         code: Int,
                         reason: String,
                     ) {
-                        if (webSocket !== activeSocket) return
-                        android.util.Log.i("MelodistConnectClient", "WebSocket closed: $code, reason: $reason")
-                        handleDisconnectionOrScheduleReconnect(targetDevice, isFailure = false, errorMsg = null)
+                        if (webSocket !== session.socket) return
+                        android.util.Log.i("MelodistConnectClient", "WebSocket closed (${targetDevice.name}): $code, reason: $reason")
+                        handleDisconnectionOrScheduleReconnect(session, isFailure = false, errorMsg = null)
                     }
 
                     override fun onFailure(
@@ -194,7 +264,7 @@ class MobileConnectClient(
                         t: Throwable,
                         response: Response?,
                     ) {
-                        if (webSocket !== activeSocket) return
+                        if (webSocket !== session.socket) return
                         val isUnreachable =
                             t is java.net.ConnectException ||
                                 t is java.net.SocketTimeoutException ||
@@ -207,84 +277,141 @@ class MobileConnectClient(
                         }
                         val friendlyMsg =
                             if (targetDevice.host.startsWith("10.0.2.")) {
-                                "目标 IP (${targetDevice.host}) 是模拟器私有地址，外部手机无法直连。请在 TV 端切换物理网卡 IP 或使用手动连接输入电脑 Wi-Fi IP"
+                                "目标 IP (${targetDevice.host}) 是模拟器私有地址，外部手机无法直连。请在目标端切换物理网卡 IP 或使用手动连接输入局域网 IP"
                             } else {
                                 t.message ?: "连接失败"
                             }
-                        handleDisconnectionOrScheduleReconnect(targetDevice, isFailure = true, errorMsg = friendlyMsg)
+                        handleDisconnectionOrScheduleReconnect(session, isFailure = true, errorMsg = friendlyMsg)
                     }
                 },
             )
     }
 
     private fun handleDisconnectionOrScheduleReconnect(
-        targetDevice: ConnectDevice,
+        session: DeviceSession,
         isFailure: Boolean,
         errorMsg: String?,
     ) {
-        if (isManualDisconnect) {
-            wasPairedSuccessfully = false
-            _connectionState.value = MobileConnectionState.Disconnected
-            _playerState.value = null
+        val targetDevice = session.targetDevice
+        if (session.isManualDisconnect) {
+            session.wasPairedSuccessfully = false
+            session.connectionState = MobileConnectionState.Disconnected
+            session.playerState = null
+            session.queueState = null
+            sessions.remove(session.deviceId, session)
+            reconcileActiveDeviceAfterRemoval(session.deviceId)
+            publishSnapshots()
             return
         }
 
         val hasPairedBefore = storageManager.isDevicePaired(targetDevice.id)
-        if (wasPairedSuccessfully && hasPairedBefore && reconnectAttempt < maxReconnectAttempts) {
-            reconnectAttempt++
-            val currentAttempt = reconnectAttempt
-            _connectionState.value =
+        if (session.wasPairedSuccessfully && hasPairedBefore && session.reconnectAttempt < maxReconnectAttempts) {
+            session.reconnectAttempt++
+            val currentAttempt = session.reconnectAttempt
+            session.connectionState =
                 MobileConnectionState.Reconnecting(
                     targetDevice = targetDevice,
                     attempt = currentAttempt,
                     maxAttempts = maxReconnectAttempts,
                 )
+            publishSnapshots()
             val delayMs = (1L shl (currentAttempt - 1)) * 1000L
             android.util.Log.i("MelodistConnectClient", "Scheduling reconnect attempt $currentAttempt in ${delayMs}ms to ${targetDevice.name}")
-            reconnectJob?.cancel()
-            reconnectJob =
+            session.reconnectJob?.cancel()
+            session.reconnectJob =
                 scope.launch {
                     delay(delayMs)
-                    if (!isManualDisconnect && currentTarget?.id == targetDevice.id) {
-                        startSocket(targetDevice, lastPinCode)
+                    if (!session.isManualDisconnect && sessions[session.deviceId] === session) {
+                        startSocket(session)
                     }
                 }
         } else {
-            wasPairedSuccessfully = false
-            reconnectAttempt = 0
-            reconnectJob?.cancel()
-            reconnectJob = null
+            session.wasPairedSuccessfully = false
+            session.reconnectAttempt = 0
+            session.reconnectJob?.cancel()
+            session.reconnectJob = null
+            session.playerState = null
+            session.queueState = null
             if (isFailure && errorMsg != null && !hasPairedBefore) {
-                _connectionState.value = MobileConnectionState.Error(errorMsg)
+                session.connectionState = MobileConnectionState.Error(errorMsg)
+                publishSnapshots()
+                // 若存在其他已连接设备，避免未配对错误覆盖主状态；若无其他设备则保留错误提示
+                if (sessions.values.any { it !== session && it.connectionState is MobileConnectionState.Paired }) {
+                    sessions.remove(session.deviceId, session)
+                    reconcileActiveDeviceAfterRemoval(session.deviceId)
+                    publishSnapshots()
+                }
             } else {
-                _connectionState.value = MobileConnectionState.Disconnected
+                sessions.remove(session.deviceId, session)
+                reconcileActiveDeviceAfterRemoval(session.deviceId)
+                publishSnapshots()
             }
-            _playerState.value = null
         }
     }
 
-    private fun closeSocket() {
-        activeSocket?.let {
+    private fun reconcileActiveDeviceAfterRemoval(removedId: String) {
+        if (_activeDeviceId.value == removedId) {
+            val fallback =
+                sessions.values
+                    .firstOrNull { it.connectionState is MobileConnectionState.Paired }
+                    ?.deviceId
+                    ?: sessions.keys.firstOrNull()
+            _activeDeviceId.value = fallback
+        }
+    }
+
+    private fun closeSocket(session: DeviceSession) {
+        session.socket?.let {
             try {
                 it.close(1000, "Normal closure")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.w("Disconnected", "Operation failed", e)
+                Log.w(TAG, "Failed to close socket for ${session.deviceId}", e)
             }
         }
-        activeSocket = null
+        session.socket = null
     }
 
     /**
-     * 主动断开当前连接，发送下线通知并取消自动重连与心跳任务。
+     * 主动断开当前活跃设备连接；若仍有其他待命设备则自动切换至下一台。
      */
     fun disconnect() {
-        isManualDisconnect = true
-        wasPairedSuccessfully = false
-        reconnectAttempt = 0
-        reconnectJob?.cancel()
-        reconnectJob = null
-        activeSocket?.let {
+        val activeId = _activeDeviceId.value
+        if (activeId != null) {
+            disconnect(activeId)
+        } else {
+            disconnectAll()
+        }
+    }
+
+    /**
+     * 主动断开指定设备连接，不影响其他已连接待命设备。
+     */
+    fun disconnect(deviceId: String) {
+        val session = sessions.remove(deviceId) ?: return
+        teardownSession(session)
+        reconcileActiveDeviceAfterRemoval(deviceId)
+        publishSnapshots()
+    }
+
+    /**
+     * 主动断开所有已连接与重连中的设备。
+     */
+    fun disconnectAll() {
+        val all = sessions.values.toList()
+        sessions.clear()
+        all.forEach { teardownSession(it) }
+        _activeDeviceId.value = null
+        publishSnapshots()
+    }
+
+    private fun teardownSession(session: DeviceSession) {
+        session.isManualDisconnect = true
+        session.wasPairedSuccessfully = false
+        session.reconnectAttempt = 0
+        session.reconnectJob?.cancel()
+        session.reconnectJob = null
+        session.socket?.let {
             val local = storageManager.getOrCreateLocalDevice()
             try {
                 val msg =
@@ -295,48 +422,62 @@ class MobileConnectClient(
                 it.close(1000, "Disconnect requested")
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.w("Disconnected", "Operation failed", e)
+                Log.w(TAG, "Failed to send disconnect for ${session.deviceId}", e)
             }
         }
-        activeSocket = null
-        currentTarget = null
-        _connectionState.value = MobileConnectionState.Disconnected
-        _playerState.value = null
-        _queueState.value = null
+        session.socket = null
+        session.connectionState = MobileConnectionState.Disconnected
+        session.playerState = null
+        session.queueState = null
+    }
+
+    private fun activeSession(): DeviceSession? = _activeDeviceId.value?.let { sessions[it] }
+
+    private fun publishSnapshots() {
+        val stateMap = LinkedHashMap<String, MobileConnectionState>()
+        val playerMap = LinkedHashMap<String, PlayerStateEvent>()
+        sessions.forEach { (id, session) ->
+            stateMap[id] = session.connectionState
+            session.playerState?.let { playerMap[id] = it }
+        }
+        _sessionsState.value = stateMap
+        _sessionsPlayerState.value = playerMap
+
+        val active = activeSession()
+        _connectionState.value = active?.connectionState ?: MobileConnectionState.Disconnected
+        _playerState.value = active?.playerState
+        _queueState.value = active?.queueState
     }
 
     /**
      * 向服务端请求同步当前播放器状态。
      */
-    fun requestPlayerState() {
-        sendAction(ConnectActions.REQ_GET_PLAYER_STATE)
+    fun requestPlayerState(deviceId: String? = null) {
+        val session = if (deviceId != null) sessions[deviceId] else activeSession()
+        if (session != null) {
+            sendAction(session, ConnectActions.REQ_GET_PLAYER_STATE)
+        }
     }
 
     /**
      * 向服务端请求同步当前播放队列状态。
      */
-    fun requestQueueState() {
-        sendAction(ConnectActions.REQ_GET_QUEUE_STATE)
+    fun requestQueueState(deviceId: String? = null) {
+        val session = if (deviceId != null) sessions[deviceId] else activeSession()
+        if (session != null) {
+            sendAction(session, ConnectActions.REQ_GET_QUEUE_STATE)
+        }
     }
 
     /**
-     * 向服务端发送歌词同步负载。
-     *
-     * @param payload 歌词同步负载
+     * 向当前活跃服务端发送歌词同步负载。
      */
     fun sendLyricsSync(payload: org.melodist.connect.model.LyricsSyncPayload) {
-        sendData(ConnectActions.CMD_SYNC_LYRICS, payload)
+        sendDataToActive(ConnectActions.CMD_SYNC_LYRICS, payload)
     }
 
     /**
-     * 指令 TV 端播放指定歌曲并可选同步队列与起始进度。
-     *
-     * @param song 目标歌曲实体
-     * @param queue 附带的播放队列（大队列建议配合 [syncQueueChunk] 分片发送）
-     * @param index 目标歌曲在队列中的索引
-     * @param startPositionMs 起播位置（毫秒）
-     * @param audioSource 可选音频流代理描述符
-     * @param qualityTier 可选目标音质档位
+     * 指令当前活跃远端设备播放指定歌曲并可选同步队列与起始进度。
      */
     fun playSong(
         song: Song,
@@ -355,17 +496,11 @@ class MobileConnectClient(
                 audioSource = audioSource,
                 qualityTier = qualityTier,
             )
-        sendData(ConnectActions.CMD_PLAY_SONG, cmd)
+        sendDataToActive(ConnectActions.CMD_PLAY_SONG, cmd)
     }
 
     /**
-     * 分片同步大播放队列至 TV 端。
-     *
-     * @param syncId 本次队列同步会话 ID
-     * @param chunkIndex 当前分片序号（从 0 开始）
-     * @param totalChunks 分片总数
-     * @param songs 当前分片包含的歌曲列表
-     * @param targetMid 目标起播歌曲 MID（可选）
+     * 分片同步大播放队列至当前活跃远端设备。
      */
     fun syncQueueChunk(
         syncId: String,
@@ -382,111 +517,97 @@ class MobileConnectClient(
                 songs = songs,
                 targetMid = targetMid,
             )
-        sendData(ConnectActions.CMD_SYNC_QUEUE_CHUNK, cmd)
+        sendDataToActive(ConnectActions.CMD_SYNC_QUEUE_CHUNK, cmd)
     }
 
     /**
-     * 将歌曲插入 TV 端下一首播放。
-     *
-     * @param song 目标歌曲实体
-     * @param audioSource 可选音频流代理描述符
+     * 将歌曲插入当前活跃远端设备下一首播放。
      */
     fun enqueueNext(
         song: Song,
         audioSource: AudioSourceDescriptor? = null,
     ) {
         val cmd = EnqueueNextCommand(song = song, audioSource = audioSource)
-        sendData(ConnectActions.CMD_ENQUEUE_NEXT, cmd)
+        sendDataToActive(ConnectActions.CMD_ENQUEUE_NEXT, cmd)
     }
 
     /**
-     * 切换 TV 端当前播放音质档位。
-     *
-     * @param tier 目标音质档位
+     * 切换当前活跃远端设备播放音质档位。
      */
     fun switchTier(tier: org.melodist.model.AudioQualityTier) {
         val cmd =
             org.melodist.connect.model
                 .SwitchTierCommand(tier = tier)
-        sendData(ConnectActions.CMD_SWITCH_TIER, cmd)
+        sendDataToActive(ConnectActions.CMD_SWITCH_TIER, cmd)
     }
 
     /**
-     * 暂停 TV 端播放。
+     * 暂停当前活跃远端设备播放。
      */
     fun pause() {
-        sendAction(ConnectActions.CMD_PAUSE)
+        sendActionToActive(ConnectActions.CMD_PAUSE)
     }
 
     /**
-     * 恢复 TV 端播放。
+     * 恢复当前活跃远端设备播放。
      */
     fun resume() {
-        sendAction(ConnectActions.CMD_RESUME)
+        sendActionToActive(ConnectActions.CMD_RESUME)
     }
 
     /**
-     * 切换 TV 端至上一首歌曲。
+     * 切换当前活跃远端设备至上一首歌曲。
      */
     fun previous() {
-        sendAction(ConnectActions.CMD_PREVIOUS)
+        sendActionToActive(ConnectActions.CMD_PREVIOUS)
     }
 
     /**
-     * 切换 TV 端至下一首歌曲。
+     * 切换当前活跃远端设备至下一首歌曲。
      */
     fun next() {
-        sendAction(ConnectActions.CMD_NEXT)
+        sendActionToActive(ConnectActions.CMD_NEXT)
     }
 
     /**
-     * 跳转 TV 端播放进度。
-     *
-     * @param positionMs 目标播放位置（毫秒）
+     * 跳转当前活跃远端设备播放进度。
      */
     fun seekTo(positionMs: Long) {
         val cmd = SeekCommand(positionMs = positionMs)
-        sendData(ConnectActions.CMD_SEEK, cmd)
+        sendDataToActive(ConnectActions.CMD_SEEK, cmd)
     }
 
     /**
-     * 设置 TV 端输出音量（限制在 `0.0f..1.0f`）。
-     *
-     * @param volume 目标音量比例
+     * 设置当前活跃远端设备输出音量（限制在 `0.0f..1.0f`）。
      */
     fun setVolume(volume: Float) {
         val cmd = SetVolumeCommand(volume = volume.coerceIn(0f, 1f))
-        sendData(ConnectActions.CMD_SET_VOLUME, cmd)
+        sendDataToActive(ConnectActions.CMD_SET_VOLUME, cmd)
     }
 
     /**
-     * 触发 TV 端屏保（AOD）模式切换。
+     * 触发当前活跃远端设备屏保（AOD）模式切换。
      */
     fun triggerAod() {
-        sendAction(ConnectActions.CMD_TRIGGER_AOD)
+        sendActionToActive(ConnectActions.CMD_TRIGGER_AOD)
     }
 
     /**
-     * 循环切换 TV 端播放循环模式。
+     * 循环切换当前活跃远端设备播放循环模式。
      */
     fun cycleLoopMode() {
-        sendAction(ConnectActions.CMD_CYCLE_LOOP_MODE)
+        sendActionToActive(ConnectActions.CMD_CYCLE_LOOP_MODE)
     }
 
     /**
-     * 请求 TV 端打开全屏播放器界面。
+     * 请求当前活跃远端设备打开全屏播放器界面。
      */
     fun openPlayer() {
-        sendAction(ConnectActions.CMD_OPEN_PLAYER)
+        sendActionToActive(ConnectActions.CMD_OPEN_PLAYER)
     }
 
     /**
-     * 向 TV 端同步接管手势滑动状态（用于封面跟随滑动交互）。
-     *
-     * @param state 滑动手势阶段状态
-     * @param fraction 当前滑动进度比例
-     * @param targetFraction 目标滑动进度比例
-     * @param durationMs 过渡动画时长（毫秒）
+     * 向当前活跃远端设备同步接管手势滑动状态。
      */
     fun sendGestureSwipe(
         state: org.melodist.connect.model.GestureSwipeState,
@@ -501,15 +622,11 @@ class MobileConnectClient(
                 targetFraction = targetFraction,
                 durationMs = durationMs,
             )
-        sendData(ConnectActions.CMD_GESTURE_SWIPE, payload)
+        sendDataToActive(ConnectActions.CMD_GESTURE_SWIPE, payload)
     }
 
     /**
-     * 同步收藏/取消收藏指令至 TV 端。
-     *
-     * @param song 目标歌曲实体（可选）
-     * @param songMid 目标歌曲 MID（为空时尝试从 [song] 读取）
-     * @param isFavorite 目标收藏状态
+     * 同步收藏/取消收藏指令至当前活跃远端设备。
      */
     fun toggleFavorite(
         song: Song? = null,
@@ -523,14 +640,11 @@ class MobileConnectClient(
                 songMid = effectiveMid,
                 isFavorite = isFavorite,
             )
-        sendData(ConnectActions.CMD_TOGGLE_FAVORITE, cmd)
+        sendDataToActive(ConnectActions.CMD_TOGGLE_FAVORITE, cmd)
     }
 
     /**
-     * 同步移动端歌词滚动位置至 TV 端。
-     *
-     * @param lineIndex 目标歌词行索引
-     * @param isUserScrolling 是否为用户主动拖拽滚动
+     * 同步移动端歌词滚动位置至当前活跃远端设备。
      */
     fun syncLyricsScroll(
         lineIndex: Int,
@@ -541,33 +655,53 @@ class MobileConnectClient(
                 lineIndex = lineIndex,
                 isUserScrolling = isUserScrolling,
             )
-        sendData(ConnectActions.CMD_SYNC_LYRICS_SCROLL, payload)
+        sendDataToActive(ConnectActions.CMD_SYNC_LYRICS_SCROLL, payload)
     }
 
-    private inline fun <reified T> sendData(
+    private inline fun <reified T> sendDataToActive(
         action: String,
         data: T,
     ) {
-        val socket = activeSocket ?: return
+        val session = activeSession() ?: return
+        sendData(session, action, data)
+    }
+
+    private fun sendActionToActive(action: String) {
+        val session = activeSession() ?: return
+        sendAction(session, action)
+    }
+
+    private inline fun <reified T> sendData(
+        session: DeviceSession,
+        action: String,
+        data: T,
+    ) {
+        val socket = session.socket ?: return
         val message = json.encodeToString(ConnectMessage.create(action, data, json))
         try {
             socket.send(message)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to send connect message: action=$action", e)
+            Log.w(TAG, "Failed to send connect message: action=$action, target=${session.deviceId}", e)
         }
     }
 
-    private fun sendAction(action: String) {
-        val socket = activeSocket ?: return
+    private fun sendAction(
+        session: DeviceSession,
+        action: String,
+    ) {
+        val socket = session.socket ?: return
         val message = json.encodeToString(ConnectMessage(action = action))
         try {
             socket.send(message)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to send connect action: action=$action", e)
+            Log.w(TAG, "Failed to send connect action: action=$action, target=${session.deviceId}", e)
         }
     }
 
-    private fun handleIncomingMessage(text: String) {
+    private fun handleIncomingMessage(
+        session: DeviceSession,
+        text: String,
+    ) {
         val msg =
             try {
                 json.decodeFromString<ConnectMessage>(text)
@@ -580,65 +714,89 @@ class MobileConnectClient(
             ConnectActions.PAIR_RESPONSE -> {
                 val resp = msg.decodeData<PairResponsePayload>(json) ?: return
                 if (resp.accepted && resp.device != null) {
-                    val target = currentTarget ?: resp.device
-                    val updated = target.copy(token = resp.device.token)
+                    val target = session.targetDevice
+                    val updated =
+                        target.copy(
+                            name = resp.device.name.ifBlank { target.name },
+                            type = resp.device.type,
+                            token = resp.device.token,
+                        )
+                    session.targetDevice = updated
                     storageManager.savePairedDevice(updated)
                     storageManager.setLastConnectedDevice(updated)
-                    wasPairedSuccessfully = true
-                    reconnectAttempt = 0
-                    _connectionState.value = MobileConnectionState.Paired(updated)
-                    requestPlayerState()
-                    requestQueueState()
+                    session.wasPairedSuccessfully = true
+                    session.reconnectAttempt = 0
+                    session.connectionState = MobileConnectionState.Paired(updated)
+                    publishSnapshots()
+                    requestPlayerState(session.deviceId)
+                    requestQueueState(session.deviceId)
                 } else {
-                    wasPairedSuccessfully = false
-                    _connectionState.value = MobileConnectionState.Error(resp.message.ifBlank { "Pairing rejected" })
+                    session.wasPairedSuccessfully = false
+                    session.connectionState = MobileConnectionState.Error(resp.message.ifBlank { "Pairing rejected" })
+                    publishSnapshots()
                 }
             }
 
             ConnectActions.EVENT_PLAY_STATE -> {
                 val state = msg.decodeData<PlayerStateEvent>(json)
                 if (state != null) {
-                    _playerState.value = state
+                    session.playerState = state
+                    publishSnapshots()
                 }
             }
 
             ConnectActions.EVENT_QUEUE_STATE -> {
                 val queue = msg.decodeData<QueueStateEvent>(json)
                 if (queue != null) {
-                    _queueState.value = queue
+                    session.queueState = queue
+                    publishSnapshots()
                 }
             }
 
             ConnectActions.EVENT_SYNC_LYRICS -> {
-                val payload = msg.decodeData<org.melodist.connect.model.LyricsSyncPayload>(json)
-                if (payload != null) {
-                    _lyricsSyncFlow.tryEmit(payload)
+                if (session.deviceId == _activeDeviceId.value) {
+                    val payload = msg.decodeData<org.melodist.connect.model.LyricsSyncPayload>(json)
+                    if (payload != null) {
+                        _lyricsSyncFlow.tryEmit(payload)
+                    }
                 }
             }
 
             ConnectActions.CMD_NEXT -> {
-                _commandsFlow.tryEmit(MobileIncomingCommand.Next)
+                if (session.deviceId == _activeDeviceId.value) {
+                    _commandsFlow.tryEmit(MobileIncomingCommand.Next)
+                }
             }
 
             ConnectActions.CMD_PREVIOUS -> {
-                _commandsFlow.tryEmit(MobileIncomingCommand.Previous)
+                if (session.deviceId == _activeDeviceId.value) {
+                    _commandsFlow.tryEmit(MobileIncomingCommand.Previous)
+                }
             }
 
             ConnectActions.CMD_PLAY_SONG -> {
-                val song = msg.decodeData<Song>(json)
-                _commandsFlow.tryEmit(MobileIncomingCommand.PlaySong(song))
+                if (session.deviceId == _activeDeviceId.value) {
+                    val song = msg.decodeData<Song>(json)
+                    _commandsFlow.tryEmit(MobileIncomingCommand.PlaySong(song))
+                }
             }
 
             ConnectActions.CMD_CYCLE_LOOP_MODE -> {
-                _commandsFlow.tryEmit(MobileIncomingCommand.CycleLoopMode)
+                if (session.deviceId == _activeDeviceId.value) {
+                    _commandsFlow.tryEmit(MobileIncomingCommand.CycleLoopMode)
+                }
             }
 
             ConnectActions.CMD_PAUSE -> {
-                _commandsFlow.tryEmit(MobileIncomingCommand.Pause)
+                if (session.deviceId == _activeDeviceId.value) {
+                    _commandsFlow.tryEmit(MobileIncomingCommand.Pause)
+                }
             }
 
             ConnectActions.CMD_RESUME -> {
-                _commandsFlow.tryEmit(MobileIncomingCommand.Resume)
+                if (session.deviceId == _activeDeviceId.value) {
+                    _commandsFlow.tryEmit(MobileIncomingCommand.Resume)
+                }
             }
         }
     }

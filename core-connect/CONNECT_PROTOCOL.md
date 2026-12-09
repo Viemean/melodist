@@ -12,6 +12,7 @@ Melodist Connect 使用 WebSocket 进行控制指令与状态同步，通过 HTT
 - **TXT Record 属性**：
   - `id`: 设备 UUID
   - `name`: 设备名称
+  - `type`: 设备类型（`TV` / `MOBILE`，缺失时默认 `TV`）
   - `token`: 鉴权凭证
   - `pin`: 6 位数字配对码
   - `host`: IPv4 地址

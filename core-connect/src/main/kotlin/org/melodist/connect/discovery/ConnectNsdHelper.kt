@@ -18,6 +18,9 @@ class ConnectNsdHelper(
     private var registrationListener: NsdManager.RegistrationListener? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
 
+    @Volatile
+    private var ignoredDeviceId: String? = null
+
     private val _discoveredDevices = MutableStateFlow<List<ConnectDevice>>(emptyList())
     val discoveredDevices: StateFlow<List<ConnectDevice>> = _discoveredDevices.asStateFlow()
 
@@ -27,14 +30,25 @@ class ConnectNsdHelper(
         pinCode: String,
         onRegistered: (String) -> Unit = {},
     ) {
+        registerService(port = port, device = device, pinCode = pinCode, onRegistered = onRegistered)
+    }
+
+    fun registerService(
+        port: Int,
+        device: ConnectDevice,
+        pinCode: String,
+        onRegistered: (String) -> Unit = {},
+    ) {
         unregisterService()
+        val prefix = if (device.type == DeviceType.MOBILE) "Melodist-Mobile" else "Melodist-TV"
         val serviceInfo =
             NsdServiceInfo().apply {
-                serviceName = "Melodist-TV-${device.id.takeLast(4)}"
+                serviceName = "$prefix-${device.id.takeLast(4)}"
                 serviceType = SERVICE_TYPE
                 setPort(port)
                 setAttribute("id", device.id)
                 setAttribute("name", device.name)
+                setAttribute("type", device.type.name)
                 setAttribute("token", device.token)
                 setAttribute("pin", pinCode)
                 if (device.host.isNotBlank() && device.host != "127.0.0.1") {
@@ -45,7 +59,7 @@ class ConnectNsdHelper(
         val listener =
             object : NsdManager.RegistrationListener {
                 override fun onServiceRegistered(info: NsdServiceInfo) {
-                    android.util.Log.i("MelodistNsd", "TV Service registered: ${info.serviceName}, host: ${device.host}:$port")
+                    android.util.Log.i("MelodistNsd", "Connect service registered: ${info.serviceName}, host: ${device.host}:$port")
                     onRegistered(info.serviceName)
                 }
 
@@ -53,11 +67,11 @@ class ConnectNsdHelper(
                     info: NsdServiceInfo,
                     errorCode: Int,
                 ) {
-                    android.util.Log.e("MelodistNsd", "TV Service register failed, errorCode: $errorCode")
+                    android.util.Log.e("MelodistNsd", "Connect service register failed, errorCode: $errorCode")
                 }
 
                 override fun onServiceUnregistered(info: NsdServiceInfo) {
-                    android.util.Log.i("MelodistNsd", "TV Service unregistered: ${info.serviceName}")
+                    android.util.Log.i("MelodistNsd", "Connect service unregistered: ${info.serviceName}")
                 }
 
                 override fun onUnregistrationFailed(
@@ -84,8 +98,9 @@ class ConnectNsdHelper(
         }
     }
 
-    fun startDiscovery() {
+    fun startDiscovery(ignoreDeviceId: String? = null) {
         stopDiscovery()
+        ignoredDeviceId = ignoreDeviceId
         _discoveredDevices.value = emptyList()
 
         val listener =
@@ -160,18 +175,28 @@ class ConnectNsdHelper(
                         val id =
                             attributes["id"]?.let { String(it, Charsets.UTF_8) }
                                 ?: resolved.serviceName
+                        if (!ignoredDeviceId.isNullOrBlank() && id == ignoredDeviceId) {
+                            return
+                        }
                         val name =
                             attributes["name"]?.let { String(it, Charsets.UTF_8) }
                                 ?: resolved.serviceName
+                        val rawType = attributes["type"]?.let { String(it, Charsets.UTF_8) }?.trim()
+                        val deviceType =
+                            when {
+                                rawType.equals(DeviceType.MOBILE.name, ignoreCase = true) -> DeviceType.MOBILE
+                                resolved.serviceName.startsWith("Melodist-Mobile-", ignoreCase = true) -> DeviceType.MOBILE
+                                else -> DeviceType.TV
+                            }
                         val token = attributes["token"]?.let { String(it, Charsets.UTF_8) } ?: ""
 
-                        android.util.Log.i("MelodistNsd", "Service resolved: $name -> $host:$port (rawHost: $rawHost, declared: $declaredHost)")
+                        android.util.Log.i("MelodistNsd", "Service resolved: $name ($deviceType) -> $host:$port (rawHost: $rawHost, declared: $declaredHost)")
 
                         val device =
                             ConnectDevice(
                                 id = id,
                                 name = name,
-                                type = DeviceType.TV,
+                                type = deviceType,
                                 host = host,
                                 port = port,
                                 token = token,
