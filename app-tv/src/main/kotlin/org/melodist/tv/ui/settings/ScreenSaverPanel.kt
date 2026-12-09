@@ -444,9 +444,6 @@ fun ScreenSaverOverlay(
     }
 
     val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
-    }
 
     val shiftCoordinates =
         remember {
@@ -557,6 +554,12 @@ fun ScreenSaverOverlay(
                 dismissOnClickOutside = false,
             ),
     ) {
+        LaunchedEffect(Unit) {
+            try {
+                focusRequester.requestFocus()
+            } catch (_: IllegalStateException) {
+            }
+        }
         Box(
             modifier =
                 Modifier

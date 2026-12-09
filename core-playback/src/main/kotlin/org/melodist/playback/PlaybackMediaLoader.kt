@@ -213,7 +213,7 @@ object PlaybackMediaLoader {
                         DefaultHttpDataSource
                             .Factory()
                             .setUserAgent("MelodistTV/1.0 ExoPlayer")
-                            .setAllowCrossProtocolRedirects(true)
+                            .setAllowCrossProtocolRedirects(authHeader.isNullOrBlank())
                             .setConnectTimeoutMs(30_000)
                             .setReadTimeoutMs(30_000)
                     if (!authHeader.isNullOrBlank()) {

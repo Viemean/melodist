@@ -158,6 +158,18 @@ fun SettingsPlaybackSection(
                 val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
                 mutableStateOf(pm?.isIgnoringBatteryOptimizations(context.packageName) == true)
             }
+            val batteryLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+            androidx.compose.runtime.DisposableEffect(batteryLifecycleOwner) {
+                val observer =
+                    androidx.lifecycle.LifecycleEventObserver { _, event ->
+                        if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                            val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
+                            isBatteryWhitelisted = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                        }
+                    }
+                batteryLifecycleOwner.lifecycle.addObserver(observer)
+                onDispose { batteryLifecycleOwner.lifecycle.removeObserver(observer) }
+            }
             SettingsClickableRow(
                 icon = Icons.Rounded.BatteryChargingFull,
                 title = "后台优化",

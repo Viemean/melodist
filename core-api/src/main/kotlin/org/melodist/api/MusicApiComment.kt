@@ -152,7 +152,8 @@ suspend fun MusicApiService.getReplyComments(
                 hasMore = hasMore,
                 lastSeqNo = lastSeqNo,
             )
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
             null
         }
     }
@@ -253,7 +254,8 @@ private suspend fun MusicApiService.fetchModernComments(
             hasMore = hasMore,
             lastSeqNo = lastSeqNo,
         )
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         null
     }
 }
@@ -298,7 +300,8 @@ private suspend fun MusicApiService.fetchLegacyComments(
             comments = normalList,
             hasMore = hasMore,
         )
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
         null
     }
 }
@@ -756,7 +759,6 @@ suspend fun MusicApiService.sendComment(
             buildJsonObject {
                 put("comm", commObj)
                 put("req_0", reqObj)
-                put("req", reqObj)
             }.toString()
 
         var lastErrorMsg = "发布失败"
@@ -913,7 +915,7 @@ suspend fun MusicApiService.praiseComment(
                 "&topid=${target.id}&commentid=$commentId"
 
         try {
-            ApiLogger.i("MusicApiComment", "praiseComment url=$url")
+            ApiLogger.i("MusicApiComment", "praiseComment bizType=${target.bizType} target=${target.id} commentId=$commentId cmd=$cmd")
             val respJson = getUrl(url)
             ApiLogger.i("MusicApiComment", "praiseComment resp: $respJson")
             val root = Json.parseToJsonElement(respJson).jsonObject
@@ -1020,7 +1022,6 @@ suspend fun MusicApiService.deleteComment(
             buildJsonObject {
                 put("comm", commObj)
                 put("req_0", reqObj)
-                put("req", reqObj)
             }.toString()
 
         var lastErrorMsg = "删除失败"

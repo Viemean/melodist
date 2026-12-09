@@ -149,7 +149,7 @@ private val RoseDarkColorScheme =
         secondary = RosePrimary,
         onSecondary = RoseOnPrimary,
         secondaryContainer = RosePrimaryContainer,
-        onSecondaryContainer = RosePrimaryContainer,
+        onSecondaryContainer = RoseOnPrimaryContainer,
     )
 
 private val RoseLightColorScheme =
