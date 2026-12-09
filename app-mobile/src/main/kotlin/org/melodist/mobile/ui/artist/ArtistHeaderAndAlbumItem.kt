@@ -67,7 +67,7 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-internal fun ArtistHeader(
+internal fun ArtistProfileSection(
     avatarCandidates: List<String>,
     displayName: String,
     totalSongs: Int,
@@ -75,33 +75,17 @@ internal fun ArtistHeader(
     brief: String,
     isBriefExpanded: Boolean,
     onToggleBrief: () -> Unit,
-    contentTab: ArtistContentTab,
-    onTabChange: (ArtistContentTab) -> Unit,
-    isHotOrder: Boolean,
-    onOrderChange: (Boolean) -> Unit,
     totalAlbums: Int,
-    isFollowed: Boolean,
-    onOpenMedal: () -> Unit,
-    onToggleFollow: () -> Unit,
     onAvatarClick: () -> Unit = {},
     listenProgress: ArtistListenProgress? = null,
     onOpenListenProgress: () -> Unit = {},
-    songTabs: List<ArtistSongTab> = emptyList(),
-    selectedSongTabId: String = "song_sing",
-    onSelectSongTab: (String) -> Unit = {},
-    canFilterVersions: Boolean = false,
-    excludedVersionCount: Int = 0,
-    onOpenVersionFilter: () -> Unit = {},
-    albumFilterTypes: List<ArtistAlbumFilter> = emptyList(),
-    selectedAlbumFilterId: Int = 0,
-    onSelectAlbumFilter: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
         modifier =
             modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 6.dp),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -258,9 +242,35 @@ internal fun ArtistHeader(
                 modifier = Modifier.clickable(onClick = onToggleBrief),
             )
         }
+    }
+}
 
-        Spacer(modifier = Modifier.height(12.dp))
-
+@Composable
+internal fun ArtistControlsBar(
+    contentTab: ArtistContentTab,
+    onTabChange: (ArtistContentTab) -> Unit,
+    isHotOrder: Boolean,
+    onOrderChange: (Boolean) -> Unit,
+    isFollowed: Boolean,
+    onOpenMedal: () -> Unit,
+    onToggleFollow: () -> Unit,
+    songTabs: List<ArtistSongTab> = emptyList(),
+    selectedSongTabId: String = "song_sing",
+    onSelectSongTab: (String) -> Unit = {},
+    canFilterVersions: Boolean = false,
+    excludedVersionCount: Int = 0,
+    onOpenVersionFilter: () -> Unit = {},
+    albumFilterTypes: List<ArtistAlbumFilter> = emptyList(),
+    selectedAlbumFilterId: Int = 0,
+    onSelectAlbumFilter: (Int) -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,

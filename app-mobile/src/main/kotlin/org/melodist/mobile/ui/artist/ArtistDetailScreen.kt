@@ -13,6 +13,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +79,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -85,11 +89,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
@@ -126,6 +137,7 @@ import org.melodist.model.MvItem
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
+import kotlin.math.roundToInt
 
 enum class ArtistContentTab {
     Songs,
@@ -844,9 +856,49 @@ fun ArtistDetailScreen(
             ) {
                 val headerTotalSongs = artistDetail?.totalSongs ?: 0
                 val headerTotalAlbums = artistDetail?.totalAlbums ?: 0
+                val profileHeightPxRef = remember(artistMid) { floatArrayOf(0f) }
+                var profileOffsetPx by remember(artistMid) { mutableFloatStateOf(0f) }
+                val headerNestedScrollConnection =
+                    remember(artistMid) {
+                        object : NestedScrollConnection {
+                            override fun onPreScroll(
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                val maxCollapse = profileHeightPxRef[0]
+                                if (available.y < 0f && maxCollapse > 0f && profileOffsetPx > -maxCollapse) {
+                                    val previous = profileOffsetPx
+                                    val updated = (previous + available.y).coerceIn(-maxCollapse, 0f)
+                                    profileOffsetPx = updated
+                                    return Offset(0f, updated - previous)
+                                }
+                                return Offset.Zero
+                            }
 
-                Column(modifier = Modifier.fillMaxSize()) {
-                    ArtistHeader(
+                            override fun onPostScroll(
+                                consumed: Offset,
+                                available: Offset,
+                                source: NestedScrollSource,
+                            ): Offset {
+                                val maxCollapse = profileHeightPxRef[0]
+                                if (available.y > 0f && maxCollapse > 0f && profileOffsetPx < 0f) {
+                                    val previous = profileOffsetPx
+                                    val updated = (previous + available.y).coerceIn(-maxCollapse, 0f)
+                                    profileOffsetPx = updated
+                                    return Offset(0f, updated - previous)
+                                }
+                                return Offset.Zero
+                            }
+                        }
+                    }
+
+                Column(
+                    modifier =
+                        Modifier
+                            .fillMaxSize()
+                            .nestedScroll(headerNestedScrollConnection),
+                ) {
+                    ArtistProfileSection(
                         avatarCandidates = avatarCandidates,
                         displayName = displayName,
                         totalSongs = headerTotalSongs,
@@ -854,6 +906,38 @@ fun ArtistDetailScreen(
                         brief = artistDetail?.brief.orEmpty(),
                         isBriefExpanded = isBriefExpanded,
                         onToggleBrief = { isBriefExpanded = !isBriefExpanded },
+                        totalAlbums = headerTotalAlbums,
+                        onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
+                        listenProgress = listenProgress,
+                        onOpenListenProgress = ::openListenProgressSheet,
+                        modifier =
+                            Modifier
+                                .clipToBounds()
+                                .draggable(
+                                    orientation = Orientation.Vertical,
+                                    state =
+                                        rememberDraggableState { delta ->
+                                            val maxCollapse = profileHeightPxRef[0]
+                                            if (maxCollapse > 0f) {
+                                                profileOffsetPx = (profileOffsetPx + delta).coerceIn(-maxCollapse, 0f)
+                                            }
+                                        },
+                                ).layout { measurable, constraints ->
+                                    val placeable =
+                                        measurable.measure(
+                                            constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity),
+                                        )
+                                    val fullHeight = placeable.height
+                                    profileHeightPxRef[0] = fullHeight.toFloat()
+                                    val clampedOffset = profileOffsetPx.coerceIn(-fullHeight.toFloat(), 0f)
+                                    val visibleHeight = (fullHeight + clampedOffset).roundToInt().coerceIn(0, fullHeight)
+                                    layout(placeable.width, visibleHeight) {
+                                        placeable.placeRelative(0, clampedOffset.roundToInt())
+                                    }
+                                },
+                    )
+
+                    ArtistControlsBar(
                         contentTab = contentTab,
                         onTabChange = { targetTab ->
                             contentTab = targetTab
@@ -864,13 +948,9 @@ fun ArtistDetailScreen(
                         },
                         isHotOrder = isHotOrder,
                         onOrderChange = { isHotOrder = it },
-                        totalAlbums = headerTotalAlbums,
                         isFollowed = isFollowed,
                         onOpenMedal = ::openMedalSheet,
                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
-                        onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
-                        listenProgress = listenProgress,
-                        onOpenListenProgress = ::openListenProgressSheet,
                         songTabs = displaySongTabs,
                         selectedSongTabId = selectedSongTabId,
                         onSelectSongTab = { tabId ->

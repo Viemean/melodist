@@ -111,8 +111,8 @@ internal fun ArtistSongSearchBottomSheet(
         searchJob =
             scope.launch {
                 isLoading = true
+                listState.requestScrollToItem(0)
                 try {
-                    listState.scrollToItem(0)
                     val pageResult =
                         withContext(Dispatchers.IO) {
                             apiService.searchArtistSongs(
