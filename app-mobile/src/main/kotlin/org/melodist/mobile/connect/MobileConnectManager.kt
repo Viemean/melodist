@@ -694,7 +694,7 @@ object MobileConnectManager {
     private fun autoConnectStandbyDevice(target: ConnectDevice) {
         if (_isReceiverModeEnabled.value) return
         if (manuallyDisconnectedIds.contains(target.id)) return
-        val currentState = _sessionsState.value[target.id]
+        val currentState = connectClient?.sessionsState?.value?.get(target.id) ?: _sessionsState.value[target.id]
         if (currentState is MobileConnectionState.Paired ||
             currentState is MobileConnectionState.Connected ||
             currentState is MobileConnectionState.Connecting ||
@@ -703,7 +703,8 @@ object MobileConnectManager {
             return
         }
         val hasExistingActive =
-            _activeDeviceId.value != null ||
+            connectClient?.activeDeviceId?.value != null ||
+                _activeDeviceId.value != null ||
                 _activeControlTarget.value !is ActiveControlTarget.None ||
                 DlnaCastManager.isCasting.value
         if (!hasExistingActive && remoteControlMode.value != RemoteControlMode.BROWSE) {
@@ -718,10 +719,11 @@ object MobileConnectManager {
         val paired = storageManager?.pairedDevicesFlow?.value.orEmpty()
         if (paired.isEmpty()) return false
         val discoveredById = _discoveredDevices.value.associateBy { it.id }
+        val liveSessions = connectClient?.sessionsState?.value ?: _sessionsState.value
         val candidates =
             paired.filter { dev ->
                 !manuallyDisconnectedIds.contains(dev.id) &&
-                    _sessionsState.value[dev.id].let { st ->
+                    liveSessions[dev.id].let { st ->
                         st !is MobileConnectionState.Paired &&
                             st !is MobileConnectionState.Connected &&
                             st !is MobileConnectionState.Connecting &&
@@ -1139,7 +1141,7 @@ object MobileConnectManager {
         queueBatchSyncJob?.cancel()
         manuallyDisconnectedIds.add(deviceId)
         connectClient?.disconnect(deviceId)
-        if (_sessionsState.value.isEmpty()) {
+        if (connectClient?.sessionsState?.value.isNullOrEmpty()) {
             _tvPlayerState.value = null
             if (_activeControlTarget.value !is ActiveControlTarget.Dlna && PlaybackManager.isRemoteActive.value) {
                 PlaybackManager.setRemoteActive(false, null)

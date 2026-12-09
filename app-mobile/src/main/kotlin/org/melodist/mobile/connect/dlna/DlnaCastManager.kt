@@ -24,8 +24,19 @@ import org.melodist.playback.PlaybackManager
 import java.io.File
 
 object DlnaCastManager {
+    private const val POLL_OVERRIDE_GUARD_MS = 2500L
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var statusPollJob: Job? = null
+
+    @Volatile
+    private var lastTransportOpMs = 0L
+
+    @Volatile
+    private var lastSeekOpMs = 0L
+
+    @Volatile
+    private var lastVolumeOpMs = 0L
 
     private val _castingDevice = MutableStateFlow<DlnaDevice?>(null)
     val castingDevice: StateFlow<DlnaDevice?> = _castingDevice.asStateFlow()
@@ -119,6 +130,7 @@ object DlnaCastManager {
 
     fun pause() {
         val device = _castingDevice.value ?: return
+        lastTransportOpMs = System.currentTimeMillis()
         scope.launch {
             val ok = DlnaSoapClient.pause(device.controlUrl)
             if (ok) {
@@ -130,6 +142,7 @@ object DlnaCastManager {
 
     fun resume() {
         val device = _castingDevice.value ?: return
+        lastTransportOpMs = System.currentTimeMillis()
         scope.launch {
             val ok = DlnaSoapClient.play(device.controlUrl)
             if (ok) {
@@ -143,6 +156,7 @@ object DlnaCastManager {
     fun seekTo(targetMs: Long) {
         val device = _castingDevice.value ?: return
         val clamped = targetMs.coerceAtLeast(0L)
+        lastSeekOpMs = System.currentTimeMillis()
         _positionMs.value = clamped
         scope.launch {
             DlnaSoapClient.seek(device.controlUrl, clamped)
@@ -153,6 +167,7 @@ object DlnaCastManager {
         val device = _castingDevice.value ?: return
         val renderingUrl = device.renderingControlUrl ?: return
         val clamped = volumePercent.coerceIn(0, 100)
+        lastVolumeOpMs = System.currentTimeMillis()
         _volumePercent.value = clamped
         scope.launch {
             DlnaSoapClient.setVolume(renderingUrl, clamped)
@@ -190,7 +205,7 @@ object DlnaCastManager {
             scope.launch {
                 while (isActive && _castingDevice.value?.id == device.id) {
                     val state = DlnaSoapClient.getTransportInfo(device.controlUrl)
-                    if (state != null) {
+                    if (state != null && System.currentTimeMillis() - lastTransportOpMs >= POLL_OVERRIDE_GUARD_MS) {
                         _transportState.value = state
                         when (state) {
                             "PLAYING" -> _isPlaying.value = true
@@ -202,14 +217,14 @@ object DlnaCastManager {
                         if (posInfo.durationMs > 0L) {
                             _durationMs.value = posInfo.durationMs
                         }
-                        if (posInfo.positionMs >= 0L) {
+                        if (posInfo.positionMs >= 0L && System.currentTimeMillis() - lastSeekOpMs >= POLL_OVERRIDE_GUARD_MS) {
                             _positionMs.value = posInfo.positionMs
                         }
                     }
                     val renderingUrl = device.renderingControlUrl
                     if (!renderingUrl.isNullOrBlank()) {
                         val vol = DlnaSoapClient.getVolume(renderingUrl)
-                        if (vol != null) {
+                        if (vol != null && System.currentTimeMillis() - lastVolumeOpMs >= POLL_OVERRIDE_GUARD_MS) {
                             _volumePercent.value = vol
                         }
                     }

@@ -140,12 +140,17 @@ class MobileConnectClient(
         makeActive: Boolean = true,
     ) {
         val existing = sessions[targetDevice.id]
-        if (existing != null &&
-            existing.connectionState is MobileConnectionState.Paired &&
-            existing.socket != null &&
-            existing.targetDevice.host == targetDevice.host &&
-            existing.targetDevice.port == targetDevice.port
-        ) {
+        val isAliveSession =
+            existing != null &&
+                (
+                    existing.connectionState is MobileConnectionState.Paired ||
+                        existing.connectionState is MobileConnectionState.Connecting ||
+                        existing.connectionState is MobileConnectionState.Connected
+                ) &&
+                existing.socket != null &&
+                existing.targetDevice.host == targetDevice.host &&
+                existing.targetDevice.port == targetDevice.port
+        if (isAliveSession) {
             if (makeActive) {
                 setActiveDevice(targetDevice.id)
             }

@@ -117,13 +117,13 @@ object DlnaDiscoveryManager {
                 val dmrBytes = ssdpDmrMsg.toByteArray(Charsets.UTF_8)
                 val avtBytes = ssdpAvtMsg.toByteArray(Charsets.UTF_8)
 
-                socket.send(DatagramPacket(dmrBytes, dmrBytes.size, targetGroup, 1900))
-                socket.send(DatagramPacket(dmrBytes, dmrBytes.size, broadcastAddr, 1900))
-                socket.send(DatagramPacket(avtBytes, avtBytes.size, targetGroup, 1900))
-                socket.send(DatagramPacket(avtBytes, avtBytes.size, broadcastAddr, 1900))
+                sendPacketSafely(socket, dmrBytes, targetGroup)
+                sendPacketSafely(socket, dmrBytes, broadcastAddr)
+                sendPacketSafely(socket, avtBytes, targetGroup)
+                sendPacketSafely(socket, avtBytes, broadcastAddr)
                 for (subnetBcast in subnetBroadcasts) {
-                    socket.send(DatagramPacket(dmrBytes, dmrBytes.size, subnetBcast, 1900))
-                    socket.send(DatagramPacket(avtBytes, avtBytes.size, subnetBcast, 1900))
+                    sendPacketSafely(socket, dmrBytes, subnetBcast)
+                    sendPacketSafely(socket, avtBytes, subnetBcast)
                 }
 
                 val buffer = ByteArray(4096)
@@ -254,6 +254,19 @@ object DlnaDiscoveryManager {
         } else {
             val basePath = uri.path?.takeIf { it.isNotBlank() }?.let { if (it.endsWith("/")) it else "$it/" } ?: "/"
             "$hostPart$basePath$rawCu"
+        }
+    }
+
+    private fun sendPacketSafely(
+        socket: MulticastSocket,
+        bytes: ByteArray,
+        address: InetAddress,
+    ) {
+        try {
+            socket.send(DatagramPacket(bytes, bytes.size, address, 1900))
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Log.d("DlnaDiscoveryManager", "SSDP send to ${address.hostAddress} failed: ${e.message}")
         }
     }
 

@@ -106,6 +106,11 @@ internal class MobileReceiverController(
                     device = localDevice,
                     pinCode = _pinCode.value,
                 )
+                if (!_isEnabled.value) {
+                    nsdHelper.unregisterService()
+                    wsServer.stop()
+                    return@launch
+                }
                 refreshNetworkAndQr(ip, actualPort)
             }
         collectorJobs.add(startJob)
@@ -288,6 +293,7 @@ internal class MobileReceiverController(
             is TvIncomingCommand.PlaySong -> {
                 currentQueueSyncId = null
                 queueSyncChunks.clear()
+                PlaybackManager.startPlaybackService(appContext)
                 val cmd = command.command
                 val audioSource = cmd.audioSource
                 val streamUrl = audioSource?.streamUrl
