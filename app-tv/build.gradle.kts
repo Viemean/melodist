@@ -94,7 +94,7 @@ android {
 
     packaging {
         dex {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
         jniLibs {
             useLegacyPackaging = false
