@@ -34,8 +34,8 @@ android {
         applicationId = "org.melodist.mobile"
         minSdk = 26
         targetSdk = 37
-        versionCode = 197
-        versionName = "1.9.7"
+        versionCode = 198
+        versionName = "1.9.8"
         buildConfigField("String", "MELODIST_VERSION_NAME", "\"$versionName\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -63,7 +63,7 @@ android {
         create("originOs") {
             dimension = "channel"
             applicationId = "com.tencent.qqmusic"
-            versionName = "20.1.9.7"
+            versionName = "20.1.9.8"
             ndk {
                 abiFilters += targetAbis
             }
