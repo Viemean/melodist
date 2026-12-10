@@ -65,7 +65,6 @@ fun ListeningStatsScreen(
     val selectedPeriod by ListeningStatsManager.selectedPeriod.collectAsState()
     val selectedDate by ListeningStatsManager.selectedDate.collectAsState()
     val continuousDays by ListeningStatsManager.continuousDays.collectAsState()
-    val aiSummary by ListeningStatsManager.aiSummary.collectAsState()
     val calendarMonths by ListeningStatsManager.calendarMonths.collectAsState()
     val loadingCalendarMonths by ListeningStatsManager.loadingCalendarMonths.collectAsState()
     val selectedCalendarMonth by ListeningStatsManager.selectedCalendarMonth.collectAsState()
@@ -243,26 +242,8 @@ fun ListeningStatsScreen(
                 }
             }
 
-            if (isCalendarMode) {
-                aiSummary?.takeIf { it.text.isNotBlank() }?.let { summary ->
-                    item(key = "calendar_ai_summary_card") {
-                        ListeningAiSummaryCard(summary = summary)
-                    }
-                }
-            } else {
-                statsData?.textBlock?.let { tb ->
-                    item(key = "music_gene_card") {
-                        MusicGeneCard(textBlock = tb)
-                    }
-                }
-
+            if (!isCalendarMode) {
                 statsData?.let { report ->
-                    if (report.highlights.isNotEmpty()) {
-                        item(key = "highlights_section") {
-                            HighlightsSection(highlights = report.highlights, period = selectedPeriod)
-                        }
-                    }
-
                     if (selectedPeriod == ListeningReportPeriod.Year && report.monthlyTopSongs.isNotEmpty()) {
                         item(key = "monthly_top_songs_section") {
                             MonthlyTopSongsCard(

@@ -37,7 +37,6 @@ internal fun ListeningOverviewCard(
             }
 
             if (report.topSingers.isNotEmpty()) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 TopSingersList(singers = report.topSingers)
             }
         }
