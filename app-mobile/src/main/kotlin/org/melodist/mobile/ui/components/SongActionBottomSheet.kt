@@ -101,6 +101,7 @@ import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.SleepTimerManager
 import java.io.File
+import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -150,6 +151,7 @@ fun SongActionBottomSheet(
     var showSleepTimerSelectDialog by remember { mutableStateOf(false) }
     var showSleepTimerActiveConfirmDialog by remember { mutableStateOf(false) }
     val isSleepTimerActive by SleepTimerManager.isTimerActive.collectAsState()
+    val sleepTimerRemainingSeconds by SleepTimerManager.remainingSeconds.collectAsState()
     val isSleepTimerWaitingForSongEnd by SleepTimerManager.isWaitingForSongEnd.collectAsState()
 
     val connectState by MobileConnectManager.connectionState.collectAsState()
@@ -360,19 +362,6 @@ fun SongActionBottomSheet(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f),
                     shape = CircleShape,
                 ) {}
-
-                if (isSleepTimerActive) {
-                    SleepTimerActionBadge(
-                        modifier = Modifier.align(Alignment.CenterEnd),
-                        onClick = {
-                            if (SleepTimerManager.isTimerActive.value) {
-                                showSleepTimerActiveConfirmDialog = true
-                            } else {
-                                showSleepTimerSelectDialog = true
-                            }
-                        },
-                    )
-                }
             }
         },
     ) {
@@ -805,15 +794,30 @@ fun SongActionBottomSheet(
             }
 
             if (showSleepTimer) {
+                val formattedRemaining =
+                    if (sleepTimerRemainingSeconds > 0) {
+                        val hours = sleepTimerRemainingSeconds / 3600
+                        val minutes = (sleepTimerRemainingSeconds % 3600) / 60
+                        val seconds = sleepTimerRemainingSeconds % 60
+                        if (hours > 0) {
+                            String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, seconds)
+                        } else {
+                            String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
+                        }
+                    } else {
+                        null
+                    }
+                val sleepTimerSubtitle =
+                    when {
+                        !isSleepTimerActive -> null
+                        isSleepTimerWaitingForSongEnd -> "播完当前歌曲后停止"
+                        formattedRemaining != null -> "剩余 $formattedRemaining"
+                        else -> "已开启"
+                    }
                 ActionSheetItem(
                     icon = Icons.Rounded.Timer,
                     title = "倒计时",
-                    subtitle =
-                        when {
-                            !isSleepTimerActive -> null
-                            isSleepTimerWaitingForSongEnd -> "播完当前歌曲后停止"
-                            else -> "已开启"
-                        },
+                    subtitle = sleepTimerSubtitle,
                     onClick = {
                         if (SleepTimerManager.isTimerActive.value) {
                             showSleepTimerActiveConfirmDialog = true
@@ -920,7 +924,7 @@ fun SongActionBottomSheet(
             if (isFromPlayer || song.isLocal || localFilePath != null) {
                 ActionSheetItem(
                     icon = Icons.Rounded.Info,
-                    title = "查看歌曲信息",
+                    title = "查看信息",
                     onClick = {
                         showSongInfoSheet = true
                     },
@@ -929,7 +933,7 @@ fun SongActionBottomSheet(
 
             ActionSheetItem(
                 icon = Icons.Rounded.Share,
-                title = "分享歌曲链接",
+                title = "分享链接",
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                     val content =
