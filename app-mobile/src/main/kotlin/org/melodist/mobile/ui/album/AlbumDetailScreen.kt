@@ -56,6 +56,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -72,6 +73,7 @@ import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.ArtistSelectDialog
 import org.melodist.mobile.ui.components.CommonSongList
+import org.melodist.mobile.ui.components.FullScreenImageViewer
 import org.melodist.mobile.ui.components.MediaDescriptionCard
 import org.melodist.mobile.ui.components.MediaInfoBottomSheet
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
@@ -82,6 +84,8 @@ import org.melodist.model.Album
 import org.melodist.model.AlbumDetail
 import org.melodist.model.Artist
 import org.melodist.model.CommentTarget
+import org.melodist.model.CoverScenario
+import org.melodist.model.CoverUrlResolver
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.playback.PlaybackManager
 
@@ -105,6 +109,7 @@ fun AlbumDetailScreen(
     var showDescriptionSheet by remember { mutableStateOf(false) }
     var showCommentSheet by remember { mutableStateOf(false) }
     var showArtistSelectDialog by remember { mutableStateOf(false) }
+    var showCoverViewer by remember { mutableStateOf(false) }
 
     val listState = remember(albumMid) { RotatingCardCoordinator.getOrCreateLazyListState("album_$albumMid") }
     val showTopBarTitle by remember(listState) {
@@ -344,14 +349,25 @@ fun AlbumDetailScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier.fillMaxWidth(),
                                     ) {
-                                        AlbumArtImage(
-                                            coverUrl = coverUrl,
-                                            contentDescription = displayName,
-                                            shape = RoundedCornerShape(12.dp),
-                                            elevation = 6.dp,
-                                            placeholderIconSize = 40.dp,
-                                            modifier = Modifier.size(96.dp),
-                                        )
+                                        Box(modifier = Modifier.size(96.dp)) {
+                                            AlbumArtImage(
+                                                coverUrl = coverUrl,
+                                                contentDescription = displayName,
+                                                shape = RoundedCornerShape(12.dp),
+                                                elevation = 6.dp,
+                                                placeholderIconSize = 40.dp,
+                                                modifier = Modifier.fillMaxSize(),
+                                            )
+                                            if (coverUrl.isNotBlank()) {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxSize()
+                                                            .clip(RoundedCornerShape(12.dp))
+                                                            .clickable { showCoverViewer = true },
+                                                )
+                                            }
+                                        }
 
                                         Spacer(modifier = Modifier.width(16.dp))
 
@@ -561,6 +577,29 @@ fun AlbumDetailScreen(
         SongCommentsBottomSheet(
             target = currentTarget,
             onDismissRequest = { showCommentSheet = false },
+        )
+    }
+
+    if (showCoverViewer && coverUrl.isNotBlank()) {
+        val coverCandidates =
+            remember(coverUrl) {
+                buildList {
+                    CoverUrlResolver.getCandidates(coverUrl, CoverScenario.FULLSCREEN_RAW).forEach { url ->
+                        if (url.isNotBlank() && !contains(url)) add(url)
+                    }
+                    if (!contains(coverUrl)) add(coverUrl)
+                }
+            }
+        val coverSubtitle = if (artistName.isNotBlank()) "$displayName - $artistName" else displayName
+        val coverFilePrefix = if (artistName.isNotBlank()) "${displayName}_$artistName" else displayName
+        FullScreenImageViewer(
+            imageUrl = coverCandidates.firstOrNull().orEmpty(),
+            candidates = coverCandidates,
+            title = "保存封面",
+            subTitle = coverSubtitle,
+            filePrefix = coverFilePrefix,
+            saveTipText = "是否保存当前专辑封面图片到系统相册？",
+            onDismissRequest = { showCoverViewer = false },
         )
     }
 }
