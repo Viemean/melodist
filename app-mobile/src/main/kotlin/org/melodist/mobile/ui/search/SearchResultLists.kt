@@ -49,7 +49,6 @@ import org.melodist.model.Album
 import org.melodist.model.Artist
 import org.melodist.model.Playlist
 import org.melodist.model.Song
-import org.melodist.model.SongSearchItem
 import org.melodist.model.UserSummary
 
 @Composable
@@ -254,102 +253,6 @@ internal fun SearchSongVersionsBlock(
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun SearchLyricResults(
-    items: List<SongSearchItem>,
-    listState: LazyListState,
-    hasMore: Boolean,
-    isLoadingMore: Boolean,
-    bottomPadding: Dp,
-    onSongClick: (songs: List<Song>, index: Int) -> Unit,
-) {
-    if (items.isEmpty()) {
-        SearchEmptyResultBox("未找到匹配歌词的歌曲")
-        return
-    }
-    val allSongs = items.map { it.song }
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        state = listState,
-        contentPadding =
-            PaddingValues(
-                top = 4.dp,
-                bottom = bottomPadding + 16.dp,
-            ),
-    ) {
-        val hintSuffix = if (hasMore) " · 下滑加载更多" else ""
-        searchCountHeaderItem(
-            key = "search_lyrics_header",
-            text = "共找到 ${items.size} 条歌词匹配$hintSuffix",
-        )
-        itemsIndexed(
-            items = items,
-            key = { index, item -> "${item.song.songMid.ifBlank { item.song.songId.toString() }}_$index" },
-        ) { index, item ->
-            val song = item.song
-            Column(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onSongClick(allSongs, index) }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    AlbumArtImage(
-                        coverUrl = song.thumbnailCoverUrl,
-                        candidates = song.thumbnailCandidates,
-                        songMid = song.songMid,
-                        contentDescription = song.name,
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.size(44.dp),
-                    )
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = song.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        val sub =
-                            listOf(song.singer, song.album)
-                                .filter { it.isNotBlank() }
-                                .joinToString(" · ")
-                        if (sub.isNotBlank()) {
-                            Text(
-                                text = sub,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
-                }
-                if (item.matchedLyric.isNotBlank()) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = item.matchedLyric,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 3,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                        )
-                    }
-                }
-            }
-        }
-        searchLoadMoreFooterItem("lyric_load_more_indicator", isLoadingMore)
     }
 }
 

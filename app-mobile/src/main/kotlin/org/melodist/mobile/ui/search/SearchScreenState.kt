@@ -19,7 +19,6 @@ import org.melodist.model.Artist
 import org.melodist.model.Playlist
 import org.melodist.model.SmartBoxResult
 import org.melodist.model.Song
-import org.melodist.model.SongSearchItem
 import org.melodist.model.UserSummary
 import org.melodist.playback.QueuePaginationSource
 
@@ -30,7 +29,6 @@ enum class SearchTab(
     Artist("歌手"),
     Album("专辑"),
     Playlist("歌单"),
-    Lyric("歌词"),
     User("用户"),
 }
 
@@ -41,7 +39,6 @@ class SearchScreenState {
     var historyKeywords by mutableStateOf(SearchKeywordHistoryManager.getKeywords())
 
     val songListState = LazyListState()
-    val lyricListState = LazyListState()
     val playlistListState = LazyListState()
     val albumListState = LazyListState()
     val artistListState = LazyListState()
@@ -52,28 +49,24 @@ class SearchScreenState {
     var expandedVersionMids by mutableStateOf<Set<String>>(emptySet())
     var songCorrectedQuery by mutableStateOf("")
     var disableSongCorrection by mutableStateOf(false)
-    var lyricResults by mutableStateOf<List<SongSearchItem>>(emptyList())
     var playlistResults by mutableStateOf<List<Playlist>>(emptyList())
     var albumResults by mutableStateOf<List<Album>>(emptyList())
     var artistResults by mutableStateOf<List<Artist>>(emptyList())
     var userResults by mutableStateOf<List<UserSummary>>(emptyList())
 
     var songPage by mutableIntStateOf(1)
-    var lyricPage by mutableIntStateOf(1)
     var playlistPage by mutableIntStateOf(1)
     var albumPage by mutableIntStateOf(1)
     var artistPage by mutableIntStateOf(1)
     var userPage by mutableIntStateOf(1)
 
     var hasMoreSongs by mutableStateOf(true)
-    var hasMoreLyrics by mutableStateOf(true)
     var hasMorePlaylists by mutableStateOf(true)
     var hasMoreAlbums by mutableStateOf(true)
     var hasMoreArtists by mutableStateOf(true)
     var hasMoreUsers by mutableStateOf(true)
 
     var isLoadingMoreSongs by mutableStateOf(false)
-    var isLoadingMoreLyrics by mutableStateOf(false)
     var isLoadingMorePlaylists by mutableStateOf(false)
     var isLoadingMoreAlbums by mutableStateOf(false)
     var isLoadingMoreArtists by mutableStateOf(false)
@@ -100,26 +93,22 @@ class SearchScreenState {
         expandedVersionMids = emptySet()
         songCorrectedQuery = ""
         disableSongCorrection = false
-        lyricResults = emptyList()
         playlistResults = emptyList()
         albumResults = emptyList()
         artistResults = emptyList()
         userResults = emptyList()
         loadedTabs = emptySet()
         songPage = 1
-        lyricPage = 1
         playlistPage = 1
         albumPage = 1
         artistPage = 1
         userPage = 1
         hasMoreSongs = true
-        hasMoreLyrics = true
         hasMorePlaylists = true
         hasMoreAlbums = true
         hasMoreArtists = true
         hasMoreUsers = true
         isLoadingMoreSongs = false
-        isLoadingMoreLyrics = false
         isLoadingMorePlaylists = false
         isLoadingMoreAlbums = false
         isLoadingMoreArtists = false
