@@ -20,8 +20,14 @@ permissions:
   contents: write
 
 jobs:
-  build-and-release:
+  determine-targets:
     runs-on: ubuntu-latest
+    outputs:
+      build_tv: ${{ steps.targets.outputs.build_tv }}
+      build_mobile: ${{ steps.targets.outputs.build_mobile }}
+      tag_name: ${{ steps.targets.outputs.tag_name }}
+      clean_version: ${{ steps.targets.outputs.clean_version }}
+      version_code: ${{ steps.targets.outputs.version_code }}
 
     steps:
       - name: Checkout Repository
@@ -30,20 +36,65 @@ jobs:
           fetch-depth: 0
           fetch-tags: true
 
+      - name: Determine Build Targets and Version
+        id: targets
+        run: |
+          TAG_NAME="${GITHUB_REF#refs/tags/}"
+          if [[ "$TAG_NAME" == *-tv ]]; then
+            echo "build_tv=true" >> "$GITHUB_OUTPUT"
+            echo "build_mobile=false" >> "$GITHUB_OUTPUT"
+          elif [[ "$TAG_NAME" == *-mobile ]]; then
+            echo "build_tv=false" >> "$GITHUB_OUTPUT"
+            echo "build_mobile=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "build_tv=true" >> "$GITHUB_OUTPUT"
+            echo "build_mobile=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ -z "$TAG_NAME" ] || [ "$TAG_NAME" = "refs/heads/main" ]; then
+            TAG_NAME="$(git describe --tags --abbrev=0 2>/dev/null || echo 'v1.8.5')"
+          fi
+          CLEAN_VERSION="${TAG_NAME#v}"
+          CLEAN_VERSION="${CLEAN_VERSION%-tv}"
+          CLEAN_VERSION="${CLEAN_VERSION%-mobile}"
+          VERSION_CODE=$(git rev-list --count HEAD)
+
+          echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
+          echo "clean_version=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+
+  build-tv:
+    needs: determine-targets
+    if: needs.determine-targets.outputs.build_tv == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
       - name: Set up JDK 21
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Cache Android NDK 30
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/30.0.16248370
+          key: android-ndk-30.0.16248370
+
       - name: Install Android NDK 30
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
-          yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --channel=3 "ndk;30.0.16248370"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           dependency-graph: disabled
+          gradle-home-cache-cleanup: true
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
@@ -66,101 +117,157 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Determine Build Targets
-        id: targets
+      - name: Build TV Release APKs
         run: |
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-          if [[ "$TAG_NAME" == *-tv ]]; then
-            echo "tasks=:app-tv:assembleRelease" >> $GITHUB_OUTPUT
-            echo "build_tv=true" >> $GITHUB_OUTPUT
-            echo "build_mobile=false" >> $GITHUB_OUTPUT
-          elif [[ "$TAG_NAME" == *-mobile ]]; then
-            echo "tasks=:app-mobile:assembleRelease :widget-originos:assembleRelease" >> $GITHUB_OUTPUT
-            echo "build_tv=false" >> $GITHUB_OUTPUT
-            echo "build_mobile=true" >> $GITHUB_OUTPUT
-          else
-            echo "tasks=:app-tv:assembleRelease :app-mobile:assembleRelease :widget-originos:assembleRelease" >> $GITHUB_OUTPUT
-            echo "build_tv=true" >> $GITHUB_OUTPUT
-            echo "build_mobile=true" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Build Release APK
-        run: ./gradlew ${{ steps.targets.outputs.tasks }} --build-cache --stacktrace -Dorg.gradle.jvmargs="-Xmx4096m -XX:+UseG1GC"
+          ./gradlew :app-tv:assembleRelease \
+            --build-cache \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.vfs.watch=false \
+            -Dorg.gradle.jvmargs="-Xmx8192m -XX:+UseG1GC -XX:MaxMetaspaceSize=1024m"
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
 
-      - name: Package and Rename Release Assets
-        id: prepare_asset
+      - name: Stage TV APKs
         run: |
-          TAG_NAME="${GITHUB_REF#refs/tags/}"
-          if [ -z "$TAG_NAME" ] || [ "$TAG_NAME" = "refs/heads/main" ]; then
-            TAG_NAME="$(git describe --tags --abbrev=0 2>/dev/null || echo 'v1.8.5')"
-          fi
-          CLEAN_VERSION="${TAG_NAME#v}"
-          CLEAN_VERSION="${CLEAN_VERSION%-tv}"
-          CLEAN_VERSION="${CLEAN_VERSION%-mobile}"
-          VERSION_CODE=$(git rev-list --count HEAD)
-          
-          mkdir -p release-assets
+          CLEAN_VERSION="${{ needs.determine-targets.outputs.clean_version }}"
+          VERSION_CODE="${{ needs.determine-targets.outputs.version_code }}"
+          mkdir -p tv-assets
 
-          # TV 全架构 APK (标准版与 qqtv 变体)
-          if [ "${{ steps.targets.outputs.build_tv }}" = "true" ]; then
-            TV_SRC="app-tv/build/outputs/apk/standard/release/app-tv-standard-release.apk"
-            TV_DST="release-assets/melodist-tv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
-            if [ -f "$TV_SRC" ]; then
-              cp "$TV_SRC" "$TV_DST"
-            fi
-
-            QQTV_SRC="app-tv/build/outputs/apk/qqtv/release/app-tv-qqtv-release.apk"
-            QQTV_DST="release-assets/melodist-qqtv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
-            if [ -f "$QQTV_SRC" ]; then
-              cp "$QQTV_SRC" "$QQTV_DST"
-            fi
+          TV_SRC="app-tv/build/outputs/apk/standard/release/app-tv-standard-release.apk"
+          if [ -f "$TV_SRC" ]; then
+            cp "$TV_SRC" "tv-assets/melodist-tv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
           fi
 
-          # Mobile 全架构 APK (标准版与 OriginOS 增强版)
-          if [ "${{ steps.targets.outputs.build_mobile }}" = "true" ]; then
-            MOBILE_SRC="app-mobile/build/outputs/apk/standard/release/app-mobile-standard-release.apk"
-            MOBILE_DST="release-assets/melodist-mobile-${CLEAN_VERSION}-${VERSION_CODE}.apk"
-            if [ -f "$MOBILE_SRC" ]; then
-              cp "$MOBILE_SRC" "$MOBILE_DST"
-            fi
-
-            ORIGINOS_SRC="app-mobile/build/outputs/apk/originOs/release/app-mobile-originOs-release.apk"
-            ORIGINOS_DST="release-assets/melodist-mobile-originos-${CLEAN_VERSION}-${VERSION_CODE}.apk"
-            if [ -f "$ORIGINOS_SRC" ]; then
-              cp "$ORIGINOS_SRC" "$ORIGINOS_DST"
-            fi
-
-            WIDGET_SRC="widget-originos/build/outputs/apk/release/widget-originos-release.apk"
-            WIDGET_VERSION_NAME=$(grep -m1 'versionName' widget-originos/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
-            WIDGET_VERSION_CODE=$(grep -m1 'versionCode' widget-originos/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
-            WIDGET_DST="release-assets/melodist-originos-widget-${WIDGET_VERSION_NAME:-1.0.0}-${WIDGET_VERSION_CODE:-100}.apk"
-            if [ -f "$WIDGET_SRC" ]; then
-              cp "$WIDGET_SRC" "$WIDGET_DST"
-            fi
-          fi
-          
-          if [[ "${GITHUB_REF}" == refs/tags/* ]] && [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" != "tag" ]; then
-            git fetch --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" || true
+          QQTV_SRC="app-tv/build/outputs/apk/qqtv/release/app-tv-qqtv-release.apk"
+          if [ -f "$QQTV_SRC" ]; then
+            cp "$QQTV_SRC" "tv-assets/melodist-qqtv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
           fi
 
-          if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" = "tag" ]; then
-            git for-each-ref --format='%(contents)' "refs/tags/${TAG_NAME}" > release-notes.md
-          else
-            : > release-notes.md
+      - name: Upload TV Intermediate Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-apks
+          path: tv-assets/*
+          if-no-files-found: error
+          retention-days: 1
+
+  build-mobile:
+    needs: determine-targets
+    if: needs.determine-targets.outputs.build_mobile == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Cache Android NDK 30
+        id: ndk-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ env.ANDROID_HOME }}/ndk/30.0.16248370
+          key: android-ndk-30.0.16248370
+
+      - name: Install Android NDK 30
+        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          dependency-graph: disabled
+          gradle-home-cache-cleanup: true
+
+      - name: Grant Execute Permission for Gradlew
+        run: chmod +x gradlew
+
+      - name: Decode Keystore
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::GitHub Secret [KEYSTORE_BASE64] 未配置！请在 Settings -> Secrets 中添加。"
+            exit 1
           fi
-          if [ -s release-notes.md ]; then
-            echo "generate_notes=false" >> $GITHUB_OUTPUT
-            echo "Release notes from tag:"
-            cat release-notes.md
-          else
-            echo "generate_notes=true" >> $GITHUB_OUTPUT
+          if [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::GitHub Secrets [KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD] 尚未配置！请在 Settings -> Secrets 中补全这3个密钥参数。"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -di > app-tv/release.jks
+          echo "Keystore decoded successfully."
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Build Mobile & Widget Release APKs
+        run: |
+          ./gradlew :app-mobile:assembleRelease :widget-originos:assembleRelease \
+            --build-cache \
+            --no-daemon \
+            --stacktrace \
+            -Dorg.gradle.vfs.watch=false \
+            -Dorg.gradle.jvmargs="-Xmx8192m -XX:+UseG1GC -XX:MaxMetaspaceSize=1024m"
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+
+      - name: Stage Mobile & Widget APKs
+        run: |
+          CLEAN_VERSION="${{ needs.determine-targets.outputs.clean_version }}"
+          VERSION_CODE="${{ needs.determine-targets.outputs.version_code }}"
+          mkdir -p mobile-assets
+
+          MOBILE_SRC="app-mobile/build/outputs/apk/standard/release/app-mobile-standard-release.apk"
+          if [ -f "$MOBILE_SRC" ]; then
+            cp "$MOBILE_SRC" "mobile-assets/melodist-mobile-${CLEAN_VERSION}-${VERSION_CODE}.apk"
           fi
 
-          echo "tag_name=${TAG_NAME}" >> $GITHUB_OUTPUT
+          ORIGINOS_SRC="app-mobile/build/outputs/apk/originOs/release/app-mobile-originOs-release.apk"
+          if [ -f "$ORIGINOS_SRC" ]; then
+            cp "$ORIGINOS_SRC" "mobile-assets/melodist-mobile-originos-${CLEAN_VERSION}-${VERSION_CODE}.apk"
+          fi
+
+          WIDGET_SRC="widget-originos/build/outputs/apk/release/widget-originos-release.apk"
+          WIDGET_VERSION_NAME=$(grep -m1 'versionName' widget-originos/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          WIDGET_VERSION_CODE=$(grep -m1 'versionCode' widget-originos/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
+          if [ -f "$WIDGET_SRC" ]; then
+            cp "$WIDGET_SRC" "mobile-assets/melodist-originos-widget-${WIDGET_VERSION_NAME:-1.0.0}-${WIDGET_VERSION_CODE:-100}.apk"
+          fi
+
+      - name: Upload Mobile Intermediate Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-apks
+          path: mobile-assets/*
+          if-no-files-found: error
+          retention-days: 1
+
+  package-and-release:
+    needs: [determine-targets, build-tv, build-mobile]
+    if: >-
+      always() &&
+      needs.determine-targets.result == 'success' &&
+      (needs.build-tv.result == 'success' || needs.build-tv.result == 'skipped') &&
+      (needs.build-mobile.result == 'success' || needs.build-mobile.result == 'skipped')
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download Built APKs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: '*-apks'
+          merge-multiple: true
+          path: release-assets
 
       - name: Upload Build Artifacts to Action
         uses: actions/upload-artifact@v4
@@ -170,15 +277,45 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+      - name: Checkout Tag Notes
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          fetch-tags: true
+
+      - name: Prepare Release Notes
+        id: notes
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          TAG_NAME="${{ needs.determine-targets.outputs.tag_name }}"
+          if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" != "tag" ]; then
+            git fetch --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" || true
+          fi
+
+          if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" = "tag" ]; then
+            git for-each-ref --format='%(contents)' "refs/tags/${TAG_NAME}" > release-notes.md
+          else
+            : > release-notes.md
+          fi
+
+          if [ -s release-notes.md ]; then
+            echo "generate_notes=false" >> "$GITHUB_OUTPUT"
+            echo "Release notes from tag:"
+            cat release-notes.md
+          else
+            echo "generate_notes=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/')
         with:
-          name: "Release ${{ steps.prepare_asset.outputs.tag_name }}"
+          name: "Release ${{ needs.determine-targets.outputs.tag_name }}"
           draft: false
           prerelease: false
           body_path: release-notes.md
-          generate_release_notes: ${{ steps.prepare_asset.outputs.generate_notes }}
+          generate_release_notes: ${{ steps.notes.outputs.generate_notes }}
           files: release-assets/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
