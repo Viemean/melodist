@@ -1,5 +1,6 @@
 package org.melodist.mobile.ui.settings
 
+import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -27,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -39,19 +41,28 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.PlaybackCredentialsManager
 import org.melodist.api.UserSession
+import org.melodist.api.getAllArtistMedals
+import org.melodist.api.getArtistMedalInfoByMedalId
+import org.melodist.api.receiveArtistMedal
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.MessageCenterCacheManager
+import org.melodist.mobile.ui.artist.ArtistMedalBottomSheet
 import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
 import org.melodist.mobile.ui.settings.sections.SettingsAboutSection
 import org.melodist.mobile.ui.settings.sections.SettingsAccountCard
@@ -61,6 +72,8 @@ import org.melodist.mobile.ui.settings.sections.SettingsMcpSection
 import org.melodist.mobile.ui.settings.sections.SettingsPlaybackSection
 import org.melodist.mobile.ui.settings.sections.SettingsStorageSection
 import org.melodist.mobile.ui.theme.AppMotion
+import org.melodist.model.ArtistMedalInfo
+import org.melodist.model.ArtistMedalSummary
 
 @Composable
 fun SettingsMobileScreen(
@@ -87,6 +100,39 @@ fun SettingsMobileScreen(
     val messageCenterState by MessageCenterCacheManager.stateFlow.collectAsState()
     val unreadMessageCount = messageCenterState.unreadCount
     val apiService = remember { MusicApiService() }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+
+    var showMedalSheet by remember { mutableStateOf(false) }
+    var showingAllMedals by remember { mutableStateOf(true) }
+    var medalInfo by remember { mutableStateOf<ArtistMedalInfo?>(null) }
+    var isLoadingMedal by remember { mutableStateOf(false) }
+    var isClaimingMedal by remember { mutableStateOf(false) }
+    var allMedals by remember { mutableStateOf<List<ArtistMedalSummary>>(emptyList()) }
+    var isLoadingAllMedals by remember { mutableStateOf(false) }
+
+    fun loadAllMedals() {
+        showingAllMedals = true
+        if (!isLoadingAllMedals) {
+            isLoadingAllMedals = allMedals.isEmpty()
+            scope.launch {
+                val latest = withContext(Dispatchers.IO) { apiService.getAllArtistMedals() }
+                if (latest.isNotEmpty() || allMedals.isEmpty()) {
+                    allMedals = latest
+                }
+                isLoadingAllMedals = false
+            }
+        }
+    }
+
+    fun openAllMedalsSheet() {
+        if (!isLoggedIn) {
+            Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showMedalSheet = true
+        loadAllMedals()
+    }
 
     LaunchedEffect(isLoggedIn, showMessageCenter) {
         if (isLoggedIn && !showMessageCenter) {
@@ -193,6 +239,12 @@ fun SettingsMobileScreen(
                             subtitle = messageSubtitle,
                             onClick = { onShowMessageCenterChange(true) },
                         )
+                        SettingsClickableRow(
+                            icon = Icons.Rounded.WorkspacePremium,
+                            title = "乐迷勋章",
+                            subtitle = if (isLoggedIn) null else "未登录",
+                            onClick = ::openAllMedalsSheet,
+                        )
                         SettingsSwitchRow(
                             icon = Icons.Rounded.NotificationsActive,
                             title = "后台通知",
@@ -247,6 +299,54 @@ fun SettingsMobileScreen(
         playbackCreds = playbackCreds,
         isLoggedIn = isLoggedIn,
     )
+
+    if (showMedalSheet) {
+        ArtistMedalBottomSheet(
+            artistName = medalInfo?.name.orEmpty(),
+            medalInfo = medalInfo,
+            isLoading = isLoadingMedal,
+            isClaiming = isClaimingMedal,
+            showingAllMedals = showingAllMedals,
+            allMedals = allMedals,
+            isLoadingAllMedals = isLoadingAllMedals,
+            onClaimMedal = { targetMedalId ->
+                if (!isClaimingMedal) {
+                    isClaimingMedal = true
+                    scope.launch {
+                        val success = withContext(Dispatchers.IO) { apiService.receiveArtistMedal(targetMedalId) }
+                        if (success) {
+                            Toast.makeText(context, "领取成功", Toast.LENGTH_SHORT).show()
+                            medalInfo = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(targetMedalId) }
+                        } else {
+                            Toast.makeText(context, "领取失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                        }
+                        isClaimingMedal = false
+                    }
+                }
+            },
+            onOpenAllMedals = ::loadAllMedals,
+            onBackToDetail = null,
+            onSelectMedal = { summary ->
+                if (!isLoadingMedal) {
+                    isLoadingMedal = true
+                    scope.launch {
+                        val info = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(summary.medalId) }
+                        if (info != null) {
+                            medalInfo = info
+                            showingAllMedals = false
+                        } else {
+                            Toast.makeText(context, "获取勋章详情失败", Toast.LENGTH_SHORT).show()
+                        }
+                        isLoadingMedal = false
+                    }
+                }
+            },
+            onDismissRequest = {
+                showMedalSheet = false
+                showingAllMedals = true
+            },
+        )
+    }
 
     if (showMessageCenter && isMessageCenterBackDragging) {
         Box(

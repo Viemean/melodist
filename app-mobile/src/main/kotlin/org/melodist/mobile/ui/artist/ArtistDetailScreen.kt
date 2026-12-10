@@ -53,7 +53,8 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.WorkspacePremium
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -108,14 +109,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
-import org.melodist.api.getAllArtistMedals
 import org.melodist.api.getArtistListenDetail
 import org.melodist.api.getArtistListenProgress
 import org.melodist.api.getArtistListenSongList
-import org.melodist.api.getArtistMedalInfo
-import org.melodist.api.getArtistMedalInfoByMedalId
 import org.melodist.api.getArtistTabMvList
-import org.melodist.api.receiveArtistMedal
 import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.ArtistVersionFilterPrefs
 import org.melodist.data.FavoriteArtistsManager
@@ -130,9 +127,6 @@ import org.melodist.model.ArtistAlbumFilter
 import org.melodist.model.ArtistDetail
 import org.melodist.model.ArtistListenDetail
 import org.melodist.model.ArtistListenProgress
-import org.melodist.model.ArtistMedalInfo
-import org.melodist.model.ArtistMedalSummary
-import org.melodist.model.ArtistSongTab
 import org.melodist.model.MvItem
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
@@ -142,6 +136,7 @@ import kotlin.math.roundToInt
 enum class ArtistContentTab {
     Songs,
     Albums,
+    Mvs,
 }
 
 internal data class ArtistSongTabPageState(
@@ -155,8 +150,6 @@ internal data class ArtistSongTabPageState(
     val loadedHotOrder: Boolean = true,
     val loadedExcludedIds: Set<Int> = emptySet(),
 )
-
-internal const val ARTIST_MV_TAB_ID = "mv_video"
 
 internal data class ArtistMvTabPageState(
     val mvs: List<MvItem> = emptyList(),
@@ -257,14 +250,7 @@ fun ArtistDetailScreen(
     var isBriefExpanded by rememberSaveable { mutableStateOf(cachedState?.isBriefExpanded ?: false) }
     var showAvatarViewer by remember { mutableStateOf(false) }
 
-    var showMedalSheet by remember { mutableStateOf(false) }
     var showArtistSearchSheet by remember { mutableStateOf(false) }
-    var showingAllMedals by remember { mutableStateOf(false) }
-    var medalInfo by remember(artistMid) { mutableStateOf<ArtistMedalInfo?>(null) }
-    var isLoadingMedal by remember { mutableStateOf(false) }
-    var isClaimingMedal by remember { mutableStateOf(false) }
-    var allMedals by remember { mutableStateOf<List<ArtistMedalSummary>>(emptyList()) }
-    var isLoadingAllMedals by remember { mutableStateOf(false) }
 
     var listenProgress by remember(artistMid) { mutableStateOf(cachedState?.listenProgress) }
     var showListenProgressSheet by remember { mutableStateOf(false) }
@@ -335,50 +321,7 @@ fun ArtistDetailScreen(
         }
     }
 
-    fun loadAllMedals() {
-        showingAllMedals = true
-        if (!isLoadingAllMedals) {
-            isLoadingAllMedals = allMedals.isEmpty()
-            scope.launch {
-                val latest = withContext(Dispatchers.IO) { apiService.getAllArtistMedals() }
-                if (latest.isNotEmpty() || allMedals.isEmpty()) {
-                    allMedals = latest
-                }
-                isLoadingAllMedals = false
-            }
-        }
-    }
-
-    fun openMedalSheet() {
-        if (!UserSession.isLoggedIn) {
-            Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
-            return
-        }
-        showingAllMedals = false
-        showMedalSheet = true
-        if (!isLoadingMedal) {
-            isLoadingMedal = medalInfo == null
-            scope.launch {
-                val latest = withContext(Dispatchers.IO) { apiService.getArtistMedalInfo(artistMid) }
-                if (latest != null || medalInfo == null) {
-                    medalInfo = latest
-                }
-                isLoadingMedal = false
-            }
-        }
-    }
-
     val songTabs = artistDetail?.songTabs.orEmpty()
-    val displaySongTabs =
-        remember(songTabs, artistDetail?.totalSongs) {
-            val baseTabs =
-                if (songTabs.isNotEmpty()) {
-                    songTabs
-                } else {
-                    listOf(ArtistSongTab(tabId = "song_sing", name = "歌曲", count = artistDetail?.totalSongs ?: 0))
-                }
-            listOf(ArtistSongTab(tabId = ARTIST_MV_TAB_ID, name = "MV", count = 0)) + baseTabs
-        }
     val trackVersions = artistDetail?.trackVersions.orEmpty()
     val isPrimarySongTab = selectedSongTabId == "song_sing" || selectedSongTabId == "song"
     val canFilterVersions = isPrimarySongTab && trackVersions.isNotEmpty()
@@ -405,12 +348,12 @@ fun ArtistDetailScreen(
 
     val pagerState =
         rememberPagerState(
-            initialPage = if (contentTab == ArtistContentTab.Songs) 0 else 1,
-            pageCount = { 2 },
+            initialPage = contentTab.ordinal,
+            pageCount = { ArtistContentTab.entries.size },
         )
 
     LaunchedEffect(pagerState.currentPage) {
-        val targetTab = if (pagerState.currentPage == 0) ArtistContentTab.Songs else ArtistContentTab.Albums
+        val targetTab = ArtistContentTab.entries[pagerState.currentPage]
         if (contentTab != targetTab) {
             contentTab = targetTab
         }
@@ -730,21 +673,17 @@ fun ArtistDetailScreen(
             val detail = ArtistAlbumCacheManager.getArtistDetail(artistMid, forceRefresh = true)
             if (detail != null) {
                 artistDetail = detail
-                if (selectedSongTabId != ARTIST_MV_TAB_ID && detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
+                if (detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
                     selectedSongTabId = detail.songTabs.first().tabId
                 }
                 if (detail.listenProgress != null) {
                     listenProgress = detail.listenProgress
                 }
             }
-            if (contentTab == ArtistContentTab.Songs) {
-                if (selectedSongTabId == ARTIST_MV_TAB_ID) {
-                    loadMvFirstPage(forceRefresh = true)
-                } else {
-                    loadSongTabFirstPage(selectedSongTabId, forceRefresh = true)
-                }
-            } else {
-                loadAlbumFilterFirstPage(selectedAlbumFilterId, forceRefresh = true)
+            when (contentTab) {
+                ArtistContentTab.Songs -> loadSongTabFirstPage(selectedSongTabId, forceRefresh = true)
+                ArtistContentTab.Albums -> loadAlbumFilterFirstPage(selectedAlbumFilterId, forceRefresh = true)
+                ArtistContentTab.Mvs -> loadMvFirstPage(forceRefresh = true)
             }
             persistMemoryState()
         } finally {
@@ -759,7 +698,7 @@ fun ArtistDetailScreen(
                 val detail = ArtistAlbumCacheManager.getArtistDetail(artistMid)
                 if (detail != null) {
                     artistDetail = detail
-                    if (selectedSongTabId != ARTIST_MV_TAB_ID && detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
+                    if (detail.songTabs.isNotEmpty() && detail.songTabs.none { it.tabId == selectedSongTabId }) {
                         selectedSongTabId = detail.songTabs.first().tabId
                     }
                     if (detail.listenProgress != null) {
@@ -806,6 +745,23 @@ fun ArtistDetailScreen(
                                 Icon(
                                     imageVector = Icons.Rounded.Search,
                                     contentDescription = "搜索歌手歌曲",
+                                )
+                            }
+                        }
+                        if (contentTab == ArtistContentTab.Songs && canFilterVersions) {
+                            IconButton(
+                                onClick = { showVersionFilterSheet = true },
+                            ) {
+                                Icon(
+                                    imageVector =
+                                        if (activeExcludedVersions.isNotEmpty()) Icons.Rounded.VisibilityOff else Icons.Rounded.Tune,
+                                    contentDescription = "版本屏蔽",
+                                    tint =
+                                        if (activeExcludedVersions.isNotEmpty()) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
                                 )
                             }
                         }
@@ -941,7 +897,7 @@ fun ArtistDetailScreen(
                         contentTab = contentTab,
                         onTabChange = { targetTab ->
                             contentTab = targetTab
-                            val targetPage = if (targetTab == ArtistContentTab.Songs) 0 else 1
+                            val targetPage = targetTab.ordinal
                             if (pagerState.currentPage != targetPage) {
                                 scope.launch { pagerState.animateScrollToPage(targetPage) }
                             }
@@ -949,18 +905,7 @@ fun ArtistDetailScreen(
                         isHotOrder = isHotOrder,
                         onOrderChange = { isHotOrder = it },
                         isFollowed = isFollowed,
-                        onOpenMedal = ::openMedalSheet,
                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
-                        songTabs = displaySongTabs,
-                        selectedSongTabId = selectedSongTabId,
-                        onSelectSongTab = { tabId ->
-                            if (tabId != selectedSongTabId) {
-                                selectedSongTabId = tabId
-                            }
-                        },
-                        canFilterVersions = canFilterVersions,
-                        excludedVersionCount = activeExcludedVersions.size,
-                        onOpenVersionFilter = { showVersionFilterSheet = true },
                         albumFilterTypes = albumFilterTypes,
                         selectedAlbumFilterId = selectedAlbumFilterId,
                         onSelectAlbumFilter = { filterId ->
@@ -981,60 +926,74 @@ fun ArtistDetailScreen(
                         when (page) {
                             0 -> {
                                 val tabId = selectedSongTabId
-                                if (tabId == ARTIST_MV_TAB_ID) {
-                                    val mvListState =
-                                        remember(artistMid) {
-                                            RotatingCardCoordinator.getOrCreateLazyListState("artist_mv_$artistMid")
-                                        }
-                                    LaunchedEffect(artistMid, tabId) {
-                                        loadMvFirstPage()
+                                val isPagePrimary = tabId == "song_sing" || tabId == "song"
+                                val waitingVersions =
+                                    isPagePrimary && globalExcludedVersionIds.isNotEmpty() && artistDetail == null
+                                val tabState = songTabStates[tabId] ?: ArtistSongTabPageState(isLoading = true)
+                                val pageListState =
+                                    remember(artistMid, tabId) {
+                                        RotatingCardCoordinator.getOrCreateLazyListState("artist_songs_${artistMid}_$tabId")
                                     }
-                                    val shouldLoadMoreMvs by remember(mvListState) {
-                                        derivedStateOf {
-                                            val totalCount = mvListState.layoutInfo.totalItemsCount
-                                            val lastVisibleIndex =
-                                                mvListState.layoutInfo.visibleItemsInfo
-                                                    .lastOrNull()
-                                                    ?.index ?: 0
-                                            totalCount > 0 && lastVisibleIndex >= totalCount - 5
-                                        }
-                                    }
-                                    LaunchedEffect(shouldLoadMoreMvs, mvTabState.hasMore, mvTabState.isLoading, mvTabState.isLoadingMore) {
-                                        if (shouldLoadMoreMvs && mvTabState.hasMore && !mvTabState.isLoading && !mvTabState.isLoadingMore) {
-                                            scope.launch { loadMvMore() }
+                                val pagePaginationSource =
+                                    remember(artistMid, tabId, isHotOrder, primaryExcludedIds) {
+                                        object : QueuePaginationSource {
+                                            override val hasMore: Boolean
+                                                get() = songTabStates[tabId]?.hasMore ?: false
+                                            override val isLoadingMore: Boolean
+                                                get() = songTabStates[tabId]?.isLoadingMore ?: false
+
+                                            override suspend fun loadMore(): List<Song> = loadSongTabMore(tabId)
                                         }
                                     }
-                                    if ((!mvTabState.loaded || mvTabState.isLoading) && mvTabState.mvs.isEmpty()) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator()
-                                        }
-                                    } else {
-                                        LazyColumn(
-                                            state = mvListState,
-                                            contentPadding =
-                                                PaddingValues(
-                                                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                                ),
-                                            modifier = Modifier.fillMaxSize(),
-                                        ) {
-                                            itemsIndexed(mvTabState.mvs, key = { index, mv -> "${mv.vid}_$index" }) { _, mv ->
-                                                MvListItem(
-                                                    mv = mv,
-                                                    onClick = {
-                                                        navController.navigateToMv(
-                                                            vid = mv.vid,
-                                                            title = mv.title,
-                                                            artist = displayName,
-                                                            coverUrl = mv.coverUrl,
-                                                        )
-                                                    },
-                                                )
-                                            }
-                                            if (mvTabState.mvs.isEmpty() && !mvTabState.isLoading) {
-                                                item(key = "empty_mvs") {
+
+                                LaunchedEffect(artistMid, tabId, isHotOrder, primaryExcludedIds, waitingVersions) {
+                                    if (!waitingVersions) {
+                                        loadSongTabFirstPage(tabId)
+                                    }
+                                }
+
+                                val shouldLoadMore by remember(pageListState) {
+                                    derivedStateOf {
+                                        val totalCount = pageListState.layoutInfo.totalItemsCount
+                                        val lastVisibleIndex =
+                                            pageListState.layoutInfo.visibleItemsInfo
+                                                .lastOrNull()
+                                                ?.index ?: 0
+                                        totalCount > 0 && lastVisibleIndex >= totalCount - 5
+                                    }
+                                }
+                                LaunchedEffect(shouldLoadMore, tabState.hasMore, tabState.isLoading, tabState.isLoadingMore) {
+                                    if (shouldLoadMore && tabState.hasMore && !tabState.isLoading && !tabState.isLoadingMore) {
+                                        scope.launch { loadSongTabMore(tabId) }
+                                    }
+                                }
+
+                                if ((!tabState.loaded || tabState.isLoading) && tabState.songs.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                } else {
+                                    CommonSongList(
+                                        songs = tabState.songs,
+                                        state = pageListState,
+                                        paginationSource = pagePaginationSource,
+                                        contentPadding =
+                                            PaddingValues(
+                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                                            ),
+                                        onSongClick = { list, index ->
+                                            PlaybackManager.setPlaylist(
+                                                list,
+                                                startIndex = index,
+                                                paginationSource = pagePaginationSource,
+                                            )
+                                        },
+                                        footerItems = {
+                                            if (tabState.songs.isEmpty() && !tabState.isLoading) {
+                                                item(key = "empty_songs_$tabId") {
                                                     Box(
                                                         modifier =
                                                             Modifier
@@ -1043,15 +1002,20 @@ fun ArtistDetailScreen(
                                                         contentAlignment = Alignment.Center,
                                                     ) {
                                                         Text(
-                                                            text = "暂无 MV",
+                                                            text =
+                                                                if (isPagePrimary && primaryExcludedVersions.isNotEmpty()) {
+                                                                    "当前屏蔽条件下暂无歌曲"
+                                                                } else {
+                                                                    "暂无歌曲"
+                                                                },
                                                             style = MaterialTheme.typography.bodyMedium,
                                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                                                         )
                                                     }
                                                 }
                                             }
-                                            if (mvTabState.isLoadingMore) {
-                                                item(key = "loading_more_mvs") {
+                                            if (tabState.isLoadingMore) {
+                                                item(key = "loading_more_songs_$tabId") {
                                                     Box(
                                                         modifier =
                                                             Modifier
@@ -1066,120 +1030,12 @@ fun ArtistDetailScreen(
                                                     }
                                                 }
                                             }
-                                        }
-                                    }
-                                } else {
-                                    val isPagePrimary = tabId == "song_sing" || tabId == "song"
-                                    val waitingVersions =
-                                        isPagePrimary && globalExcludedVersionIds.isNotEmpty() && artistDetail == null
-                                    val tabState = songTabStates[tabId] ?: ArtistSongTabPageState(isLoading = true)
-                                    val pageListState =
-                                        remember(artistMid, tabId) {
-                                            RotatingCardCoordinator.getOrCreateLazyListState("artist_songs_${artistMid}_$tabId")
-                                        }
-                                    val pagePaginationSource =
-                                        remember(artistMid, tabId, isHotOrder, primaryExcludedIds) {
-                                            object : QueuePaginationSource {
-                                                override val hasMore: Boolean
-                                                    get() = songTabStates[tabId]?.hasMore ?: false
-                                                override val isLoadingMore: Boolean
-                                                    get() = songTabStates[tabId]?.isLoadingMore ?: false
-
-                                                override suspend fun loadMore(): List<Song> = loadSongTabMore(tabId)
-                                            }
-                                        }
-
-                                    LaunchedEffect(artistMid, tabId, isHotOrder, primaryExcludedIds, waitingVersions) {
-                                        if (!waitingVersions) {
-                                            loadSongTabFirstPage(tabId)
-                                        }
-                                    }
-
-                                    val shouldLoadMore by remember(pageListState) {
-                                        derivedStateOf {
-                                            val totalCount = pageListState.layoutInfo.totalItemsCount
-                                            val lastVisibleIndex =
-                                                pageListState.layoutInfo.visibleItemsInfo
-                                                    .lastOrNull()
-                                                    ?.index ?: 0
-                                            totalCount > 0 && lastVisibleIndex >= totalCount - 5
-                                        }
-                                    }
-                                    LaunchedEffect(shouldLoadMore, tabState.hasMore, tabState.isLoading, tabState.isLoadingMore) {
-                                        if (shouldLoadMore && tabState.hasMore && !tabState.isLoading && !tabState.isLoadingMore) {
-                                            scope.launch { loadSongTabMore(tabId) }
-                                        }
-                                    }
-
-                                    if ((!tabState.loaded || tabState.isLoading) && tabState.songs.isEmpty()) {
-                                        Box(
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            CircularProgressIndicator()
-                                        }
-                                    } else {
-                                        CommonSongList(
-                                            songs = tabState.songs,
-                                            state = pageListState,
-                                            paginationSource = pagePaginationSource,
-                                            contentPadding =
-                                                PaddingValues(
-                                                    bottom = contentPadding.calculateBottomPadding() + 16.dp,
-                                                ),
-                                            onSongClick = { list, index ->
-                                                PlaybackManager.setPlaylist(
-                                                    list,
-                                                    startIndex = index,
-                                                    paginationSource = pagePaginationSource,
-                                                )
-                                            },
-                                            footerItems = {
-                                                if (tabState.songs.isEmpty() && !tabState.isLoading) {
-                                                    item(key = "empty_songs_$tabId") {
-                                                        Box(
-                                                            modifier =
-                                                                Modifier
-                                                                    .fillMaxWidth()
-                                                                    .padding(vertical = 48.dp, horizontal = 24.dp),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            Text(
-                                                                text =
-                                                                    if (isPagePrimary && primaryExcludedVersions.isNotEmpty()) {
-                                                                        "当前屏蔽条件下暂无歌曲"
-                                                                    } else {
-                                                                        "暂无歌曲"
-                                                                    },
-                                                                style = MaterialTheme.typography.bodyMedium,
-                                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                                if (tabState.isLoadingMore) {
-                                                    item(key = "loading_more_songs_$tabId") {
-                                                        Box(
-                                                            modifier =
-                                                                Modifier
-                                                                    .fillMaxWidth()
-                                                                    .padding(16.dp),
-                                                            contentAlignment = Alignment.Center,
-                                                        ) {
-                                                            CircularProgressIndicator(
-                                                                modifier = Modifier.size(24.dp),
-                                                                strokeWidth = 2.dp,
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            },
-                                        )
-                                    }
+                                        },
+                                    )
                                 }
                             }
 
-                            else -> {
+                            1 -> {
                                 val filterId = selectedAlbumFilterId
                                 val filterState = albumFilterStates[filterId] ?: ArtistAlbumFilterPageState(isLoading = true)
                                 val pageListState =
@@ -1275,6 +1131,95 @@ fun ArtistDetailScreen(
                                     }
                                 }
                             }
+
+                            else -> {
+                                val mvListState =
+                                    remember(artistMid) {
+                                        RotatingCardCoordinator.getOrCreateLazyListState("artist_mv_$artistMid")
+                                    }
+                                LaunchedEffect(artistMid) {
+                                    loadMvFirstPage()
+                                }
+                                val shouldLoadMoreMvs by remember(mvListState) {
+                                    derivedStateOf {
+                                        val totalCount = mvListState.layoutInfo.totalItemsCount
+                                        val lastVisibleIndex =
+                                            mvListState.layoutInfo.visibleItemsInfo
+                                                .lastOrNull()
+                                                ?.index ?: 0
+                                        totalCount > 0 && lastVisibleIndex >= totalCount - 5
+                                    }
+                                }
+                                LaunchedEffect(shouldLoadMoreMvs, mvTabState.hasMore, mvTabState.isLoading, mvTabState.isLoadingMore) {
+                                    if (shouldLoadMoreMvs && mvTabState.hasMore && !mvTabState.isLoading && !mvTabState.isLoadingMore) {
+                                        scope.launch { loadMvMore() }
+                                    }
+                                }
+                                if ((!mvTabState.loaded || mvTabState.isLoading) && mvTabState.mvs.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        CircularProgressIndicator()
+                                    }
+                                } else {
+                                    LazyColumn(
+                                        state = mvListState,
+                                        contentPadding =
+                                            PaddingValues(
+                                                bottom = contentPadding.calculateBottomPadding() + 16.dp,
+                                            ),
+                                        modifier = Modifier.fillMaxSize(),
+                                    ) {
+                                        itemsIndexed(mvTabState.mvs, key = { index, mv -> "${mv.vid}_$index" }) { _, mv ->
+                                            MvListItem(
+                                                mv = mv,
+                                                onClick = {
+                                                    navController.navigateToMv(
+                                                        vid = mv.vid,
+                                                        title = mv.title,
+                                                        artist = displayName,
+                                                        coverUrl = mv.coverUrl,
+                                                    )
+                                                },
+                                            )
+                                        }
+                                        if (mvTabState.mvs.isEmpty() && !mvTabState.isLoading) {
+                                            item(key = "empty_mvs") {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(vertical = 48.dp, horizontal = 24.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Text(
+                                                        text = "暂无 MV",
+                                                        style = MaterialTheme.typography.bodyMedium,
+                                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        if (mvTabState.isLoadingMore) {
+                                            item(key = "loading_more_mvs") {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .padding(16.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(24.dp),
+                                                        strokeWidth = 2.dp,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1307,54 +1252,6 @@ fun ArtistDetailScreen(
                 PlaybackManager.setPlaylist(list, startIndex = index)
             },
             onDismissRequest = { showListenProgressSheet = false },
-        )
-    }
-
-    if (showMedalSheet) {
-        ArtistMedalBottomSheet(
-            artistName = displayName,
-            medalInfo = medalInfo,
-            isLoading = isLoadingMedal,
-            isClaiming = isClaimingMedal,
-            showingAllMedals = showingAllMedals,
-            allMedals = allMedals,
-            isLoadingAllMedals = isLoadingAllMedals,
-            onClaimMedal = { targetMedalId ->
-                if (!isClaimingMedal) {
-                    isClaimingMedal = true
-                    scope.launch {
-                        val success = withContext(Dispatchers.IO) { apiService.receiveArtistMedal(targetMedalId) }
-                        if (success) {
-                            Toast.makeText(context, "领取成功", Toast.LENGTH_SHORT).show()
-                            medalInfo = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(targetMedalId) }
-                        } else {
-                            Toast.makeText(context, "领取失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                        }
-                        isClaimingMedal = false
-                    }
-                }
-            },
-            onOpenAllMedals = ::loadAllMedals,
-            onBackToDetail = { showingAllMedals = false },
-            onSelectMedal = { summary ->
-                if (!isLoadingMedal) {
-                    isLoadingMedal = true
-                    scope.launch {
-                        val info = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(summary.medalId) }
-                        if (info != null) {
-                            medalInfo = info
-                            showingAllMedals = false
-                        } else {
-                            Toast.makeText(context, "获取勋章详情失败", Toast.LENGTH_SHORT).show()
-                        }
-                        isLoadingMedal = false
-                    }
-                }
-            },
-            onDismissRequest = {
-                showMedalSheet = false
-                showingAllMedals = false
-            },
         )
     }
 

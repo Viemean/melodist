@@ -101,7 +101,7 @@ internal fun ArtistMedalBottomSheet(
     isLoadingAllMedals: Boolean,
     onClaimMedal: (String) -> Unit,
     onOpenAllMedals: () -> Unit,
-    onBackToDetail: () -> Unit,
+    onBackToDetail: (() -> Unit)? = null,
     onSelectMedal: (ArtistMedalSummary) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
@@ -193,8 +193,10 @@ internal fun ArtistMedalBottomSheet(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                 )
-                                TextButton(onClick = onBackToDetail) {
-                                    Text("返回")
+                                if (onBackToDetail != null) {
+                                    TextButton(onClick = onBackToDetail) {
+                                        Text("返回")
+                                    }
                                 }
                             }
                             Spacer(modifier = Modifier.height(8.dp))

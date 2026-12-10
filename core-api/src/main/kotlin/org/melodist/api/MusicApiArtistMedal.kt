@@ -13,56 +13,6 @@ import org.melodist.model.ArtistMedalSummary
  */
 
 /**
- * 获取指定歌手的乐迷勋章详情（需要先解析歌手主页的 `medal_id`，再查询勋章状态与乐迷值）。
- */
-suspend fun MusicApiService.getArtistMedalInfo(singerMid: String): ArtistMedalInfo? =
-    withContext(Dispatchers.IO) {
-        if (singerMid.isBlank() || !UserSession.isLoggedIn) return@withContext null
-        ensureMusicKeySafe()
-
-        val uin = UserSession.profile.uin.ifBlank { "0" }
-        val authst = UserSession.profile.musicKey
-        val loginType = if (authst.startsWith("W_X")) 1 else 2
-
-        try {
-            val headerPayload =
-                """
-                {
-                  "comm": {
-                    "ct": 11,
-                    "cv": "13020508",
-                    "v": "13020508",
-                    "tmeAppID": "qqmusic",
-                    "tmeLoginType": $loginType,
-                    "format": "json",
-                    "uid": "$uin",
-                    "qq": "$uin",
-                    "authst": "$authst"
-                  },
-                  "header": {
-                    "module": "music.UnifiedHomepage.UnifiedHomepageSrv",
-                    "method": "GetHomepageHeader",
-                    "param": { "SingerMid": "$singerMid" }
-                  }
-                }
-                """.trimIndent()
-            val headerResp = postGateway(headerPayload)
-            val medalId =
-                Regex("""medal_id=(\d+)""")
-                    .find(headerResp)
-                    ?.groupValues
-                    ?.getOrNull(1)
-                    .orEmpty()
-            if (medalId.isBlank()) return@withContext null
-            getArtistMedalInfoByMedalId(medalId)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiArtistMedal", "getArtistMedalInfo failed: singerMid=$singerMid", e)
-            null
-        }
-    }
-
-/**
  * 通过 `medalId` 获取歌手乐迷勋章详情（包含 `singerMid`、等级、乐迷值及榜单信息）。
  */
 suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): ArtistMedalInfo? =

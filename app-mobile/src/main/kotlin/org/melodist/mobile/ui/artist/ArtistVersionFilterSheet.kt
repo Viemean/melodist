@@ -30,6 +30,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.melodist.model.ArtistTrackVersion
 
+private fun formatTrackVersionLabel(rawName: String): String =
+    when (rawName.trim()) {
+        "脏版Explicit" -> "脏标版"
+        "混音版Remix" -> "混音版"
+        "现场版Live" -> "现场版"
+        "翻唱Cover" -> "翻唱版"
+        else -> rawName.trim()
+    }
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ArtistVersionFilterSheet(
@@ -84,7 +93,7 @@ internal fun ArtistVersionFilterSheet(
                                     pendingIds + item.version
                                 }
                         },
-                        label = { Text(item.name) },
+                        label = { Text(formatTrackVersionLabel(item.name)) },
                         leadingIcon =
                             if (isExcluded) {
                                 {

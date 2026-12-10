@@ -219,36 +219,6 @@ suspend fun MusicApiService.search(
 ): List<Song> = searchSongsDetailed(query = query, page = page, pageSize = pageSize).items.map { it.song }
 
 /**
- * 按歌词搜索单曲 (search_type: 7)
- */
-suspend fun MusicApiService.searchLyrics(
-    query: String,
-    page: Int = 1,
-    pageSize: Int = 30,
-): SongSearchPageResult =
-    withContext(Dispatchers.IO) {
-        if (query.isBlank()) return@withContext SongSearchPageResult()
-        val param =
-            buildJsonObject {
-                put("query", query)
-                put("page_num", page)
-                put("num_per_page", pageSize)
-                put("search_type", 7)
-                put("grp", 1)
-                put("highlight", 0)
-                put("nqc_flag", 0)
-            }
-        try {
-            val data = executeMobileSearch(param)
-            parseMobileSongSearchData(data, pageSize)
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ApiLogger.w("MusicApiSearch", "searchLyrics failed", e)
-            SongSearchPageResult()
-        }
-    }
-
-/**
  * 在指定歌手曲库内搜索单曲 (search_type: 0 + singer_id)
  */
 suspend fun MusicApiService.searchArtistSongs(

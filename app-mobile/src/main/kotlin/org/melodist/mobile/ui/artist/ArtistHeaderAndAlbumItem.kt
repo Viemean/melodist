@@ -1,8 +1,5 @@
 package org.melodist.mobile.ui.artist
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -29,13 +26,9 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -49,7 +42,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -60,7 +52,6 @@ import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Album
 import org.melodist.model.ArtistAlbumFilter
 import org.melodist.model.ArtistListenProgress
-import org.melodist.model.ArtistSongTab
 import org.melodist.model.MvItem
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -135,7 +126,8 @@ internal fun ArtistProfileSection(
                     modifier = Modifier.padding(start = 2.dp),
                 )
                 val songCountDisplay = if (totalSongs > 0) totalSongs else songCount
-                if (songCountDisplay > 0 || totalAlbums > 0) {
+                val hasListenProgress = listenProgress != null && listenProgress.totalCount > 0
+                if (songCountDisplay > 0 || totalAlbums > 0 || hasListenProgress) {
                     Spacer(modifier = Modifier.height(8.dp))
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -189,42 +181,19 @@ internal fun ArtistProfileSection(
                                 }
                             }
                         }
-                    }
-                }
-                val hasListenProgress = listenProgress != null && listenProgress.totalCount > 0
-                AnimatedVisibility(
-                    visible = hasListenProgress,
-                    enter = fadeIn(),
-                    exit = fadeOut(),
-                ) {
-                    if (listenProgress != null) {
-                        Row(
-                            modifier =
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp)
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .clickable(onClick = onOpenListenProgress)
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            LinearProgressIndicator(
-                                progress = { listenProgress.progressFraction },
-                                modifier =
-                                    Modifier
-                                        .weight(1f)
-                                        .height(7.dp),
-                                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.85f),
-                                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                                strokeCap = StrokeCap.Round,
-                                gapSize = 3.dp,
-                            )
-                            Text(
-                                text = "已听 ${listenProgress.displayPercent}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                        if (listenProgress != null && listenProgress.totalCount > 0) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                                modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onOpenListenProgress),
+                            ) {
+                                Text(
+                                    text = "已听 ${listenProgress.displayPercent}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -252,14 +221,7 @@ internal fun ArtistControlsBar(
     isHotOrder: Boolean,
     onOrderChange: (Boolean) -> Unit,
     isFollowed: Boolean,
-    onOpenMedal: () -> Unit,
     onToggleFollow: () -> Unit,
-    songTabs: List<ArtistSongTab> = emptyList(),
-    selectedSongTabId: String = "song_sing",
-    onSelectSongTab: (String) -> Unit = {},
-    canFilterVersions: Boolean = false,
-    excludedVersionCount: Int = 0,
-    onOpenVersionFilter: () -> Unit = {},
     albumFilterTypes: List<ArtistAlbumFilter> = emptyList(),
     selectedAlbumFilterId: Int = 0,
     onSelectAlbumFilter: (Int) -> Unit = {},
@@ -308,105 +270,50 @@ internal fun ArtistControlsBar(
                         Text("专辑")
                     },
                 )
+                FilterChip(
+                    selected = contentTab == ArtistContentTab.Mvs,
+                    onClick = {
+                        onTabChange(ArtistContentTab.Mvs)
+                    },
+                    label = {
+                        Text("MV")
+                    },
+                )
             }
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            if (isFollowed) {
                 FilledTonalButton(
-                    onClick = onOpenMedal,
+                    onClick = onToggleFollow,
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.WorkspacePremium,
+                        imageVector = Icons.Rounded.Favorite,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("已关注", style = MaterialTheme.typography.labelMedium)
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onToggleFollow,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.FavoriteBorder,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("徽章", style = MaterialTheme.typography.labelMedium)
-                }
-
-                if (isFollowed) {
-                    FilledTonalButton(
-                        onClick = onToggleFollow,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Favorite,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("已关注", style = MaterialTheme.typography.labelMedium)
-                    }
-                } else {
-                    OutlinedButton(
-                        onClick = onToggleFollow,
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FavoriteBorder,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("关注", style = MaterialTheme.typography.labelMedium)
-                    }
+                    Text("关注", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
 
-        if (contentTab == ArtistContentTab.Songs && (canFilterVersions || songTabs.size > 1)) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (canFilterVersions) {
-                    FilterChip(
-                        selected = excludedVersionCount > 0,
-                        onClick = onOpenVersionFilter,
-                        label = {
-                            Text(
-                                if (excludedVersionCount > 0) "已屏蔽 $excludedVersionCount" else "屏蔽",
-                            )
-                        },
-                        leadingIcon = {
-                            Icon(
-                                imageVector =
-                                    if (excludedVersionCount > 0) Icons.Rounded.VisibilityOff else Icons.Rounded.Tune,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        },
-                    )
-                }
-                if (songTabs.size > 1) {
-                    songTabs.forEach { tab ->
-                        val isSelected = tab.tabId == selectedSongTabId
-                        val labelText =
-                            if (tab.count > 0) {
-                                "${tab.name} ${tab.count}"
-                            } else {
-                                tab.name
-                            }
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { onSelectSongTab(tab.tabId) },
-                            label = { Text(labelText) },
-                        )
-                    }
-                }
-            }
-        } else if (contentTab == ArtistContentTab.Albums && albumFilterTypes.size > 1) {
+        if (contentTab == ArtistContentTab.Albums && albumFilterTypes.size > 1) {
             Spacer(modifier = Modifier.height(6.dp))
             Row(
                 modifier =

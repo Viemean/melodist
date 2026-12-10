@@ -1,23 +1,11 @@
 package org.melodist.mobile.ui.components
 
 import android.widget.Toast
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkHorizontally
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -29,7 +17,6 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,102 +29,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.melodist.playback.SleepTimerManager
-import java.util.Locale
-
-@Composable
-fun SleepTimerActionBadge(
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val isTimerActive by SleepTimerManager.isTimerActive.collectAsState()
-    val remainingSeconds by SleepTimerManager.remainingSeconds.collectAsState()
-    val isWaitingForSongEnd by SleepTimerManager.isWaitingForSongEnd.collectAsState()
-
-    val formattedTime =
-        remember(remainingSeconds) {
-            val hours = remainingSeconds / 3600
-            val minutes = (remainingSeconds % 3600) / 60
-            val seconds = remainingSeconds % 60
-            if (hours > 0) {
-                String.format(Locale.getDefault(), "%02d:%02d:%02d", hours, minutes, seconds)
-            } else {
-                String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
-            }
-        }
-
-    // 倒计时归零且正在等待当前单曲放完时重新变回计时器图标
-    val showCountdownText = isTimerActive && remainingSeconds > 0 && !isWaitingForSongEnd
-
-    AnimatedContent(
-        targetState = showCountdownText,
-        transitionSpec = {
-            fadeIn() + expandHorizontally() togetherWith fadeOut() + shrinkHorizontally()
-        },
-        label = "sleepTimerBadgeAnim",
-        modifier = modifier,
-    ) { hasCountdown ->
-        if (hasCountdown) {
-            Surface(
-                onClick = onClick,
-                shape = RoundedCornerShape(18.dp),
-                color = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                tonalElevation = 2.dp,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "定时停止",
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Text(
-                        text = formattedTime,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                    )
-                }
-            }
-        } else {
-            Surface(
-                onClick = onClick,
-                shape = CircleShape,
-                color =
-                    if (isWaitingForSongEnd) {
-                        MaterialTheme.colorScheme.secondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.85f)
-                    },
-                contentColor =
-                    if (isWaitingForSongEnd) {
-                        MaterialTheme.colorScheme.onSecondaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                modifier = Modifier.size(34.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Rounded.Timer,
-                        contentDescription = "定时停止",
-                        modifier = Modifier.size(17.dp),
-                    )
-                }
-            }
-        }
-    }
-}
 
 @Composable
 fun SleepTimerSelectDialog(
