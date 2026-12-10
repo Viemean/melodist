@@ -1,7 +1,11 @@
 package org.melodist.mobile
 
+import android.app.ActivityManager
 import android.app.Application
+import android.os.Build
+import android.os.Process
 import android.util.Log
+import android.webkit.WebView
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -24,6 +28,16 @@ class MelodistMobileApp :
 
     override fun onCreate() {
         super.onCreate()
+        if (isWebProcess()) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                try {
+                    WebView.setDataDirectorySuffix(WEB_PROCESS_SUFFIX)
+                } catch (e: Exception) {
+                    Log.w("MelodistMobileApp", "Failed to set WebView data directory suffix", e)
+                }
+            }
+            return
+        }
         org.melodist.api.ApiLogger.logger = { priority, tag, message, throwable ->
             if (throwable != null) {
                 android.util.Log.println(priority, tag, "$message\n${android.util.Log.getStackTraceString(throwable)}")
@@ -88,8 +102,25 @@ class MelodistMobileApp :
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        if (isWebProcess()) return
         org.melodist.mobile.widget.MelodistWidgetUpdater
             .updateAllWidgets(this)
+    }
+
+    private fun isWebProcess(): Boolean {
+        val processName =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                getProcessName()
+            } else {
+                val pid = Process.myPid()
+                val am = getSystemService(ACTIVITY_SERVICE) as? ActivityManager
+                am?.runningAppProcesses?.firstOrNull { it.pid == pid }?.processName
+            }
+        return processName?.endsWith(":$WEB_PROCESS_SUFFIX") == true
+    }
+
+    companion object {
+        private const val WEB_PROCESS_SUFFIX = "web"
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

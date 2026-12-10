@@ -1,7 +1,10 @@
 package org.melodist.mobile.ui.settings
 
+import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
@@ -114,7 +117,7 @@ import org.melodist.data.AppLifecycleManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.data.MessageInteractCategory
 import org.melodist.mobile.notification.DirectMessageNotifier
-import org.melodist.mobile.ui.components.InAppWebViewScreen
+import org.melodist.mobile.ui.components.InAppWebViewActivity
 import org.melodist.mobile.ui.components.RelationUserPickerSheet
 import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
@@ -194,15 +197,24 @@ fun MessageCenterScreen(
         derivedStateOf { sessionBackAnimatable.value > 0f && sessionBackAnimatable.value < 1f }
     }
 
-    var webViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var renderedWebViewTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
-    if (webViewTarget != null) {
-        renderedWebViewTarget = webViewTarget
-    }
-    val webViewBackAnimatable = remember { Animatable(0f) }
-    var isWebViewPredictiveBackCommit by remember { mutableStateOf(false) }
-    val isWebViewBackDragging by remember {
-        derivedStateOf { webViewBackAnimatable.value > 0f && webViewBackAnimatable.value < 1f }
+    val webViewLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            if (result.resultCode == Activity.RESULT_OK) {
+                val interceptedUrl = result.data?.getStringExtra(InAppWebViewActivity.EXTRA_INTERCEPTED_URL)
+                if (!interceptedUrl.isNullOrBlank()) {
+                    scope.launch {
+                        QqMusicLinkNavigator.openLink(
+                            rawInput = interceptedUrl,
+                            context = context,
+                            apiService = apiService,
+                            callbacks = linkCallbacks,
+                        )
+                    }
+                }
+            }
+        }
+    val openWebPage: (String, String) -> Unit = { url, title ->
+        webViewLauncher.launch(InAppWebViewActivity.createIntent(context, url, title))
     }
     var interactFilter by remember { mutableStateOf(InteractFilter.COMMENT) }
     var showStartChatSheet by remember { mutableStateOf(false) }
@@ -216,14 +228,7 @@ fun MessageCenterScreen(
         }
     }
 
-    LaunchedEffect(webViewTarget) {
-        if (webViewTarget == null && isWebViewPredictiveBackCommit) {
-            isWebViewPredictiveBackCommit = false
-            webViewBackAnimatable.snapTo(0f)
-        }
-    }
-
-    PredictiveBackHandler(enabled = selectedSession != null && webViewTarget == null && isBackHandlerEnabled) { progressFlow ->
+    PredictiveBackHandler(enabled = selectedSession != null && isBackHandlerEnabled) { progressFlow ->
         try {
             progressFlow.collect { backEvent ->
                 val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
@@ -235,21 +240,6 @@ fun MessageCenterScreen(
         } catch (_: CancellationException) {
             isSessionPredictiveBackCommit = false
             sessionBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
-        }
-    }
-
-    PredictiveBackHandler(enabled = webViewTarget != null && isBackHandlerEnabled) { progressFlow ->
-        try {
-            progressFlow.collect { backEvent ->
-                val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
-                webViewBackAnimatable.snapTo(dragRatio)
-            }
-            isWebViewPredictiveBackCommit = true
-            webViewBackAnimatable.animateTo(1f, tween(200, easing = FastOutSlowInEasing))
-            webViewTarget = null
-        } catch (_: CancellationException) {
-            isWebViewPredictiveBackCommit = false
-            webViewBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
         }
     }
 
@@ -295,10 +285,10 @@ fun MessageCenterScreen(
                     .fillMaxSize()
                     .graphicsLayer {
                         val progress =
-                            when {
-                                selectedSession != null && sessionBackAnimatable.value > 0f -> sessionBackAnimatable.value
-                                webViewTarget != null && selectedSession == null && webViewBackAnimatable.value > 0f -> webViewBackAnimatable.value
-                                else -> 0f
+                            if (selectedSession != null && sessionBackAnimatable.value > 0f) {
+                                sessionBackAnimatable.value
+                            } else {
+                                0f
                             }
                         if (progress > 0f) {
                             translationX = -size.width * 0.28f * (1f - progress)
@@ -450,7 +440,7 @@ fun MessageCenterScreen(
                                     emptyText = "暂无官方通知",
                                     apiService = apiService,
                                     linkCallbacks = linkCallbacks,
-                                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                                    onOpenWebPage = openWebPage,
                                     onLongClickNotice = { item ->
                                         if (item.id.isNotBlank()) {
                                             pendingDeleteNotice = null to item
@@ -468,7 +458,7 @@ fun MessageCenterScreen(
                                     isLoading = cacheState.interactLoading,
                                     apiService = apiService,
                                     linkCallbacks = linkCallbacks,
-                                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                                    onOpenWebPage = openWebPage,
                                     onLongClickNotice =
                                         if (interactFilter.category == MessageInteractCategory.COMMENT) {
                                             { item ->
@@ -529,15 +519,12 @@ fun MessageCenterScreen(
                     .fillMaxSize()
                     .graphicsLayer {
                         val progress = sessionBackAnimatable.value
-                        val webProgress = webViewBackAnimatable.value
                         if (progress > 0f) {
                             translationX = size.width * progress
                             val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
                             shape = RoundedCornerShape((cornerFactor * 24).dp)
                             clip = true
                             shadowElevation = (cornerFactor * 16).dp.toPx()
-                        } else if (webViewTarget != null && webProgress > 0f) {
-                            translationX = -size.width * 0.28f * (1f - webProgress)
                         }
                     },
         ) {
@@ -547,72 +534,9 @@ fun MessageCenterScreen(
                     session = activeSession,
                     apiService = apiService,
                     linkCallbacks = linkCallbacks,
-                    onOpenWebPage = { url, title -> webViewTarget = url to title },
+                    onOpenWebPage = openWebPage,
                     onMessageSent = { sessionNeedsSyncOnClose = true },
                     onBack = closeSession,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-        }
-
-        if (webViewTarget != null && isWebViewBackDragging) {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .graphicsLayer {
-                            alpha = 0.22f * (1f - webViewBackAnimatable.value)
-                        }.background(Color.Black),
-            )
-        }
-
-        AnimatedVisibility(
-            visible = webViewTarget != null,
-            enter =
-                slideInHorizontally(
-                    initialOffsetX = { it },
-                    animationSpec = AppMotion.pageSlideSpec(),
-                ),
-            exit =
-                if (isWebViewPredictiveBackCommit) {
-                    ExitTransition.None
-                } else {
-                    slideOutHorizontally(
-                        targetOffsetX = { it },
-                        animationSpec = AppMotion.pageSlideSpec(),
-                    )
-                },
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val progress = webViewBackAnimatable.value
-                        if (progress > 0f) {
-                            translationX = size.width * progress
-                            val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
-                            shape = RoundedCornerShape((cornerFactor * 24).dp)
-                            clip = true
-                            shadowElevation = (cornerFactor * 16).dp.toPx()
-                        }
-                    },
-        ) {
-            val activeTarget = renderedWebViewTarget
-            if (activeTarget != null) {
-                InAppWebViewScreen(
-                    url = activeTarget.first,
-                    initialTitle = activeTarget.second,
-                    onClose = { webViewTarget = null },
-                    onInterceptQqMusicLink = { interceptedUrl ->
-                        webViewTarget = null
-                        scope.launch {
-                            QqMusicLinkNavigator.openLink(
-                                rawInput = interceptedUrl,
-                                context = context,
-                                apiService = apiService,
-                                callbacks = linkCallbacks,
-                            )
-                        }
-                    },
                     modifier = Modifier.fillMaxSize(),
                 )
             }

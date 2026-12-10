@@ -175,6 +175,13 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
 
+        <activity
+            android:name="org.melodist.mobile.ui.components.InAppWebViewActivity"
+            android:exported="false"
+            android:process=":web"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|smallestScreenSize|uiMode"
+            android:windowSoftInputMode="adjustResize" />
+
         <receiver
             android:name="org.melodist.mobile.notification.DirectMessageReplyReceiver"
             android:exported="false" />

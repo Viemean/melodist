@@ -67,6 +67,7 @@ fun InAppWebViewScreen(
     initialTitle: String = "",
     onClose: () -> Unit,
     onInterceptQqMusicLink: (String) -> Unit = {},
+    qqCookies: Map<String, String> = emptyMap(),
     modifier: Modifier = Modifier,
 ) {
     val uriHandler = LocalUriHandler.current
@@ -80,6 +81,7 @@ fun InAppWebViewScreen(
     DisposableEffect(Unit) {
         onDispose {
             webViewRef?.let { wv ->
+                wv.onPause()
                 wv.stopLoading()
                 wv.webChromeClient = null
                 wv.webViewClient = WebViewClient()
@@ -174,7 +176,7 @@ fun InAppWebViewScreen(
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        syncQqMusicCookiesIfAllowed(url)
+                        syncQqMusicCookiesIfAllowed(url, qqCookies)
                         WebView(ctx).apply {
                             val webView = this
                             setBackgroundColor(surfaceColorArgb)
@@ -257,7 +259,7 @@ fun InAppWebViewScreen(
                                                 if (QqMusicLinkNavigator.isRecognizedShareLink(unwrapped)) {
                                                     onInterceptQqMusicLink(unwrapped)
                                                 } else if (unwrapped.startsWith("http", ignoreCase = true)) {
-                                                    syncQqMusicCookiesIfAllowed(unwrapped)
+                                                    syncQqMusicCookiesIfAllowed(unwrapped, qqCookies)
                                                     view?.loadUrl(unwrapped)
                                                 }
                                             }
@@ -311,8 +313,10 @@ fun InAppWebViewScreen(
     }
 }
 
-private fun syncQqMusicCookiesIfAllowed(url: String) {
-    if (!UserSession.isLoggedIn) return
+private fun syncQqMusicCookiesIfAllowed(
+    url: String,
+    providedCookies: Map<String, String> = emptyMap(),
+) {
     val host =
         runCatching {
             Uri
@@ -323,21 +327,26 @@ private fun syncQqMusicCookiesIfAllowed(url: String) {
         }.getOrDefault("")
     if (host != "qq.com" && !host.endsWith(".qq.com")) return
 
-    val profile = UserSession.profile
     val mergedCookies = linkedMapOf<String, String>()
-    mergedCookies.putAll(profile.cookies)
-    if (profile.uin.isNotBlank()) {
-        mergedCookies.putIfAbsent("uin", profile.uin)
-        mergedCookies.putIfAbsent("qqmusic_uin", profile.uin)
+    if (providedCookies.isNotEmpty()) {
+        mergedCookies.putAll(providedCookies)
+    } else if (UserSession.isLoggedIn) {
+        val profile = UserSession.profile
+        mergedCookies.putAll(profile.cookies)
+        if (profile.uin.isNotBlank()) {
+            mergedCookies.putIfAbsent("uin", profile.uin)
+            mergedCookies.putIfAbsent("qqmusic_uin", profile.uin)
+        }
+        if (profile.musicKey.isNotBlank()) {
+            mergedCookies.putIfAbsent("qm_keyst", profile.musicKey)
+            mergedCookies.putIfAbsent("qqmusic_key", profile.musicKey)
+            mergedCookies.putIfAbsent("musickey", profile.musicKey)
+        }
+        if (profile.encryptedUin.isNotBlank()) {
+            mergedCookies.putIfAbsent("euin", profile.encryptedUin)
+        }
     }
-    if (profile.musicKey.isNotBlank()) {
-        mergedCookies.putIfAbsent("qm_keyst", profile.musicKey)
-        mergedCookies.putIfAbsent("qqmusic_key", profile.musicKey)
-        mergedCookies.putIfAbsent("musickey", profile.musicKey)
-    }
-    if (profile.encryptedUin.isNotBlank()) {
-        mergedCookies.putIfAbsent("euin", profile.encryptedUin)
-    }
+    if (mergedCookies.isEmpty()) return
 
     val cookieManager = CookieManager.getInstance()
     cookieManager.setAcceptCookie(true)
