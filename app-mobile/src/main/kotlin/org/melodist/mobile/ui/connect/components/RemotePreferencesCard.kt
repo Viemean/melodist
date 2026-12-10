@@ -35,6 +35,8 @@ fun RemotePreferencesCard(
     remoteControlMode: RemoteControlMode,
     localMute: Boolean,
     tvOfflineProxy: Boolean,
+    isReceiverModeEnabled: Boolean,
+    onToggleReceiverMode: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -197,6 +199,28 @@ fun RemotePreferencesCard(
                 Switch(
                     checked = tvOfflineProxy,
                     onCheckedChange = { MobileConnectManager.setTvOfflineProxy(it) },
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // 被控模式开关
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("被控模式", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                    Text(
+                        "允许其他 Melodist 设备控制本机",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = isReceiverModeEnabled,
+                    onCheckedChange = onToggleReceiverMode,
                 )
             }
         }

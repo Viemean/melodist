@@ -151,11 +151,11 @@ object MobileConnectManager {
     private var appContext: Context? = null
 
     val isTvOnline: Boolean
-        get() = !_isReceiverModeEnabled.value && connectionState.value is MobileConnectionState.Paired
+        get() = _receiverConnectedDevice.value == null && connectionState.value is MobileConnectionState.Paired
 
     private val isDlnaTakeoverActive: Boolean
         get() =
-            !_isReceiverModeEnabled.value &&
+            _receiverConnectedDevice.value == null &&
                 remoteControlMode.value == RemoteControlMode.TAKEOVER &&
                 _activeControlTarget.value is ActiveControlTarget.Dlna &&
                 DlnaCastManager.isCasting.value
@@ -265,10 +265,28 @@ object MobileConnectManager {
             receiver.qrBitmap.collect { _receiverQrBitmap.value = it }
         }
         scope.launch {
-            receiver.connectedController.collect { _receiverConnectedDevice.value = it }
+            receiver.connectedController.collect { controller ->
+                _receiverConnectedDevice.value = controller
+                if (controller != null) {
+                    // 仅当真正被其他设备连入接管时，才断开本机已有的对外远控连接
+                    queueBatchSyncJob?.cancel()
+                    autoConnectJob?.cancel()
+                    connectClient?.disconnectAll()
+                    _tvPlayerState.value = null
+                    _activeControlTarget.value = ActiveControlTarget.None
+                    if (PlaybackManager.isRemoteActive.value) {
+                        PlaybackManager.setRemoteActive(false, null)
+                        PlaybackManager.clearRemotePlayback()
+                    }
+                    PlaybackManager.setVolume(1f)
+                }
+            }
         }
         scope.launch {
             receiver.pendingPair.collect { _receiverPendingPair.value = it }
+        }
+        if (storage.isReceiverModeEnabled()) {
+            receiver.start()
         }
         scope.launch {
             nsd.discoveredDevices.collect { _discoveredDevices.value = it }
@@ -326,7 +344,11 @@ object MobileConnectManager {
                 DlnaCastManager.isPlaying,
             ) { target, mode, dlnaDev, dlnaSong, dlnaPlaying ->
                 DlnaTakeoverSnapshot(
-                    isActive = !_isReceiverModeEnabled.value && mode == RemoteControlMode.TAKEOVER && target is ActiveControlTarget.Dlna && dlnaDev != null,
+                    isActive =
+                        _receiverConnectedDevice.value == null &&
+                            mode == RemoteControlMode.TAKEOVER &&
+                            target is ActiveControlTarget.Dlna &&
+                            dlnaDev != null,
                     deviceName = dlnaDev?.name,
                     song = dlnaSong,
                     isPlaying = dlnaPlaying,
@@ -1063,17 +1085,8 @@ object MobileConnectManager {
 
     fun setReceiverModeEnabled(enabled: Boolean) {
         val receiver = receiverController ?: return
+        storageManager?.setReceiverModeEnabled(enabled)
         if (enabled) {
-            queueBatchSyncJob?.cancel()
-            autoConnectJob?.cancel()
-            connectClient?.disconnectAll()
-            _tvPlayerState.value = null
-            _activeControlTarget.value = ActiveControlTarget.None
-            if (PlaybackManager.isRemoteActive.value) {
-                PlaybackManager.setRemoteActive(false, null)
-                PlaybackManager.clearRemotePlayback()
-            }
-            PlaybackManager.setVolume(1f)
             receiver.start()
         } else {
             receiver.stop()

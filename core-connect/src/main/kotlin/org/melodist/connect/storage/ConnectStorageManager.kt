@@ -176,6 +176,12 @@ class ConnectStorageManager(
         _tvOfflineProxyFlow.value = enabled
     }
 
+    fun isReceiverModeEnabled(): Boolean = prefs.getBoolean(KEY_RECEIVER_MODE, false)
+
+    fun setReceiverModeEnabled(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_RECEIVER_MODE, enabled).apply()
+    }
+
     /**
      * 持久化并更新当前远程控制模式。
      *
@@ -255,6 +261,7 @@ class ConnectStorageManager(
         private const val KEY_PAIRED_DEVICES = "paired_devices_json"
         private const val KEY_LOCAL_MUTE = "local_mute"
         private const val KEY_TV_OFFLINE_PROXY = "tv_offline_proxy"
+        private const val KEY_RECEIVER_MODE = "mobile_receiver_mode"
         private const val KEY_REMOTE_CONTROL_MODE = "remote_control_mode"
         private const val KEY_CUSTOM_TV_IP = "custom_tv_ip"
         private const val KEY_LAST_CONNECTED_DEVICE = "last_connected_device"

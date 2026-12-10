@@ -75,7 +75,7 @@ fun RemoteConnectDialogs(
         var manualHost by remember(manualHostPrefill) { mutableStateOf(manualHostPrefill) }
         var manualPin by remember { mutableStateOf("") }
         val trimmedHost = manualHost.trim()
-        val isManualPinValid = manualPin.isBlank() || manualPin.length == 6
+        val isManualPinValid = manualPin.length == 6
         val isManualHostValid = trimmedHost.isNotBlank()
 
         AlertDialog(
@@ -86,7 +86,8 @@ fun RemoteConnectDialogs(
                     OutlinedTextField(
                         value = manualHost,
                         onValueChange = { manualHost = it },
-                        label = { Text("设备 IP 地址 (例如 192.168.1.100 或 192.168.1.100:8765)") },
+                        label = { Text("设备 IP") },
+                        placeholder = { Text("192.168.1.100") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
@@ -96,7 +97,7 @@ fun RemoteConnectDialogs(
                             val digits = input.filter { it.isDigit() }
                             if (digits.length <= 6) manualPin = digits
                         },
-                        label = { Text("6位配对码 (选填)") },
+                        label = { Text("6位配对码") },
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         modifier = Modifier.fillMaxWidth(),

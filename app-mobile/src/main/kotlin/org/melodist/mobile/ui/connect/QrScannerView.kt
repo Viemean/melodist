@@ -2,26 +2,57 @@ package org.melodist.mobile.ui.connect
 
 import android.graphics.BitmapFactory
 import android.net.Uri
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
 import android.view.ViewGroup
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageProxy
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
-import androidx.compose.animation.core.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.FlashlightOff
+import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -29,9 +60,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,8 +79,12 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.delay
 import org.melodist.connect.util.QrCodeUtils
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @Composable
 fun QrScannerDialog(
@@ -52,7 +92,6 @@ fun QrScannerDialog(
     onQrDecoded: (String) -> Unit,
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     var hasCameraPermission by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(context, android.Manifest.permission.CAMERA) ==
@@ -70,6 +109,20 @@ fun QrScannerDialog(
     LaunchedEffect(Unit) {
         if (!hasCameraPermission) {
             permissionLauncher.launch(android.Manifest.permission.CAMERA)
+        }
+    }
+
+    var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var currentZoomRatio by remember { mutableFloatStateOf(1f) }
+    var maxZoomRatio by remember { mutableFloatStateOf(1f) }
+    var hasFlashUnit by remember { mutableStateOf(false) }
+    var isTorchOn by remember { mutableStateOf(false) }
+    var focusIndicatorPos by remember { mutableStateOf<Offset?>(null) }
+
+    LaunchedEffect(focusIndicatorPos) {
+        if (focusIndicatorPos != null) {
+            delay(850)
+            focusIndicatorPos = null
         }
     }
 
@@ -115,6 +168,19 @@ fun QrScannerDialog(
             if (hasCameraPermission) {
                 CameraPreviewView(
                     modifier = Modifier.fillMaxSize(),
+                    onCameraBound = { camera ->
+                        cameraRef = camera
+                        hasFlashUnit = camera.cameraInfo.hasFlashUnit()
+                        val zState = camera.cameraInfo.zoomState.value
+                        maxZoomRatio = zState?.maxZoomRatio ?: 1f
+                        currentZoomRatio = zState?.zoomRatio ?: 1f
+                    },
+                    onZoomChanged = { ratio ->
+                        currentZoomRatio = ratio
+                    },
+                    onTapFocus = { pos ->
+                        focusIndicatorPos = pos
+                    },
                     onQrScanned = { result ->
                         onQrDecoded(result)
                         onDismissRequest()
@@ -131,7 +197,7 @@ fun QrScannerDialog(
                         modifier = Modifier.padding(32.dp),
                     ) {
                         Text(
-                            text = "需要相机权限以扫描 TV 端二维码",
+                            text = "需要相机权限以扫描设备二维码",
                             color = Color.White,
                             style = MaterialTheme.typography.bodyLarge,
                         )
@@ -142,11 +208,39 @@ fun QrScannerDialog(
                 }
             }
 
-            // 扫描框取景装饰层
-            ScannerOverlay(
+            // 现代极简圆角取景框
+            ModernScannerOverlay(
                 modifier = Modifier.fillMaxSize(),
             )
 
+            // 点击对焦圆环反馈
+            val density = LocalDensity.current
+            AnimatedVisibility(
+                visible = focusIndicatorPos != null,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                focusIndicatorPos?.let { pos ->
+                    val halfSizePx = with(density) { 28.dp.toPx() }
+                    Canvas(
+                        modifier =
+                            Modifier
+                                .offset {
+                                    IntOffset(
+                                        (pos.x - halfSizePx).roundToInt(),
+                                        (pos.y - halfSizePx).roundToInt(),
+                                    )
+                                }.size(56.dp),
+                    ) {
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.9f),
+                            style = Stroke(width = 1.8.dp.toPx()),
+                        )
+                    }
+                }
+            }
+
+            // 顶栏：关闭按钮 + 简洁标题
             Row(
                 modifier =
                     Modifier
@@ -160,44 +254,96 @@ fun QrScannerDialog(
                     onClick = onDismissRequest,
                     modifier =
                         Modifier
-                            .size(42.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), CircleShape),
+                            .size(40.dp)
+                            .background(Color.Black.copy(alpha = 0.45f), CircleShape),
                 ) {
                     Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = Color.White)
                 }
 
                 Text(
-                    text = "对准 TV 屏幕二维码",
+                    text = "扫码连接",
                     color = Color.White,
-                    fontWeight = FontWeight.Bold,
+                    fontWeight = FontWeight.SemiBold,
                     fontSize = 16.sp,
                 )
 
-                Spacer(modifier = Modifier.size(42.dp))
+                Spacer(modifier = Modifier.size(40.dp))
             }
 
+            // 底部：快捷变焦胶囊 + 相册 / 手电筒操作栏
             Column(
                 modifier =
                     Modifier
                         .align(Alignment.BottomCenter)
                         .navigationBarsPadding()
-                        .padding(bottom = 32.dp),
+                        .padding(bottom = 36.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                Text(
-                    text = "将电视屏幕上的二维码置于框内即可自动识别",
-                    color = Color.White.copy(alpha = 0.8f),
-                    fontSize = 13.sp,
-                )
-                OutlinedButton(
-                    onClick = { pickImageLauncher.launch("image/*") },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                if (hasCameraPermission && maxZoomRatio > 1.2f) {
+                    val zoomPresets =
+                        remember(maxZoomRatio) {
+                            buildList {
+                                add(1f)
+                                if (maxZoomRatio >= 2f) add(2f)
+                                if (maxZoomRatio >= 3f) add(3f)
+                            }
+                        }
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = Color.Black.copy(alpha = 0.5f),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            zoomPresets.forEach { preset ->
+                                val isSelected = abs(currentZoomRatio - preset) < 0.25f
+                                Surface(
+                                    onClick = {
+                                        val clamped = preset.coerceAtMost(maxZoomRatio)
+                                        cameraRef?.cameraControl?.setZoomRatio(clamped)
+                                        currentZoomRatio = clamped
+                                    },
+                                    shape = CircleShape,
+                                    color = if (isSelected) Color.White else Color.Transparent,
+                                ) {
+                                    Text(
+                                        text = "${preset.toInt()}x",
+                                        color = if (isSelected) Color.Black else Color.White.copy(alpha = 0.85f),
+                                        fontSize = 12.sp,
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(36.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Rounded.Image, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("从相册选择照片")
+                    ScannerActionCircle(
+                        icon = Icons.Rounded.Image,
+                        label = "相册",
+                        active = false,
+                        onClick = { pickImageLauncher.launch("image/*") },
+                    )
+                    if (hasCameraPermission && hasFlashUnit) {
+                        ScannerActionCircle(
+                            icon = if (isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                            label = if (isTorchOn) "关闭照明" else "轻触照亮",
+                            active = isTorchOn,
+                            onClick = {
+                                val next = !isTorchOn
+                                isTorchOn = next
+                                cameraRef?.cameraControl?.enableTorch(next)
+                            },
+                        )
+                    }
                 }
             }
         }
@@ -205,13 +351,56 @@ fun QrScannerDialog(
 }
 
 @Composable
+private fun ScannerActionCircle(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Surface(
+            onClick = onClick,
+            shape = CircleShape,
+            color = if (active) Color.White else Color.Black.copy(alpha = 0.5f),
+            modifier = Modifier.size(48.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = if (active) Color.Black else Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.85f),
+            fontSize = 12.sp,
+        )
+    }
+}
+
+@Composable
 private fun CameraPreviewView(
     modifier: Modifier = Modifier,
+    onCameraBound: (Camera) -> Unit,
+    onZoomChanged: (Float) -> Unit,
+    onTapFocus: (Offset) -> Unit,
     onQrScanned: (String) -> Unit,
 ) {
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var isScanned by remember { mutableStateOf(false) }
+    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            cameraExecutor.shutdown()
+        }
+    }
 
     AndroidView(
         modifier = modifier,
@@ -223,11 +412,48 @@ private fun CameraPreviewView(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT,
                         )
+                    scaleType = PreviewView.ScaleType.FILL_CENTER
                 }
 
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-            val cameraExecutor = Executors.newSingleThreadExecutor()
+            var boundCamera: Camera? = null
 
+            val scaleDetector =
+                ScaleGestureDetector(
+                    ctx,
+                    object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                        override fun onScale(detector: ScaleGestureDetector): Boolean {
+                            val camera = boundCamera ?: return false
+                            val zoomState = camera.cameraInfo.zoomState.value ?: return false
+                            val nextRatio =
+                                (zoomState.zoomRatio * detector.scaleFactor)
+                                    .coerceIn(zoomState.minZoomRatio, zoomState.maxZoomRatio)
+                            camera.cameraControl.setZoomRatio(nextRatio)
+                            onZoomChanged(nextRatio)
+                            return true
+                        }
+                    },
+                )
+
+            previewView.setOnTouchListener { view, event ->
+                scaleDetector.onTouchEvent(event)
+                if (!scaleDetector.isInProgress && event.action == MotionEvent.ACTION_UP) {
+                    val camera = boundCamera
+                    if (camera != null) {
+                        val point = previewView.meteringPointFactory.createPoint(event.x, event.y)
+                        val action =
+                            FocusMeteringAction
+                                .Builder(point, FocusMeteringAction.FLAG_AF)
+                                .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                .build()
+                        camera.cameraControl.startFocusAndMetering(action)
+                        onTapFocus(Offset(event.x, event.y))
+                    }
+                    view.performClick()
+                }
+                true
+            }
+
+            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
                 val cameraProvider = cameraProviderFuture.get()
 
@@ -262,12 +488,32 @@ private fun CameraPreviewView(
 
                 try {
                     cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        CameraSelector.DEFAULT_BACK_CAMERA,
-                        preview,
-                        imageAnalysis,
-                    )
+                    val camera =
+                        cameraProvider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            imageAnalysis,
+                        )
+                    boundCamera = camera
+                    onCameraBound(camera)
+
+                    // 自动触发一次中心区域对焦，加速远距离二维码识别
+                    previewView.post {
+                        if (previewView.width > 0 && previewView.height > 0) {
+                            val centerPoint =
+                                previewView.meteringPointFactory.createPoint(
+                                    previewView.width / 2f,
+                                    previewView.height / 2f,
+                                )
+                            val action =
+                                FocusMeteringAction
+                                    .Builder(centerPoint, FocusMeteringAction.FLAG_AF)
+                                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                                    .build()
+                            camera.cameraControl.startFocusAndMetering(action)
+                        }
+                    }
                 } catch (e: Exception) {
                     android.util.Log.e("QrScannerView", "Failed to bind camera preview lifecycle", e)
                 }
@@ -313,75 +559,83 @@ private fun decodeImageProxy(
 }
 
 @Composable
-private fun ScannerOverlay(modifier: Modifier = Modifier) {
-    val infiniteTransition = rememberInfiniteTransition(label = "scan_line")
-    val lineOffset by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(durationMillis = 2000, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-        label = "line_offset",
-    )
-
-    Canvas(modifier = modifier) {
-        val scanBoxSize = size.minDimension * 0.7f
+private fun ModernScannerOverlay(modifier: Modifier = Modifier) {
+    Canvas(
+        modifier = modifier.graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen },
+    ) {
+        val scanBoxSize = size.minDimension * 0.68f
         val left = (size.width - scanBoxSize) / 2f
         val top = (size.height - scanBoxSize) / 2f
+        val cornerRadiusPx = 24.dp.toPx()
 
-        // 绘制扫描框四周的半透明遮罩
+        // 柔和半透明遮罩
         drawRect(
-            color = Color.Black.copy(alpha = 0.55f),
+            color = Color.Black.copy(alpha = 0.45f),
             size = size,
         )
 
+        // 镂空圆角取景窗
         drawRoundRect(
             color = Color.Transparent,
             topLeft = Offset(left, top),
             size = Size(scanBoxSize, scanBoxSize),
-            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
+            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
             blendMode = BlendMode.Clear,
         )
 
-        // 扫描框边框
+        // 极简柔和白边
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.6f),
+            color = Color.White.copy(alpha = 0.3f),
             topLeft = Offset(left, top),
             size = Size(scanBoxSize, scanBoxSize),
-            cornerRadius = CornerRadius(16.dp.toPx(), 16.dp.toPx()),
-            style = Stroke(width = 2.dp.toPx()),
+            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
+            style = Stroke(width = 1.dp.toPx()),
         )
 
-        // 四角加粗点缀
-        val cornerLen = 24.dp.toPx()
-        val cornerWidth = 4.dp.toPx()
-        val accentColor = Color(0xFF00E5FF)
+        // 四角柔和圆弧指示（Google Lens 风格）
+        val arcSize = Size(cornerRadiusPx * 2f, cornerRadiusPx * 2f)
+        val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+        val arcColor = Color.White
 
-        // 左上角
-        drawLine(accentColor, Offset(left, top), Offset(left + cornerLen, top), cornerWidth)
-        drawLine(accentColor, Offset(left, top), Offset(left, top + cornerLen), cornerWidth)
-
-        // 右上角
-        drawLine(accentColor, Offset(left + scanBoxSize, top), Offset(left + scanBoxSize - cornerLen, top), cornerWidth)
-        drawLine(accentColor, Offset(left + scanBoxSize, top), Offset(left + scanBoxSize, top + cornerLen), cornerWidth)
-
-        // 左下角
-        drawLine(accentColor, Offset(left, top + scanBoxSize), Offset(left + cornerLen, top + scanBoxSize), cornerWidth)
-        drawLine(accentColor, Offset(left, top + scanBoxSize), Offset(left, top + scanBoxSize - cornerLen), cornerWidth)
-
-        // 右下角
-        drawLine(accentColor, Offset(left + scanBoxSize, top + scanBoxSize), Offset(left + scanBoxSize - cornerLen, top + scanBoxSize), cornerWidth)
-        drawLine(accentColor, Offset(left + scanBoxSize, top + scanBoxSize), Offset(left + scanBoxSize, top + scanBoxSize - cornerLen), cornerWidth)
-
-        // 动态扫描线
-        val currentLineY = top + (scanBoxSize * lineOffset)
-        drawLine(
-            color = accentColor.copy(alpha = 0.85f),
-            start = Offset(left + 8.dp.toPx(), currentLineY),
-            end = Offset(left + scanBoxSize - 8.dp.toPx(), currentLineY),
-            strokeWidth = 3.dp.toPx(),
+        // 左上
+        drawArc(
+            color = arcColor,
+            startAngle = 180f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(left, top),
+            size = arcSize,
+            style = stroke,
+        )
+        // 右上
+        drawArc(
+            color = arcColor,
+            startAngle = 270f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(left + scanBoxSize - cornerRadiusPx * 2f, top),
+            size = arcSize,
+            style = stroke,
+        )
+        // 右下
+        drawArc(
+            color = arcColor,
+            startAngle = 0f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(left + scanBoxSize - cornerRadiusPx * 2f, top + scanBoxSize - cornerRadiusPx * 2f),
+            size = arcSize,
+            style = stroke,
+        )
+        // 左下
+        drawArc(
+            color = arcColor,
+            startAngle = 90f,
+            sweepAngle = 90f,
+            useCenter = false,
+            topLeft = Offset(left, top + scanBoxSize - cornerRadiusPx * 2f),
+            size = arcSize,
+            style = stroke,
         )
     }
 }

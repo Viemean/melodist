@@ -214,9 +214,6 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
                 dlnaPositionMs = dlnaPositionMs,
                 dlnaDurationMs = dlnaDurationMs,
                 dlnaVolumePercent = dlnaVolumePercent,
-                onToggleReceiverMode = { enabled ->
-                    MobileConnectManager.setReceiverModeEnabled(enabled)
-                },
                 onRefreshReceiverPin = { MobileConnectManager.refreshReceiverPinCode() },
                 onAcceptReceiverPair = { MobileConnectManager.acceptReceiverPairRequest(it) },
                 onRejectReceiverPair = { MobileConnectManager.rejectReceiverPairRequest(it) },
@@ -250,6 +247,10 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
                 remoteControlMode = remoteControlMode,
                 localMute = localMute,
                 tvOfflineProxy = tvOfflineProxy,
+                isReceiverModeEnabled = isReceiverModeEnabled,
+                onToggleReceiverMode = { enabled ->
+                    MobileConnectManager.setReceiverModeEnabled(enabled)
+                },
             )
         }
 

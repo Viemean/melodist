@@ -104,16 +104,23 @@ fun LazyListScope.remoteDeviceListSection(
         }
     }
 
-    // 附近发现的 Melodist Connect 设备列表
-    if (discoveredDevices.isNotEmpty()) {
+    // 附近发现的未配对 Melodist Connect 设备列表（已配对设备统一在下方配对历史中展示，避免重复）
+    val unpairedDiscoveredDevices =
+        discoveredDevices.filter { discovered ->
+            pairedDevices.none { paired ->
+                paired.id == discovered.id ||
+                    (paired.host.isNotBlank() && paired.host == discovered.host && paired.port == discovered.port)
+            }
+        }
+    if (unpairedDiscoveredDevices.isNotEmpty()) {
         item {
             Text(
-                text = "发现附近设备 (${discoveredDevices.size})",
+                text = "发现附近设备 (${unpairedDiscoveredDevices.size})",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.secondary,
             )
         }
-        items(discoveredDevices, key = { it.id }) { device ->
+        items(unpairedDiscoveredDevices, key = { it.id }) { device ->
             val sessionState = sessionsState[device.id]
             val isConnected = sessionState is MobileConnectionState.Paired
             val isActive = isConnected && activeControlTarget is ActiveControlTarget.Connect && activeControlTarget.deviceId == device.id

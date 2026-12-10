@@ -46,7 +46,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -55,7 +54,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
@@ -69,7 +67,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -116,7 +113,6 @@ fun RemotePlaybackControlCard(
     dlnaPositionMs: Long,
     dlnaDurationMs: Long,
     dlnaVolumePercent: Int?,
-    onToggleReceiverMode: (Boolean) -> Unit,
     onRefreshReceiverPin: () -> Unit,
     onAcceptReceiverPair: (String) -> Unit,
     onRejectReceiverPair: (String) -> Unit,
@@ -156,45 +152,7 @@ fun RemotePlaybackControlCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            // 顶部模式条：被控模式开关（默认关闭）
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text =
-                        when {
-                            isReceiverModeEnabled -> "被控模式（等待其他设备连接）"
-                            totalStandbyCount > 1 -> "设备列表 ($totalStandbyCount)"
-                            else -> "远程控制中心"
-                        },
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = "被控模式",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Switch(
-                        checked = isReceiverModeEnabled,
-                        onCheckedChange = onToggleReceiverMode,
-                        modifier = Modifier.scale(0.82f),
-                    )
-                }
-            }
-
             if (isReceiverModeEnabled) {
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 RemoteReceiverPanel(
                     localDeviceName = receiverLocalDeviceName,
                     localIp = receiverLocalIp,
