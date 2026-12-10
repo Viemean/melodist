@@ -240,7 +240,7 @@ fun QrScannerDialog(
                 }
             }
 
-            // 顶栏：关闭按钮 + 简洁标题
+            // 顶栏：关闭按钮与标题
             Row(
                 modifier =
                     Modifier
@@ -568,7 +568,7 @@ private fun ModernScannerOverlay(modifier: Modifier = Modifier) {
         val top = (size.height - scanBoxSize) / 2f
         val cornerRadiusPx = 24.dp.toPx()
 
-        // 柔和半透明遮罩
+        // 半透明遮罩
         drawRect(
             color = Color.Black.copy(alpha = 0.45f),
             size = size,
@@ -583,7 +583,7 @@ private fun ModernScannerOverlay(modifier: Modifier = Modifier) {
             blendMode = BlendMode.Clear,
         )
 
-        // 极简柔和白边
+        // 取景框边框
         drawRoundRect(
             color = Color.White.copy(alpha = 0.3f),
             topLeft = Offset(left, top),
@@ -592,7 +592,7 @@ private fun ModernScannerOverlay(modifier: Modifier = Modifier) {
             style = Stroke(width = 1.dp.toPx()),
         )
 
-        // 四角柔和圆弧指示（Google Lens 风格）
+        // 四角圆弧指示
         val arcSize = Size(cornerRadiusPx * 2f, cornerRadiusPx * 2f)
         val stroke = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
         val arcColor = Color.White

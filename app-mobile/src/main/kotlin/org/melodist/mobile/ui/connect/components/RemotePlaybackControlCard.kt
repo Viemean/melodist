@@ -166,7 +166,7 @@ fun RemotePlaybackControlCard(
                     onRejectPair = onRejectReceiverPair,
                 )
             } else {
-                // 多设备待命胶囊栏（同时存在多台设备或存在 DLNA 投屏时展示，方便一键切换）
+                // 多设备待命胶囊栏
                 if (totalStandbyCount > 1 || (standbyConnectDevices.isNotEmpty() && dlnaDevice != null)) {
                     LazyRow(
                         modifier = Modifier.fillMaxWidth(),

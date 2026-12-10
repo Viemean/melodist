@@ -320,7 +320,6 @@ fun AlbumDetailScreen(
                     CommonSongList(
                         songs = songs,
                         state = listState,
-                        themeSongMids = albumDetail?.themeSongMids.orEmpty(),
                         sectionHeaderProvider = discSectionProvider,
                         contentPadding =
                             PaddingValues(

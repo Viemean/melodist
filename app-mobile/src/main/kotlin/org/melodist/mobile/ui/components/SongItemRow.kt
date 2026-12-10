@@ -59,7 +59,6 @@ fun SongItemRow(
     showLocalBadge: Boolean = true,
     showWebDavBadge: Boolean = true,
     showQualityBadge: Boolean = false,
-    isThemeSong: Boolean = false,
     isMultiSelectMode: Boolean = false,
     isSelected: Boolean = false,
     onClick: () -> Unit,
@@ -193,22 +192,6 @@ fun SongItemRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
                 )
-                if (isThemeSong) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                    ) {
-                        Text(
-                            text = "主打",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
-                        )
-                    }
-                }
                 if (showQualityBadge) {
                     Spacer(modifier = Modifier.width(6.dp))
                     QualityTierBadge(tier = song.currentTier)

@@ -104,7 +104,7 @@ fun LazyListScope.remoteDeviceListSection(
         }
     }
 
-    // 附近发现的未配对 Melodist Connect 设备列表（已配对设备统一在下方配对历史中展示，避免重复）
+    // 附近发现的未配对 Melodist Connect 设备列表
     val unpairedDiscoveredDevices =
         discoveredDevices.filter { discovered ->
             pairedDevices.none { paired ->
