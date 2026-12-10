@@ -13,12 +13,7 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class MusicApiService(
-    internal val client: OkHttpClient =
-        OkHttpClient
-            .Builder()
-            .connectTimeout(12, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
-            .build(),
+    internal val client: OkHttpClient = defaultClient,
 ) {
     internal val loginApiService: LoginApiService by lazy {
         LoginApiService(
@@ -32,6 +27,13 @@ class MusicApiService(
     }
 
     companion object {
+        private val defaultClient: OkHttpClient by lazy {
+            OkHttpClient
+                .Builder()
+                .connectTimeout(12, TimeUnit.SECONDS)
+                .readTimeout(12, TimeUnit.SECONDS)
+                .build()
+        }
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private val FORM_MEDIA_TYPE = "application/x-www-form-urlencoded".toMediaType()
         private const val API_ENDPOINT = "https://u.y.qq.com/cgi-bin/musicu.fcg"
