@@ -29,6 +29,7 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -591,6 +592,22 @@ fun PlaylistDetailScreen(
                         }
                     },
                     actions = {
+                        if (playlist.isMyFavorite && !favoriteCategories.isEmpty) {
+                            IconButton(
+                                onClick = { showAllFavCategoriesSheet = true },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Tune,
+                                    contentDescription = "分类筛选",
+                                    tint =
+                                        if (selectedFavCategory != null) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                )
+                            }
+                        }
                         if (canFavorite) {
                             IconButton(
                                 onClick = {
@@ -877,7 +894,13 @@ fun PlaylistDetailScreen(
                                                 if (currentPlaylist.creator.isNotBlank()) {
                                                     add(currentPlaylist.creator)
                                                 }
-                                                add("${totalCount}首歌曲")
+                                                val activeCategory = selectedFavCategory
+                                                if (playlist.isMyFavorite && activeCategory != null) {
+                                                    add("${displayedSongs.size}首歌曲")
+                                                    add(activeCategory.title)
+                                                } else {
+                                                    add("${totalCount}首歌曲")
+                                                }
                                             }.joinToString(" · ")
 
                                         Text(
@@ -993,19 +1016,6 @@ fun PlaylistDetailScreen(
                                         Text("随机播放")
                                     }
                                 }
-                            }
-                        }
-
-                        if (playlist.isMyFavorite && !favoriteCategories.isEmpty) {
-                            item(key = "fav_category_filter_bar") {
-                                FavoriteCategoryFilterBar(
-                                    categories = favoriteCategories,
-                                    selectedFolder = selectedFavCategory,
-                                    totalSongCount = songs.size,
-                                    onSelectFolder = { selectedFavCategory = it },
-                                    onOpenAllCategories = { showAllFavCategoriesSheet = true },
-                                    modifier = Modifier.padding(bottom = 8.dp),
-                                )
                             }
                         }
                     },

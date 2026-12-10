@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -12,16 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.SheetValue
@@ -37,8 +30,6 @@ import androidx.compose.ui.unit.dp
 import org.melodist.model.FavoriteCategoryFolder
 import org.melodist.model.FavoriteCategoryResult
 import java.util.Locale
-
-private val DEFAULT_SUGGEST_CATEGORY_KEYS = setOf("3", "4", "7")
 
 private val GENRE_ZH_MAP: Map<String, String> =
     mapOf(
@@ -112,85 +103,6 @@ private fun isSameFolder(
     a: FavoriteCategoryFolder?,
     b: FavoriteCategoryFolder,
 ): Boolean = a != null && a.id == b.id && a.categoryKey == b.categoryKey && a.title == b.title
-
-@Composable
-fun FavoriteCategoryFilterBar(
-    categories: FavoriteCategoryResult,
-    selectedFolder: FavoriteCategoryFolder?,
-    totalSongCount: Int,
-    onSelectFolder: (FavoriteCategoryFolder?) -> Unit,
-    onOpenAllCategories: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    if (categories.isEmpty) return
-
-    val quickFolders =
-        remember(categories, selectedFolder) {
-            val suggestFolders =
-                categories.tabs
-                    .find { it.key == "t_Suggest" }
-                    ?.folders
-                    ?.filter { folder ->
-                        !folder.title.startsWith("红心足迹") &&
-                            (
-                                folder.categoryKey in DEFAULT_SUGGEST_CATEGORY_KEYS ||
-                                    folder.title.contains("近期常听") ||
-                                    folder.title.contains("好久没听") ||
-                                    folder.title.contains("曾经")
-                            )
-                    }?.take(3)
-                    .orEmpty()
-
-            if (selectedFolder != null && suggestFolders.none { isSameFolder(selectedFolder, it) }) {
-                listOf(selectedFolder) + suggestFolders
-            } else {
-                suggestFolders
-            }
-        }
-
-    LazyRow(
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(horizontal = 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item(key = "fav_cat_all") {
-            FilterChip(
-                selected = selectedFolder == null,
-                onClick = { onSelectFolder(null) },
-                label = { Text("全部 ($totalSongCount)") },
-            )
-        }
-
-        item(key = "fav_cat_more") {
-            FilterChip(
-                selected = false,
-                onClick = onOpenAllCategories,
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Tune,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                },
-                label = { Text("分类") },
-            )
-        }
-
-        items(
-            items = quickFolders,
-            key = { "${it.categoryKey}_${it.id}_${it.title}" },
-        ) { folder ->
-            val isSelected = isSameFolder(selectedFolder, folder)
-            val displayTitle = formatFolderTitle(folder)
-            FilterChip(
-                selected = isSelected,
-                onClick = { onSelectFolder(if (isSelected) null else folder) },
-                label = { Text("$displayTitle (${folder.songIds.size})") },
-            )
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
