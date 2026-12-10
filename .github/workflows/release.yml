@@ -13,15 +13,16 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: melodist-build-queue
+  group: melodist-build-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   determine-targets:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       build_tv: ${{ steps.targets.outputs.build_tv }}
       build_mobile: ${{ steps.targets.outputs.build_mobile }}
@@ -31,7 +32,7 @@ jobs:
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           fetch-tags: true
@@ -67,20 +68,21 @@ jobs:
     needs: determine-targets
     if: needs.determine-targets.outputs.build_tv == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Cache Android NDK 30
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_HOME }}/ndk/30.0.16248370
           key: android-ndk-30.0.16248370
@@ -91,10 +93,10 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           dependency-graph: disabled
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
@@ -147,7 +149,7 @@ jobs:
           fi
 
       - name: Upload TV Intermediate Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tv-apks
           path: tv-assets/*
@@ -158,20 +160,21 @@ jobs:
     needs: determine-targets
     if: needs.determine-targets.outputs.build_mobile == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout Repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v5
+        uses: actions/setup-java@v6
         with:
           distribution: 'temurin'
           java-version: '21'
 
       - name: Cache Android NDK 30
         id: ndk-cache
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ env.ANDROID_HOME }}/ndk/30.0.16248370
           key: android-ndk-30.0.16248370
@@ -182,10 +185,10 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           dependency-graph: disabled
-          gradle-home-cache-cleanup: true
+          cache-cleanup: on-success
 
       - name: Grant Execute Permission for Gradlew
         run: chmod +x gradlew
@@ -245,7 +248,7 @@ jobs:
           fi
 
       - name: Upload Mobile Intermediate Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: mobile-apks
           path: mobile-assets/*
@@ -260,29 +263,32 @@ jobs:
       (needs.build-tv.result == 'success' || needs.build-tv.result == 'skipped') &&
       (needs.build-mobile.result == 'success' || needs.build-mobile.result == 'skipped')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
 
     steps:
+      - name: Checkout Tag Notes
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          fetch-tags: false
+
       - name: Download Built APKs
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: '*-apks'
           merge-multiple: true
           path: release-assets
 
       - name: Upload Build Artifacts to Action
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: melodist-apks
           path: release-assets/*
           if-no-files-found: error
           retention-days: 7
-
-      - name: Checkout Tag Notes
-        if: startsWith(github.ref, 'refs/tags/')
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
-          fetch-tags: true
 
       - name: Prepare Release Notes
         id: notes
@@ -290,7 +296,7 @@ jobs:
         run: |
           TAG_NAME="${{ needs.determine-targets.outputs.tag_name }}"
           if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" != "tag" ]; then
-            git fetch --force origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" || true
+            git fetch --force --depth=1 origin "refs/tags/${TAG_NAME}:refs/tags/${TAG_NAME}" || true
           fi
 
           if [ "$(git cat-file -t "refs/tags/${TAG_NAME}" 2>/dev/null)" = "tag" ]; then
@@ -308,7 +314,7 @@ jobs:
           fi
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/')
         with:
           name: "Release ${{ needs.determine-targets.outputs.tag_name }}"
