@@ -419,7 +419,7 @@ internal fun ArtistMedalBottomSheet(
 
                             if (medalInfo.honors.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(10.dp))
-                                MedalInfoRow("荣誉称号", medalInfo.honors.joinToString(" · "))
+                                MedalInfoRow("称号", medalInfo.honors.joinToString(" · "))
                             }
 
                             if (medalInfo.countyRankTitle.isNotBlank() && medalInfo.countyRankText.isNotBlank()) {

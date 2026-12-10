@@ -25,6 +25,45 @@ suspend fun MusicApiService.getArtistMedalInfoByMedalId(medalId: String): Artist
         val loginType = if (authst.startsWith("W_X")) 1 else 2
 
         try {
+            // 先触发勋章页的签到与任务结算，确保随后拉取的乐迷值与榜单为最新状态
+            try {
+                val settlePayload =
+                    """
+                    {
+                      "comm": {
+                        "ct": 11,
+                        "cv": "13020508",
+                        "v": "13020508",
+                        "tmeAppID": "qqmusic",
+                        "tmeLoginType": $loginType,
+                        "format": "json",
+                        "uid": "$uin",
+                        "qq": "$uin",
+                        "authst": "$authst"
+                      },
+                      "signin": {
+                        "module": "music.medalHall.MedalSignInSrv",
+                        "method": "GetSignInDetailPage",
+                        "param": { "MedalID": "$medalId" }
+                      },
+                      "task": {
+                        "module": "music.medalHall.MedalTaskSrv",
+                        "method": "GetTaskList",
+                        "param": { "From": 1, "MedalID": "$medalId" }
+                      },
+                      "heart": {
+                        "module": "music.medalHall.MedalHallHomepageSrv",
+                        "method": "GetConstantHeart",
+                        "param": { "MedalID": "$medalId" }
+                      }
+                    }
+                    """.trimIndent()
+                postGateway(settlePayload)
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ApiLogger.w("MusicApiArtistMedal", "medal settle pre-call failed: medalId=$medalId", e)
+            }
+
             val medalPayload =
                 """
                 {
