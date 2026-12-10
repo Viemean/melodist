@@ -2,7 +2,6 @@ package org.melodist.mobile.ui.artist
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,7 +48,6 @@ import coil3.compose.AsyncImage
 import org.melodist.api.MusicApiService
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.Album
-import org.melodist.model.ArtistAlbumFilter
 import org.melodist.model.ArtistListenProgress
 import org.melodist.model.MvItem
 import java.text.SimpleDateFormat
@@ -222,114 +219,87 @@ internal fun ArtistControlsBar(
     onOrderChange: (Boolean) -> Unit,
     isFollowed: Boolean,
     onToggleFollow: () -> Unit,
-    albumFilterTypes: List<ArtistAlbumFilter> = emptyList(),
-    selectedAlbumFilterId: Int = 0,
-    onSelectAlbumFilter: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    Row(
         modifier =
             modifier
                 .fillMaxWidth()
                 .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.weight(1f, fill = false),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.weight(1f, fill = false),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FilterChip(
-                    selected = contentTab == ArtistContentTab.Songs,
-                    onClick = {
-                        if (contentTab == ArtistContentTab.Songs) {
-                            onOrderChange(!isHotOrder)
-                        } else {
-                            onTabChange(ArtistContentTab.Songs)
-                        }
-                    },
-                    label = { Text(if (isHotOrder) "热门" else "最新") },
-                    trailingIcon = {
-                        Icon(
-                            imageVector = Icons.Rounded.SwapVert,
-                            contentDescription = "切换排序",
-                            modifier = Modifier.size(16.dp),
-                        )
-                    },
-                )
-                FilterChip(
-                    selected = contentTab == ArtistContentTab.Albums,
-                    onClick = {
-                        onTabChange(ArtistContentTab.Albums)
-                    },
-                    label = {
-                        Text("专辑")
-                    },
-                )
-                FilterChip(
-                    selected = contentTab == ArtistContentTab.Mvs,
-                    onClick = {
-                        onTabChange(ArtistContentTab.Mvs)
-                    },
-                    label = {
-                        Text("MV")
-                    },
-                )
-            }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            if (isFollowed) {
-                FilledTonalButton(
-                    onClick = onToggleFollow,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
+            FilterChip(
+                selected = contentTab == ArtistContentTab.Songs,
+                onClick = {
+                    if (contentTab == ArtistContentTab.Songs) {
+                        onOrderChange(!isHotOrder)
+                    } else {
+                        onTabChange(ArtistContentTab.Songs)
+                    }
+                },
+                label = { Text(if (isHotOrder) "热门" else "最新") },
+                trailingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.Favorite,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        imageVector = Icons.Rounded.SwapVert,
+                        contentDescription = "切换排序",
                         modifier = Modifier.size(16.dp),
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("已关注", style = MaterialTheme.typography.labelMedium)
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onToggleFollow,
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.FavoriteBorder,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("关注", style = MaterialTheme.typography.labelMedium)
-                }
-            }
+                },
+            )
+            FilterChip(
+                selected = contentTab == ArtistContentTab.Albums,
+                onClick = {
+                    onTabChange(ArtistContentTab.Albums)
+                },
+                label = {
+                    Text("专辑")
+                },
+            )
+            FilterChip(
+                selected = contentTab == ArtistContentTab.Mvs,
+                onClick = {
+                    onTabChange(ArtistContentTab.Mvs)
+                },
+                label = {
+                    Text("MV")
+                },
+            )
         }
 
-        if (contentTab == ArtistContentTab.Albums && albumFilterTypes.size > 1) {
-            Spacer(modifier = Modifier.height(6.dp))
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+        Spacer(modifier = Modifier.width(8.dp))
+
+        if (isFollowed) {
+            FilledTonalButton(
+                onClick = onToggleFollow,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
             ) {
-                albumFilterTypes.forEach { filter ->
-                    FilterChip(
-                        selected = filter.id == selectedAlbumFilterId,
-                        onClick = { onSelectAlbumFilter(filter.id) },
-                        label = { Text(filter.title) },
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("已关注", style = MaterialTheme.typography.labelMedium)
+            }
+        } else {
+            OutlinedButton(
+                onClick = onToggleFollow,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.FavoriteBorder,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text("关注", style = MaterialTheme.typography.labelMedium)
             }
         }
     }

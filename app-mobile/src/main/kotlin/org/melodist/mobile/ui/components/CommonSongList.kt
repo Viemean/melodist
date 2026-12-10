@@ -87,6 +87,8 @@ fun CommonSongList(
     paginationSource: QueuePaginationSource? = null,
     deleteType: SongListDeleteType = SongListDeleteType.None,
     enableDownload: Boolean = true,
+    enableFilter: Boolean = true,
+    onFilterClick: (() -> Unit)? = null,
     playlistDirId: Long = 0L,
     onDeleteSelected: (suspend (List<Song>) -> Unit)? = null,
     onSongClick: ((songs: List<Song>, index: Int) -> Unit)? = null,
@@ -368,6 +370,8 @@ fun CommonSongList(
         SongListFloatingActions(
             visible = isFloatingVisible,
             bottomPadding = effectiveBottomPadding,
+            enableFilter = enableFilter,
+            customFilterClick = onFilterClick,
             isFilterExpanded = isFilterExpanded,
             filterQuery = filterQuery,
             filterFocusRequester = filterFocusRequester,

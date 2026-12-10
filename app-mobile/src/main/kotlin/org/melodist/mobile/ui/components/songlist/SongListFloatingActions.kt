@@ -64,6 +64,8 @@ fun SongListFloatingActions(
     visible: Boolean,
     bottomPadding: Dp,
     // 过滤参数
+    enableFilter: Boolean = true,
+    customFilterClick: (() -> Unit)? = null,
     isFilterExpanded: Boolean,
     filterQuery: String,
     filterFocusRequester: FocusRequester,
@@ -135,8 +137,8 @@ fun SongListFloatingActions(
             horizontalAlignment = Alignment.End,
         ) {
             // 最上方：展开式胶囊过滤搜索条 / 过滤按钮
-            if (!isMultiSelectMode || isFilterExpanded || filterQuery.isNotEmpty()) {
-                if (isFilterExpanded) {
+            if (enableFilter && (!isMultiSelectMode || isFilterExpanded || filterQuery.isNotEmpty())) {
+                if (customFilterClick == null && isFilterExpanded) {
                     Surface(
                         shape = CircleShape,
                         color = MaterialTheme.colorScheme.surfaceContainerHighest,
@@ -215,15 +217,15 @@ fun SongListFloatingActions(
                     }
                 } else {
                     SmallFloatingActionButton(
-                        onClick = onExpandFilter,
+                        onClick = customFilterClick ?: onExpandFilter,
                         containerColor =
-                            if (filterQuery.isNotEmpty()) {
+                            if (customFilterClick == null && filterQuery.isNotEmpty()) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
                                 MaterialTheme.colorScheme.surfaceContainerHigh
                             },
                         contentColor =
-                            if (filterQuery.isNotEmpty()) {
+                            if (customFilterClick == null && filterQuery.isNotEmpty()) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
@@ -236,8 +238,8 @@ fun SongListFloatingActions(
                         modifier = Modifier.requiredSize(40.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FilterList,
-                            contentDescription = "过滤歌曲",
+                            imageVector = if (customFilterClick != null) Icons.Rounded.Search else Icons.Rounded.FilterList,
+                            contentDescription = if (customFilterClick != null) "搜索歌曲" else "过滤歌曲",
                             modifier = Modifier.size(20.dp),
                         )
                     }

@@ -1,8 +1,5 @@
 package org.melodist.mobile.ui.artist
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -45,18 +42,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Album
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -240,6 +238,7 @@ fun ArtistDetailScreen(
     var selectedAlbumFilterId by rememberSaveable { mutableIntStateOf(cachedState?.selectedAlbumFilterId ?: 0) }
     var albumFilterTypes by remember(artistMid) { mutableStateOf(cachedState?.albumFilterTypes.orEmpty()) }
     var showVersionFilterSheet by remember { mutableStateOf(false) }
+    var showAlbumFilterMenu by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
 
     var artistDetail by remember(artistMid) { mutableStateOf(cachedState?.artistDetail) }
@@ -738,16 +737,6 @@ fun ArtistDetailScreen(
                         }
                     },
                     actions = {
-                        if ((artistDetail?.id ?: 0L) > 0L) {
-                            IconButton(
-                                onClick = { showArtistSearchSheet = true },
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Search,
-                                    contentDescription = "搜索歌手歌曲",
-                                )
-                            }
-                        }
                         if (contentTab == ArtistContentTab.Songs && canFilterVersions) {
                             IconButton(
                                 onClick = { showVersionFilterSheet = true },
@@ -764,26 +753,64 @@ fun ArtistDetailScreen(
                                         },
                                 )
                             }
-                        }
-                        IconButton(
-                            onClick = {
-                                val targetMid = artistDetail?.mid?.ifBlank { artistMid } ?: artistMid
-                                val shareText =
-                                    buildString {
-                                        append(displayName)
-                                        if (targetMid.isNotBlank()) {
-                                            append("\nhttps://y.qq.com/n/ryqq/singer/$targetMid")
-                                        }
+                        } else if (contentTab == ArtistContentTab.Albums && albumFilterTypes.size > 1) {
+                            Box {
+                                IconButton(
+                                    onClick = { showAlbumFilterMenu = true },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "专辑筛选",
+                                        tint =
+                                            if (selectedAlbumFilterId != 0) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant
+                                            },
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = showAlbumFilterMenu,
+                                    onDismissRequest = { showAlbumFilterMenu = false },
+                                ) {
+                                    albumFilterTypes.forEach { filter ->
+                                        val isSelected = filter.id == selectedAlbumFilterId
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = filter.title,
+                                                    color =
+                                                        if (isSelected) {
+                                                            MaterialTheme.colorScheme.primary
+                                                        } else {
+                                                            MaterialTheme.colorScheme.onSurface
+                                                        },
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                                )
+                                            },
+                                            trailingIcon =
+                                                if (isSelected) {
+                                                    {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Check,
+                                                            contentDescription = null,
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                            modifier = Modifier.size(18.dp),
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
+                                                },
+                                            onClick = {
+                                                showAlbumFilterMenu = false
+                                                if (filter.id != selectedAlbumFilterId) {
+                                                    selectedAlbumFilterId = filter.id
+                                                }
+                                            },
+                                        )
                                     }
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboard.setPrimaryClip(ClipData.newPlainText("share", shareText))
-                                Toast.makeText(context, "已复制分享链接", Toast.LENGTH_SHORT).show()
-                            },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Share,
-                                contentDescription = "分享",
-                            )
+                                }
+                            }
                         }
                     },
                 )
@@ -906,13 +933,6 @@ fun ArtistDetailScreen(
                         onOrderChange = { isHotOrder = it },
                         isFollowed = isFollowed,
                         onToggleFollow = { FavoriteArtistsManager.toggleFollow(artistMid) },
-                        albumFilterTypes = albumFilterTypes,
-                        selectedAlbumFilterId = selectedAlbumFilterId,
-                        onSelectAlbumFilter = { filterId ->
-                            if (filterId != selectedAlbumFilterId) {
-                                selectedAlbumFilterId = filterId
-                            }
-                        },
                     )
 
                     HorizontalPager(
@@ -980,6 +1000,8 @@ fun ArtistDetailScreen(
                                         songs = tabState.songs,
                                         state = pageListState,
                                         paginationSource = pagePaginationSource,
+                                        enableFilter = (artistDetail?.id ?: 0L) > 0L,
+                                        onFilterClick = { showArtistSearchSheet = true },
                                         contentPadding =
                                             PaddingValues(
                                                 bottom = contentPadding.calculateBottomPadding() + 16.dp,
