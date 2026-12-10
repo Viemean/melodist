@@ -1316,7 +1316,7 @@ object MobileConnectManager {
                     if (containsSong) currentPlaylist else listOf(song)
                 }
             val rawIdx = targetPlaylist.indexOfFirst { it.songMid == song.songMid }.coerceAtLeast(0)
-            val effectiveTier = forceTier ?: PlaybackManager.preferredTier.value
+            val proxyTier = forceTier ?: PlaybackManager.preferredTier.value
 
             val needsChunkedSync = targetPlaylist.size > QUEUE_INITIAL_WINDOW_SIZE
             val (initialQueue, initialIdx) =
@@ -1334,7 +1334,7 @@ object MobileConnectManager {
 
             val (audioSource, effectiveSong, preparedInitialQueue) =
                 withContext(Dispatchers.IO) {
-                    val src = resolveAudioSource(song, effectiveTier)
+                    val src = resolveAudioSource(song, proxyTier)
                     val effSong = prepareSongForTv(song)
                     val prepQueue = initialQueue.map { prepareSongForTv(it) }
                     Triple(src, effSong, prepQueue)
@@ -1355,7 +1355,7 @@ object MobileConnectManager {
                 index = initialIdx,
                 startPositionMs = startPositionMs,
                 audioSource = effectiveAudioSource,
-                qualityTier = effectiveTier,
+                qualityTier = forceTier,
             )
 
             if (tvOfflineProxy.value) {
