@@ -35,24 +35,55 @@ class BaselineProfileGenerator {
 
             val w = device.displayWidth
             val h = device.displayHeight
-            // 列表滚动与二级页面（播放页 / 设置页）预热
-            device.swipe(w / 2, h * 3 / 4, w / 2, h / 4, 15)
-            Thread.sleep(800L)
-            device.swipe(w / 2, h / 4, w / 2, h * 3 / 4, 15)
-            Thread.sleep(800L)
 
-            // 尝试点击歌曲/播放全部并展开底部播放页
-            device.findObject(By.text("播放全部"))?.click() ?: device.click(w / 2, h / 2)
+            // 1. 首页（每日推荐）列表滚动预热
+            device.swipe(w / 2, h * 3 / 4, w / 2, h / 4, 15)
+            Thread.sleep(600L)
+            device.swipe(w / 2, h / 4, w / 2, h * 3 / 4, 15)
+            Thread.sleep(600L)
+
+            // 2. 我的收藏 -> 我的喜欢（长歌曲列表滚动与二级歌单页预热）
+            device.findObject(By.text("我的收藏"))?.click()
+            Thread.sleep(800L)
+            if (device.findObject(By.text("我的喜欢"))?.also { it.click() } != null) {
+                Thread.sleep(1000L)
+                device.swipe(w / 2, h * 3 / 4, w / 2, h / 4, 12)
+                Thread.sleep(600L)
+                device.swipe(w / 2, h / 4, w / 2, h * 3 / 4, 12)
+                Thread.sleep(600L)
+                device.pressBack()
+                Thread.sleep(500L)
+            }
+
+            // 3. 最近播放列表预热
+            device.findObject(By.text("最近播放"))?.click()
+            Thread.sleep(800L)
+            device.swipe(w / 2, h * 3 / 4, w / 2, h / 4, 15)
+            Thread.sleep(500L)
+
+            // 4. 搜索页预热
+            device.findObject(By.textContains("搜索歌曲"))?.click()
+            Thread.sleep(800L)
+            device.pressBack()
+            Thread.sleep(400L)
+            device.pressBack()
+            Thread.sleep(400L)
+
+            // 5. 底部迷你播放栏 -> 全屏播放页预热
+            device.click(w / 2, (h * 0.90f).toInt())
             Thread.sleep(1000L)
-            device.click(w / 2, (h * 0.88f).toInt())
-            Thread.sleep(1200L)
             device.pressBack()
             Thread.sleep(500L)
 
-            device.findObject(By.text("设置"))?.click()
-            Thread.sleep(600L)
-            device.pressBack()
-            Thread.sleep(400L)
+            // 6. 设置页预热
+            (device.findObject(By.desc("设置")) ?: device.findObject(By.text("设置")))?.let {
+                it.click()
+                Thread.sleep(800L)
+                device.swipe(w / 2, h * 3 / 4, w / 2, h / 4, 15)
+                Thread.sleep(500L)
+                device.pressBack()
+                Thread.sleep(400L)
+            }
         }
     }
 }
