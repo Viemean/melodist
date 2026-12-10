@@ -1,5 +1,6 @@
 package org.melodist.playback
 
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -7,6 +8,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.Tracks
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import kotlinx.coroutines.CancellationException
@@ -19,6 +21,7 @@ import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
 import org.melodist.model.QualityOption
 import org.melodist.model.Song
+import java.io.IOException
 
 internal class PlaybackPlayerEventBridge(
     private val scope: CoroutineScope,
@@ -63,10 +66,16 @@ internal class PlaybackPlayerEventBridge(
     private var currentSongRetryCount = 0
     private var consecutiveErrorCount = 0
     private var audioTrackRetryCount = 0
+    private var networkRetryCount = 0
+    private var isWaitingForNetworkRecovery = false
+    private var bufferingStallSinceMs = 0L
 
     fun resetCurrentSongRetries() {
         currentSongRetryCount = 0
         audioTrackRetryCount = 0
+        networkRetryCount = 0
+        isWaitingForNetworkRecovery = false
+        bufferingStallSinceMs = 0L
     }
 
     fun resetConsecutiveErrors() {
@@ -77,7 +86,148 @@ internal class PlaybackPlayerEventBridge(
         currentSongRetryCount = 0
         audioTrackRetryCount = 0
         consecutiveErrorCount = 0
+        networkRetryCount = 0
+        isWaitingForNetworkRecovery = false
+        bufferingStallSinceMs = 0L
     }
+
+    fun clearNetworkRecoveryState() {
+        getRetryJob()?.cancel()
+        setRetryJob(null)
+        networkRetryCount = 0
+        isWaitingForNetworkRecovery = false
+        bufferingStallSinceMs = 0L
+    }
+
+    fun shouldReconnectOnManualPlay(): Boolean {
+        if (isWaitingForNetworkRecovery) return true
+        val player = getPlayer() ?: return false
+        if (player.playbackState == Player.STATE_BUFFERING && bufferingStallSinceMs > 0L) {
+            return SystemClock.elapsedRealtime() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
+        }
+        return false
+    }
+
+    private fun isPureLocalSong(song: Song): Boolean {
+        val isWebDav = song.isWebDav || song.songMid.startsWith("webdav_")
+        if (isWebDav) return false
+        val isHttpStream = song.mediaMid.startsWith("http://") || song.mediaMid.startsWith("https://")
+        if (isHttpStream) return false
+        return song.isLocal ||
+            song.songMid.startsWith("local_") ||
+            song.songMid.startsWith("pc_local_") ||
+            !song.localFilePath.isNullOrBlank()
+    }
+
+    fun onNetworkAvailable() {
+        if (remoteStateHolder.isRemoteActive.value) return
+        val curr = getCurrentSong() ?: return
+        if (isPureLocalSong(curr)) return
+
+        if (isWaitingForNetworkRecovery) {
+            Log.i(TAG, "Network recovered while waiting for retry, reconnecting ${curr.name}")
+            getRetryJob()?.cancel()
+            setRetryJob(null)
+            networkRetryCount = 0
+            reconnectCurrentSong(curr)
+            return
+        }
+
+        val player = getPlayer() ?: return
+        if (player.playbackState == Player.STATE_BUFFERING &&
+            player.playWhenReady &&
+            bufferingStallSinceMs > 0L &&
+            SystemClock.elapsedRealtime() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
+        ) {
+            Log.i(TAG, "Network changed while buffering stalled for ${curr.name}, reconnecting")
+            bufferingStallSinceMs = SystemClock.elapsedRealtime()
+            reconnectCurrentSong(curr)
+        }
+    }
+
+    fun handleNetworkPlaybackFailure(errorMsg: String) {
+        setIsLoading(false)
+        setIsTransitioning(false)
+        val curr = getCurrentSong() ?: return
+        if (remoteStateHolder.isRemoteActive.value) {
+            Log.w(TAG, "Remote playback is active, skip local network recovery.")
+            return
+        }
+
+        isWaitingForNetworkRecovery = true
+        networkRetryCount++
+        getRetryJob()?.cancel()
+
+        if (networkRetryCount <= MAX_NETWORK_BACKOFF_RETRIES) {
+            val delayMs =
+                when (networkRetryCount) {
+                    1 -> 3_000L
+                    2 -> 6_000L
+                    3 -> 10_000L
+                    else -> 15_000L
+                }
+            Log.w(TAG, "Network playback failure for ${curr.name} (attempt $networkRetryCount/$MAX_NETWORK_BACKOFF_RETRIES, retry in ${delayMs}ms): $errorMsg")
+            setErrorMessage("网络连接不稳定，正在重新连接...")
+            setIsLoading(true)
+            val job =
+                scope.launch {
+                    delay(delayMs)
+                    val targetSong = getCurrentSong()
+                    if (isWaitingForNetworkRecovery && targetSong?.songMid == curr.songMid) {
+                        reconnectCurrentSong(curr)
+                    }
+                }
+            setRetryJob(job)
+        } else {
+            setRetryJob(null)
+            Log.w(TAG, "Network retries exhausted for ${curr.name}, waiting for system network recovery.")
+            setErrorMessage("网络已断开，恢复后将自动续播")
+            setIsPlaying(false)
+        }
+    }
+
+    private fun reconnectCurrentSong(song: Song) {
+        val resumePos =
+            maxOf(
+                getCurrentPositionMs(),
+                getPlayer()?.currentPosition?.coerceAtLeast(0L) ?: 0L,
+            )
+        val custom = getLastCustomStreamArgs()
+        if (custom != null && custom.first.songMid == song.songMid) {
+            onPlayCustomStream(custom.first, custom.second, custom.third, resumePos)
+        } else {
+            onPlaySong(song, getCurrentTier(), resumePos)
+        }
+    }
+
+    private fun isNetworkIoError(error: PlaybackException): Boolean =
+        when (error.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            -> {
+                true
+            }
+
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                val httpError = error.cause as? HttpDataSource.InvalidResponseCodeException
+                val code = httpError?.responseCode
+                // 403/410 常见于断网期间 CDN 签名链接过期，原地重拉直链即可恢复
+                code == 403 || code == 410 || (code != null && code >= 500)
+            }
+
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED -> {
+                val cause = error.cause
+                if (cause is HttpDataSource.InvalidResponseCodeException) {
+                    cause.responseCode == 403 || cause.responseCode == 410 || cause.responseCode >= 500
+                } else {
+                    cause is HttpDataSource.HttpDataSourceException || cause is IOException
+                }
+            }
+
+            else -> {
+                false
+            }
+        }
 
     fun handlePlaybackFailure(
         errorMsg: String,
@@ -190,6 +340,7 @@ internal class PlaybackPlayerEventBridge(
                 val player = getPlayer()
                 when (playbackState) {
                     Player.STATE_READY -> {
+                        bufferingStallSinceMs = 0L
                         setIsLoading(false)
                         val duration = player?.duration?.coerceAtLeast(0L) ?: 0L
                         setDurationMs(duration)
@@ -216,17 +367,22 @@ internal class PlaybackPlayerEventBridge(
                     }
 
                     Player.STATE_ENDED -> {
+                        bufferingStallSinceMs = 0L
                         setSwitchingQuality(false)
                         onSongEnded()
                     }
 
                     Player.STATE_BUFFERING -> {
+                        if (bufferingStallSinceMs == 0L) {
+                            bufferingStallSinceMs = SystemClock.elapsedRealtime()
+                        }
                         if (!isSwitchingQuality()) {
                             setIsLoading(true)
                         }
                     }
 
                     Player.STATE_IDLE -> {
+                        bufferingStallSinceMs = 0L
                         setSwitchingQuality(false)
                     }
                 }
@@ -283,6 +439,11 @@ internal class PlaybackPlayerEventBridge(
                     return
                 }
 
+                if (current != null && !isPureLocalSong(current) && isNetworkIoError(error)) {
+                    handleNetworkPlaybackFailure("网络加载失败: ${error.errorCodeName}")
+                    return
+                }
+
                 if (current != null && fallback != null && !PlaybackManager.isLocalOrWebDavSong(current)) {
                     Log.w(TAG, "Playback failed at tier $curTier, falling back to $fallback")
                     qualityCoordinator.recordTierFailureForSong(current.songMid, curTier)
@@ -330,5 +491,7 @@ internal class PlaybackPlayerEventBridge(
 
     companion object {
         private const val TAG = "MelodistPlayback"
+        private const val MAX_NETWORK_BACKOFF_RETRIES = 8
+        private const val BUFFERING_STALL_RECONNECT_MS = 3_000L
     }
 }

@@ -29,7 +29,7 @@ object PlaybackPlayerBinder {
         onPlaybackStarted: (actualTier: AudioQualityTier, isCache: Boolean, fraction: Float) -> Unit,
         onWebDavPostAction: () -> Unit,
         onLocalFilePostAction: () -> Unit,
-        onFailure: (message: String, allowRetry: Boolean) -> Unit,
+        onFailure: (message: String, allowRetry: Boolean, isNetworkError: Boolean) -> Unit,
     ) {
         val effectiveVolume = if (isMuted) 0f else targetVolume
         when (target) {
@@ -97,7 +97,7 @@ object PlaybackPlayerBinder {
             }
 
             is PlaybackTargetResult.Failure -> {
-                onFailure(target.message, target.allowRetry)
+                onFailure(target.message, target.allowRetry, target.isNetworkError)
             }
         }
     }

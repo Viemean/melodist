@@ -18,6 +18,10 @@ import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import org.melodist.data.AppSettingsManager
 
 object PlaybackEngineFactory {
+    const val STREAM_CONNECT_TIMEOUT_MS = 10_000
+    const val STREAM_READ_TIMEOUT_MS = 12_000
+    const val STREAM_MIN_LOADABLE_RETRY_COUNT = 3
+
     val loudnessProcessor = LoudnessNormalizationAudioProcessor()
     val surroundDownmixer = AntiClippingSurroundDownmixer()
     val defaultAudioAttributes: AudioAttributes =
@@ -114,8 +118,8 @@ object PlaybackEngineFactory {
                 .Factory()
                 .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(30_000)
-                .setReadTimeoutMs(30_000)
+                .setConnectTimeoutMs(STREAM_CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(STREAM_READ_TIMEOUT_MS)
 
         val defaultDataSourceFactory = DefaultDataSource.Factory(context.applicationContext, httpDataSourceFactory)
         val cachedDataSourceFactory =
@@ -124,7 +128,7 @@ object PlaybackEngineFactory {
         val mediaSourceFactory =
             DefaultMediaSourceFactory(context.applicationContext, createExtractorsFactory())
                 .setDataSourceFactory(cachedDataSourceFactory)
-                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(STREAM_MIN_LOADABLE_RETRY_COUNT))
 
         val profile = PlaybackProfile.detect(context)
         val loadControl =

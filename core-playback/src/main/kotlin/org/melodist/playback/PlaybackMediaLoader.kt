@@ -57,6 +57,7 @@ sealed class PlaybackTargetResult {
     data class Failure(
         val message: String,
         val allowRetry: Boolean = true,
+        val isNetworkError: Boolean = false,
     ) : PlaybackTargetResult()
 }
 
@@ -119,7 +120,7 @@ object PlaybackMediaLoader {
                 val mediaSource =
                     ProgressiveMediaSource
                         .Factory(dataSourceFactory, PlaybackEngineFactory.createExtractorsFactory())
-                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PlaybackEngineFactory.STREAM_MIN_LOADABLE_RETRY_COUNT))
                         .createMediaSource(buildMediaItem(Uri.parse(uriString), song, song.currentTier, metadataBuilder))
                 return@withContext PlaybackTargetResult.LocalStream(
                     mediaSource = mediaSource,
@@ -160,14 +161,14 @@ object PlaybackMediaLoader {
                         .Factory()
                         .setUserAgent("MelodistTV/1.0 ConnectStream")
                         .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(30_000)
-                        .setReadTimeoutMs(30_000)
+                        .setConnectTimeoutMs(PlaybackEngineFactory.STREAM_CONNECT_TIMEOUT_MS)
+                        .setReadTimeoutMs(PlaybackEngineFactory.STREAM_READ_TIMEOUT_MS)
                 if (context != null) {
                     val dataSourceFactory = DefaultDataSource.Factory(context, baseHttpFactory)
                     val mediaSource =
                         ProgressiveMediaSource
                             .Factory(dataSourceFactory, PlaybackEngineFactory.createExtractorsFactory())
-                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PlaybackEngineFactory.STREAM_MIN_LOADABLE_RETRY_COUNT))
                             .createMediaSource(buildMediaItem(Uri.parse(song.mediaMid), song, song.currentTier, metadataBuilder))
                     return@withContext PlaybackTargetResult.LocalStream(
                         mediaSource = mediaSource,
@@ -214,8 +215,8 @@ object PlaybackMediaLoader {
                             .Factory()
                             .setUserAgent("MelodistTV/1.0 ExoPlayer")
                             .setAllowCrossProtocolRedirects(authHeader.isNullOrBlank())
-                            .setConnectTimeoutMs(30_000)
-                            .setReadTimeoutMs(30_000)
+                            .setConnectTimeoutMs(PlaybackEngineFactory.STREAM_CONNECT_TIMEOUT_MS)
+                            .setReadTimeoutMs(PlaybackEngineFactory.STREAM_READ_TIMEOUT_MS)
                     if (!authHeader.isNullOrBlank()) {
                         baseHttpFactory.setDefaultRequestProperties(mapOf("Authorization" to authHeader))
                     }
@@ -224,7 +225,7 @@ object PlaybackMediaLoader {
                     val mediaSource =
                         ProgressiveMediaSource
                             .Factory(cachedDataSourceFactory, PlaybackEngineFactory.createExtractorsFactory())
-                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                            .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PlaybackEngineFactory.STREAM_MIN_LOADABLE_RETRY_COUNT))
                             .createMediaSource(buildMediaItem(Uri.parse(streamUrl), song, AudioQualityTier.SQ, metadataBuilder))
                     return@withContext PlaybackTargetResult.WebDavStream(
                         mediaSource = mediaSource,
@@ -239,6 +240,7 @@ object PlaybackMediaLoader {
 
             // 线上歌曲流式处理
             val higherStereoTier = if (forceTrial) null else MediaCacheManager.findHigherOrEqualStereoCachedTier(song.songMid, targetTier)
+            var isNetworkError = false
             val playUrlInfo =
                 if (higherStereoTier != null) {
                     val dummyUri = "https://cache.melodist.internal/${song.songMid}?tier=${higherStereoTier.name}"
@@ -266,6 +268,7 @@ object PlaybackMediaLoader {
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             Log.w(TAG, "Failed to fetch play URL for ${song.name}", e)
+                            isNetworkError = true
                             null
                         }
                     }
@@ -292,8 +295,8 @@ object PlaybackMediaLoader {
                         .Factory()
                         .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
                         .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(30_000)
-                        .setReadTimeoutMs(30_000)
+                        .setConnectTimeoutMs(PlaybackEngineFactory.STREAM_CONNECT_TIMEOUT_MS)
+                        .setReadTimeoutMs(PlaybackEngineFactory.STREAM_READ_TIMEOUT_MS)
                 val defaultFactory = DefaultDataSource.Factory(ctx, httpFactory)
                 val dsFactory =
                     if (shouldCache || isCached || isPrecached || !MediaCacheManager.currentProfile.isTvDevice) {
@@ -305,7 +308,7 @@ object PlaybackMediaLoader {
                 val mediaSource =
                     ProgressiveMediaSource
                         .Factory(dsFactory, PlaybackEngineFactory.createExtractorsFactory())
-                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                        .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PlaybackEngineFactory.STREAM_MIN_LOADABLE_RETRY_COUNT))
                         .createMediaSource(buildMediaItem(Uri.parse(playUrlInfo.url), song, playUrlInfo.tier, metadataBuilder))
 
                 return@withContext PlaybackTargetResult.Online(
@@ -314,6 +317,8 @@ object PlaybackMediaLoader {
                     isDirectCached = isCached,
                     fileCacheFraction = fileCacheFraction,
                 )
+            } else if (isNetworkError) {
+                return@withContext PlaybackTargetResult.Failure("网络连接异常，正在等待恢复...", allowRetry = true, isNetworkError = true)
             } else if (song.isUnavailable) {
                 return@withContext PlaybackTargetResult.Failure("该歌曲已下架，暂无法播放", allowRetry = false)
             } else {

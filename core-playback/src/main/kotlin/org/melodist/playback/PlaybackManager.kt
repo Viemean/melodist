@@ -579,6 +579,14 @@ object PlaybackManager {
             },
         )
 
+    private val networkMonitor: PlaybackNetworkMonitor =
+        PlaybackNetworkMonitor(
+            scope = scope,
+            onNetworkRecovered = {
+                playerEventBridge.onNetworkAvailable()
+            },
+        )
+
     private val analyticsReporter =
         PlaybackAnalyticsReporter(
             scope = scope,
@@ -759,6 +767,7 @@ object PlaybackManager {
         val profile = cachedProfile ?: PlaybackProfile.detect(appCtx).also { cachedProfile = it }
         MediaCacheManager.init(appCtx, profile)
         usbRouter.register(appCtx)
+        networkMonitor.register(appCtx)
         org.melodist.data.AppSettingsManager.onUsbBitPerfectChangedListener = { enabled ->
             val usbAudio =
                 org.melodist.playback.usb.UsbAudioDevice
@@ -1400,8 +1409,12 @@ object PlaybackManager {
                             }
                         }
                     },
-                    onFailure = { msg, retry ->
-                        handlePlaybackFailure(msg, retry)
+                    onFailure = { msg, retry, isNetworkError ->
+                        if (isNetworkError) {
+                            playerEventBridge.handleNetworkPlaybackFailure(msg)
+                        } else {
+                            handlePlaybackFailure(msg, retry)
+                        }
                     },
                 )
             }
@@ -1433,6 +1446,7 @@ object PlaybackManager {
      */
     fun pause() {
         if (playbackInterceptor?.onInterceptPause() == true) return
+        playerEventBridge.clearNetworkRecoveryState()
         val player = exoPlayer ?: return
         player.pause()
         progressTracker.flushActivePlaybackSession(isPauseFlush = true)
@@ -1468,6 +1482,15 @@ object PlaybackManager {
                 playSong(currSong, seekToMs = _currentPositionMs.value)
             } else if (player.currentMediaItem == null && currSong != null) {
                 playSong(currSong, seekToMs = _currentPositionMs.value)
+            } else if (playerEventBridge.shouldReconnectOnManualPlay() && currSong != null) {
+                playerEventBridge.clearNetworkRecoveryState()
+                val resumePos = maxOf(_currentPositionMs.value, player.currentPosition.coerceAtLeast(0L))
+                val custom = lastCustomStreamArgs
+                if (custom != null && custom.first.songMid == currSong.songMid) {
+                    playCustomStream(custom.first, custom.second, custom.third, seekToMs = resumePos)
+                } else {
+                    playSong(currSong, forceTier = _currentTier.value, seekToMs = resumePos)
+                }
             } else {
                 player.volume = if (_isMuted.value) 0f else targetVolume
                 player.play()
@@ -1552,8 +1575,8 @@ object PlaybackManager {
                 .Factory()
                 .setUserAgent("MelodistTV/1.0 ConnectStream")
                 .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(30_000)
-                .setReadTimeoutMs(30_000)
+                .setConnectTimeoutMs(PlaybackEngineFactory.STREAM_CONNECT_TIMEOUT_MS)
+                .setReadTimeoutMs(PlaybackEngineFactory.STREAM_READ_TIMEOUT_MS)
         if (headers.isNotEmpty()) {
             baseHttpFactory.setDefaultRequestProperties(headers)
         }
@@ -1562,7 +1585,7 @@ object PlaybackManager {
         val mediaSource =
             ProgressiveMediaSource
                 .Factory(dataSourceFactory, PlaybackEngineFactory.createExtractorsFactory())
-                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(6))
+                .setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(PlaybackEngineFactory.STREAM_MIN_LOADABLE_RETRY_COUNT))
                 .createMediaSource(buildMediaItem(android.net.Uri.parse(streamUrl), song))
 
         if (seekToMs > 0L) {
@@ -2003,6 +2026,8 @@ object PlaybackManager {
      * 释放底层 ExoPlayer 播放器管线、注销硬件音频监听并取消活跃协程任务。
      */
     fun release() {
+        networkMonitor.unregister()
+        playerEventBridge.clearNetworkRecoveryState()
         appContext?.let { usbRouter.unregister(it) }
         savePlaybackState()
         progressTracker.stop()
