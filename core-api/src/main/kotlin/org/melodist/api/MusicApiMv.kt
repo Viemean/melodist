@@ -174,6 +174,17 @@ suspend fun MusicApiService.resolveSongMvVid(songMid: String): String =
         }
     }
 
+internal fun isPlayableMvUrl(url: String): Boolean {
+    if (!url.startsWith("http://", ignoreCase = true) && !url.startsWith("https://", ignoreCase = true)) {
+        return false
+    }
+    val afterScheme = url.substringAfter("://", "")
+    val slashIdx = afterScheme.indexOf('/')
+    if (slashIdx <= 0) return false
+    val pathPart = afterScheme.substring(slashIdx + 1).substringBefore('?').substringBefore('#')
+    return pathPart.isNotBlank()
+}
+
 internal fun extractOfficialMvVid(mvObj: JsonObject?): String {
     if (mvObj == null) return ""
     val vid = (mvObj["vid"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
@@ -217,7 +228,7 @@ internal fun parseMvUrlsResponse(
                     ?.contentOrNull
                     .orEmpty()
                     .trim()
-            if (candidate.startsWith("http")) urls.add(candidate)
+            if (isPlayableMvUrl(candidate)) urls.add(candidate)
         }
         (item["url"] as? JsonArray)?.forEach { urlElem ->
             val candidate =
@@ -225,7 +236,7 @@ internal fun parseMvUrlsResponse(
                     ?.contentOrNull
                     .orEmpty()
                     .trim()
-            if (candidate.startsWith("http")) urls.add(candidate)
+            if (isPlayableMvUrl(candidate)) urls.add(candidate)
         }
         if (urls.isEmpty()) continue
 

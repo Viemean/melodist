@@ -78,10 +78,13 @@ object MvDeviceCapability {
         }
 
     private fun isHardwareDecoder(info: MediaCodecInfo): Boolean {
+        val lower = info.name.lowercase()
+        if (lower.startsWith("c2.goldfish.") || lower.startsWith("omx.google.") || lower.startsWith("c2.android.") || lower.contains(".sw.")) {
+            return false
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             return info.isHardwareAccelerated
         }
-        val lower = info.name.lowercase()
-        return !lower.startsWith("omx.google.") && !lower.startsWith("c2.android.") && !lower.contains(".sw.")
+        return true
     }
 }

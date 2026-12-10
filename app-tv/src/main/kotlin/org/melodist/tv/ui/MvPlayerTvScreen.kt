@@ -68,7 +68,9 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import androidx.tv.material3.Border
@@ -131,6 +133,7 @@ fun MvPlayerTvScreen(
     var isLoadingData by remember { mutableStateOf(true) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var reloadNonce by remember { mutableIntStateOf(0) }
+    var forceAvcFallback by remember(args.vid) { mutableStateOf(false) }
 
     var urlsResult by remember(args.vid) { mutableStateOf<MvUrlsResult?>(null) }
     var mvDetail by remember(args.vid) { mutableStateOf<MvDetail?>(null) }
@@ -152,7 +155,7 @@ fun MvPlayerTvScreen(
                 DefaultLoadControl
                     .Builder()
                     .setBufferDurationsMs(15_000, 30_000, 1_200, 2_500)
-                    .setTargetBufferBytes(32 * 1024 * 1024)
+                    .setTargetBufferBytes(24 * 1024 * 1024)
                     .setPrioritizeTimeOverSizeThresholds(false)
                     .build()
             val audioAttributes =
@@ -161,8 +164,21 @@ fun MvPlayerTvScreen(
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
                     .build()
+            val renderersFactory =
+                DefaultRenderersFactory(context.applicationContext)
+                    .setEnableDecoderFallback(true)
+                    .setMediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+                        val codecs =
+                            MediaCodecSelector.DEFAULT.getDecoderInfos(
+                                mimeType,
+                                requiresSecureDecoder,
+                                requiresTunnelingDecoder,
+                            )
+                        val (goldfish, others) = codecs.partition { it.name.startsWith("c2.goldfish.", ignoreCase = true) }
+                        others + goldfish
+                    }
             ExoPlayer
-                .Builder(context)
+                .Builder(context.applicationContext, renderersFactory)
                 .setLoadControl(loadControl)
                 .setAudioAttributes(audioAttributes, true)
                 .build()
@@ -226,12 +242,39 @@ fun MvPlayerTvScreen(
                 }
 
                 override fun onPlayerError(error: PlaybackException) {
+                    val isDecoderError =
+                        error.errorCode == PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                            error.errorCode == PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
                     val stream = currentStream
+                    if (isDecoderError && !forceAvcFallback && stream?.format == 265) {
+                        forceAvcFallback = true
+                        return
+                    }
                     if (stream != null && currentUrlIndex + 1 < stream.urls.size) {
                         val nextIndex = currentUrlIndex + 1
                         val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
                         currentUrlIndex = nextIndex
                         exoPlayer.setMediaItem(MediaItem.fromUri(stream.urls[nextIndex]))
+                        exoPlayer.seekTo(resumePos)
+                        exoPlayer.prepare()
+                        exoPlayer.playWhenReady = true
+                        return
+                    }
+                    val fallbackStream =
+                        if (stream != null) {
+                            urlsResult
+                                ?.streams
+                                ?.firstOrNull { it.fileType < stream.fileType && it.urls.isNotEmpty() }
+                        } else {
+                            null
+                        }
+                    if (fallbackStream != null) {
+                        val resumePos = exoPlayer.currentPosition.coerceAtLeast(0L)
+                        currentStream = fallbackStream
+                        currentUrlIndex = 0
+                        exoPlayer.setMediaItem(MediaItem.fromUri(fallbackStream.urls[0]))
                         exoPlayer.seekTo(resumePos)
                         exoPlayer.prepare()
                         exoPlayer.playWhenReady = true
@@ -258,14 +301,14 @@ fun MvPlayerTvScreen(
         }
     }
 
-    LaunchedEffect(args.vid, reloadNonce) {
+    LaunchedEffect(args.vid, reloadNonce, forceAvcFallback) {
         isLoadingData = true
         loadError = null
         coroutineScope {
             val urlsDeferred =
                 async(Dispatchers.IO) {
-                    val hevc = MvDeviceCapability.supportsHevc
-                    val dv = MvDeviceCapability.resolveSupportsDolbyVision(context)
+                    val hevc = !forceAvcFallback && MvDeviceCapability.supportsHevc
+                    val dv = !forceAvcFallback && MvDeviceCapability.resolveSupportsDolbyVision(context)
                     apiService.getMvUrls(
                         vid = args.vid,
                         preferHevc = hevc,
@@ -491,6 +534,11 @@ fun MvPlayerTvScreen(
                 if (view.player !== exoPlayer) {
                     view.player = exoPlayer
                 }
+                view.keepScreenOn = isPlaying
+            },
+            onRelease = { view ->
+                view.keepScreenOn = false
+                view.player = null
             },
             modifier = Modifier.fillMaxSize(),
         )
