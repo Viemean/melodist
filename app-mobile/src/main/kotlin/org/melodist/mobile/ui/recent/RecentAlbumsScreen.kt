@@ -22,7 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -58,6 +57,7 @@ import org.melodist.api.RecentAlbumItem
 import org.melodist.api.RecentHistoryType
 import org.melodist.data.RecentPlaybackManager
 import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
@@ -72,7 +72,7 @@ fun RecentAlbumsScreen(
     val isSyncing by RecentPlaybackManager.isSyncingFlow.collectAsState()
     var targetAlbumForAction by remember { mutableStateOf<RecentAlbumItem?>(null) }
 
-    val listState = rememberLazyListState()
+    val listState = remember { RotatingCardCoordinator.getOrCreateLazyListState("recent_albums_list") }
     val showTopBarTitle by remember {
         derivedStateOf {
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 200

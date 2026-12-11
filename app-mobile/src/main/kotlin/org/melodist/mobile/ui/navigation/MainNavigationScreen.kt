@@ -178,6 +178,18 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 RotatingCardCoordinator.removeLazyListState("album_${destination.albumMid}")
             }
 
+            is ScreenDestination.FavoriteAlbums -> {
+                RotatingCardCoordinator.removeLazyListState("favorite_albums_list")
+            }
+
+            is ScreenDestination.RecentAlbums -> {
+                RotatingCardCoordinator.removeLazyListState("recent_albums_list")
+            }
+
+            is ScreenDestination.RecentPlaylists -> {
+                RotatingCardCoordinator.removeLazyListState("recent_playlists_list")
+            }
+
             else -> {}
         }
     }
