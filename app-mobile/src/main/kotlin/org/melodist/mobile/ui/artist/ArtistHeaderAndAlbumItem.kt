@@ -276,7 +276,8 @@ internal fun ArtistControlsBar(
         if (isFollowed) {
             FilledTonalButton(
                 onClick = onToggleFollow,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Favorite,
@@ -290,7 +291,8 @@ internal fun ArtistControlsBar(
         } else {
             OutlinedButton(
                 onClick = onToggleFollow,
-                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+                modifier = Modifier.height(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.FavoriteBorder,
