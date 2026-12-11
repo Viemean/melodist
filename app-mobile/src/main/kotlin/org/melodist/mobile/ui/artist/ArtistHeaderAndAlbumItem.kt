@@ -61,8 +61,7 @@ internal fun ArtistProfileSection(
     totalSongs: Int,
     songCount: Int,
     brief: String,
-    isBriefExpanded: Boolean,
-    onToggleBrief: () -> Unit,
+    onBriefClick: () -> Unit,
     totalAlbums: Int,
     onAvatarClick: () -> Unit = {},
     listenProgress: ArtistListenProgress? = null,
@@ -203,9 +202,9 @@ internal fun ArtistProfileSection(
                 text = brief,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
-                maxLines = if (isBriefExpanded) Int.MAX_VALUE else 2,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clickable(onClick = onToggleBrief),
+                modifier = Modifier.clickable(onClick = onBriefClick),
             )
         }
     }

@@ -117,6 +117,7 @@ import org.melodist.data.FavoriteArtistsManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.FullScreenImageViewer
+import org.melodist.mobile.ui.components.MediaInfoBottomSheet
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
@@ -177,7 +178,6 @@ internal data class ArtistMemoryState(
     val songTabStates: Map<String, ArtistSongTabPageState> = emptyMap(),
     val albumFilterStates: Map<Int, ArtistAlbumFilterPageState> = emptyMap(),
     val mvTabState: ArtistMvTabPageState = ArtistMvTabPageState(),
-    val isBriefExpanded: Boolean = false,
     val listenProgress: ArtistListenProgress? = null,
 )
 
@@ -246,7 +246,7 @@ fun ArtistDetailScreen(
     var albumFilterStates by remember(artistMid) { mutableStateOf(cachedState?.albumFilterStates.orEmpty()) }
     var mvTabState by remember(artistMid) { mutableStateOf(cachedState?.mvTabState ?: ArtistMvTabPageState()) }
 
-    var isBriefExpanded by rememberSaveable { mutableStateOf(cachedState?.isBriefExpanded ?: false) }
+    var showBriefSheet by remember { mutableStateOf(false) }
     var showAvatarViewer by remember { mutableStateOf(false) }
 
     var showArtistSearchSheet by remember { mutableStateOf(false) }
@@ -373,7 +373,6 @@ fun ArtistDetailScreen(
                         songTabStates = songTabStates,
                         albumFilterStates = albumFilterStates,
                         mvTabState = mvTabState,
-                        isBriefExpanded = isBriefExpanded,
                         listenProgress = listenProgress,
                     ),
             )
@@ -887,8 +886,7 @@ fun ArtistDetailScreen(
                         totalSongs = headerTotalSongs,
                         songCount = 0,
                         brief = artistDetail?.brief.orEmpty(),
-                        isBriefExpanded = isBriefExpanded,
-                        onToggleBrief = { isBriefExpanded = !isBriefExpanded },
+                        onBriefClick = { showBriefSheet = true },
                         totalAlbums = headerTotalAlbums,
                         onAvatarClick = { if (rawAvatarCandidates.isNotEmpty()) showAvatarViewer = true },
                         listenProgress = listenProgress,
@@ -1246,6 +1244,30 @@ fun ArtistDetailScreen(
                     }
                 }
             }
+        }
+    }
+
+    if (showBriefSheet) {
+        val briefText = artistDetail?.brief?.trim().orEmpty()
+        if (briefText.isNotBlank()) {
+            val detailItems =
+                buildList {
+                    add("歌手：" to displayName)
+                    val songsTotal = artistDetail?.totalSongs ?: 0
+                    if (songsTotal > 0) add("单曲：" to "${songsTotal}首")
+                    val albumsTotal = artistDetail?.totalAlbums ?: 0
+                    if (albumsTotal > 0) add("专辑：" to "${albumsTotal}张")
+                }
+            MediaInfoBottomSheet(
+                title = "歌手简介",
+                items = detailItems,
+                description = briefText,
+                descriptionLabel = "歌手简介：",
+                shareText = if (artistMid.isNotBlank()) "https://y.qq.com/n/ryqq/singer/$artistMid" else "",
+                onDismissRequest = { showBriefSheet = false },
+            )
+        } else {
+            showBriefSheet = false
         }
     }
 
