@@ -57,7 +57,7 @@ fun SettingsMcpSection(
 
     val statusSubtitle =
         when {
-            !settings.enableMcpServer -> "允许外部服务控制检索音乐信息"
+            !settings.enableMcpServer -> null
             isRunning -> "运行中: $serverUrl"
             else -> "正在启动服务..."
         }
@@ -67,7 +67,7 @@ fun SettingsMcpSection(
         SettingsGroupCard {
             SettingsSwitchRow(
                 icon = Icons.Rounded.Hub,
-                title = "启用局域网 MCP 服务",
+                title = "MCP服务",
                 subtitle = statusSubtitle,
                 checked = settings.enableMcpServer,
                 onCheckedChange = { AppSettingsManager.setEnableMcpServer(it) },
