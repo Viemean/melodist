@@ -74,9 +74,26 @@ internal object DownloadMetadataEmbedder {
         httpClient: OkHttpClient,
         activeCalls: ConcurrentHashMap<String, Call>,
     ) {
-        var coverBytes: ByteArray? = null
-        var lyricsMerged: String? = null
+        val coverBytes = fetchCoverBytes(taskId, song, tier, httpClient, activeCalls)
+        val lyricSettings = AppSettingsManager.settings.value
+        val saveMode = lyricSettings.lyricSaveMode
+        val lyricsMerged = fetchFormattedLyrics(song, apiService, lyricSettings.saveLyricTranslation)
 
+        if (!lyricsMerged.isNullOrBlank() && (saveMode == LyricSaveMode.LrcFile || saveMode == LyricSaveMode.Both)) {
+            writeCompanionLrc(file, lyricsMerged)
+        }
+
+        val embeddedLyrics = if (saveMode == LyricSaveMode.Embedded || saveMode == LyricSaveMode.Both) lyricsMerged else null
+        writeEmbeddedMetadata(file, song, embeddedLyrics, coverBytes)
+    }
+
+    private suspend fun fetchCoverBytes(
+        taskId: String,
+        song: Song,
+        tier: AudioQualityTier,
+        httpClient: OkHttpClient,
+        activeCalls: ConcurrentHashMap<String, Call>,
+    ): ByteArray? {
         val isStandardOrHq = tier == AudioQualityTier.Standard || tier == AudioQualityTier.HQ
         val candidateUrls =
             if (isStandardOrHq) {
@@ -105,8 +122,7 @@ internal object DownloadMetadataEmbedder {
                 if (coverResp.isSuccessful) {
                     val bodyBytes = coverResp.body.bytes()
                     if (bodyBytes.isNotEmpty()) {
-                        coverBytes = sanitizeCoverArt(bodyBytes)
-                        break
+                        return sanitizeCoverArt(bodyBytes)
                     }
                 }
             } catch (e: Exception) {
@@ -116,53 +132,64 @@ internal object DownloadMetadataEmbedder {
                 activeCalls.remove(taskId)
             }
         }
+        return null
+    }
 
-        val lyricSettings = AppSettingsManager.settings.value
-        val saveMode = lyricSettings.lyricSaveMode
-        val includeTranslation = lyricSettings.saveLyricTranslation
-
+    private suspend fun fetchFormattedLyrics(
+        song: Song,
+        apiService: MusicApiService,
+        includeTranslation: Boolean,
+    ): String? {
         try {
             val cachedLyrics = LyricCacheManager.getLyrics(song.songMid)
             val lyricLines = cachedLyrics ?: apiService.getLyrics(song.songMid, song.songId)
-            if (lyricLines.isNotEmpty()) {
-                val sb = StringBuilder()
-                for (line in lyricLines) {
-                    val timeStr = formatLrcTime(line.timestampMs)
-                    sb.append("[$timeStr]${line.text}\n")
-                    if (includeTranslation && line.hasTranslation && line.transText.isNotBlank()) {
-                        sb.append("[$timeStr]${line.transText}\n")
-                    }
+            if (lyricLines.isEmpty()) return null
+            val sb = StringBuilder()
+            for (line in lyricLines) {
+                val timeStr = formatLrcTime(line.timestampMs)
+                sb.append("[$timeStr]${line.text}\n")
+                if (includeTranslation && line.hasTranslation && line.transText.isNotBlank()) {
+                    sb.append("[$timeStr]${line.transText}\n")
                 }
-                lyricsMerged = sb.toString().trim()
             }
+            return sb.toString().trim()
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w(TAG, "Error fetching lyrics for download", e)
+            return null
         }
+    }
 
-        if (!lyricsMerged.isNullOrBlank() && (saveMode == LyricSaveMode.LrcFile || saveMode == LyricSaveMode.Both)) {
-            try {
-                val lrcFile = File(file.parentFile, "${file.nameWithoutExtension}.lrc")
-                lrcFile.writeText(lyricsMerged, Charsets.UTF_8)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w(TAG, "Failed to write companion lrc file for ${file.name}", e)
-            }
+    private fun writeCompanionLrc(
+        file: File,
+        lyricsMerged: String,
+    ) {
+        try {
+            val lrcFile = File(file.parentFile, "${file.nameWithoutExtension}.lrc")
+            lrcFile.writeText(lyricsMerged, Charsets.UTF_8)
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to write companion lrc file for ${file.name}", e)
         }
+    }
 
+    private fun writeEmbeddedMetadata(
+        file: File,
+        song: Song,
+        lyrics: String?,
+        coverBytes: ByteArray?,
+    ) {
         try {
             val metadataPayload =
                 AudioMetadataWriter.MetadataPayload(
                     title = song.name,
                     artist = song.singer,
                     album = song.album.ifBlank { song.name },
-                    lyrics = if (saveMode == LyricSaveMode.Embedded || saveMode == LyricSaveMode.Both) lyricsMerged else null,
+                    lyrics = lyrics,
                     coverBytes = coverBytes,
                     coverMime = "image/jpeg",
                 )
             AudioMetadataWriter.writeMetadata(file, metadataPayload)
         } catch (e: Exception) {
-            if (e is CancellationException) throw e
             Log.w(TAG, "Failed to embed metadata, preserving raw audio: ${e.message}")
         }
     }

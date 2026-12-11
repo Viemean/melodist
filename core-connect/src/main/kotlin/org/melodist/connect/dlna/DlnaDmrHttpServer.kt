@@ -250,7 +250,7 @@ class DlnaDmrHttpServer(
         return when (action) {
             "SetAVTransportURI" -> {
                 val uri = args["CurrentURI"]?.trim().orEmpty()
-                if (uri.isEmpty()) throw DlnaSoapFaultException(402, "Invalid Args: CurrentURI is empty")
+                if (uri.isEmpty()) soapFault(402, "Invalid Args: CurrentURI is empty")
                 val rawMeta = args["CurrentURIMetaData"].orEmpty()
                 val metadata = DlnaDidlParser.parse(rawMeta, uri)
                 handler.onSetAVTransportUri(uri, rawMeta, metadata)
@@ -284,7 +284,7 @@ class DlnaDmrHttpServer(
             "Seek" -> {
                 val unit = args["Unit"]?.trim().orEmpty().ifBlank { "REL_TIME" }
                 if (!unit.equals("REL_TIME", ignoreCase = true) && !unit.equals("ABS_TIME", ignoreCase = true)) {
-                    throw DlnaSoapFaultException(710, "Seek mode not supported")
+                    soapFault(710, "Seek mode not supported")
                 }
                 val target = args["Target"]?.trim().orEmpty()
                 val targetMs = DlnaTimeUtils.parseDurationMs(target)
@@ -346,16 +346,21 @@ class DlnaDmrHttpServer(
 
             "SetPlayMode" -> {
                 val playMode = args["NewPlayMode"]?.trim().orEmpty()
-                if (playMode.isEmpty()) throw DlnaSoapFaultException(402, "Invalid Args: NewPlayMode is empty")
+                if (playMode.isEmpty()) soapFault(402, "Invalid Args: NewPlayMode is empty")
                 handler.onSetPlayMode(playMode)
                 ""
             }
 
             else -> {
-                throw DlnaSoapFaultException(401, "Invalid Action: $action")
+                soapFault(401, "Invalid Action: $action")
             }
         }
     }
+
+    private fun soapFault(
+        errorCode: Int,
+        message: String,
+    ): Nothing = throw DlnaSoapFaultException(errorCode, message)
 
     private suspend fun dispatchRenderingControl(
         action: String,

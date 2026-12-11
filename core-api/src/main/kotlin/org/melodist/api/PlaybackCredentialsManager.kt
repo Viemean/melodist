@@ -441,9 +441,7 @@ object PlaybackCredentialsManager {
         password: String? = null,
     ): PlaybackCredentials {
         val bytes = decodeTokenBytes(tokenText)
-        if (bytes.size < 3 + 12 + 16 || bytes[0] != MAGIC_HEADER) {
-            throw IllegalArgumentException("无效的播放凭证格式")
-        }
+        require(bytes.size >= 3 + 12 + 16 && bytes[0] == MAGIC_HEADER) { "无效的播放凭证格式" }
         val isProtected = bytes[2] == FLAG_PASSWORD_PROTECTED
         val bb = ByteBuffer.wrap(bytes)
         bb.get()
@@ -452,9 +450,7 @@ object PlaybackCredentialsManager {
 
         val salt =
             if (isProtected) {
-                if (password.isNullOrBlank()) {
-                    throw IllegalArgumentException("此播放凭据受密码保护，请输入解密密码")
-                }
+                require(!password.isNullOrBlank()) { "此播放凭据受密码保护，请输入解密密码" }
                 ByteArray(16).also { bb.get(it) }
             } else {
                 DEFAULT_KEY_SALT
@@ -477,8 +473,8 @@ object PlaybackCredentialsManager {
         val jsonStr = String(jsonBytes, Charsets.UTF_8)
         val compact = jsonHelper.decodeFromString<CompactCredentialsPayload>(jsonStr)
 
-        if (compact.u.isBlank() && compact.k.isBlank() && compact.c.isEmpty()) {
-            throw IllegalArgumentException("凭据中未包含有效的账号信息")
+        require(compact.u.isNotBlank() || compact.k.isNotBlank() || compact.c.isNotEmpty()) {
+            "凭据中未包含有效的账号信息"
         }
 
         return PlaybackCredentials(

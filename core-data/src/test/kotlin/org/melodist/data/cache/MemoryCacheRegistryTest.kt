@@ -25,7 +25,7 @@ class MemoryCacheRegistryTest {
         var count = 0
         MemoryCacheRegistry.register("test_trim", onClear = { count++ })
 
-        MemoryCacheRegistry.trimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE)
+        MemoryCacheRegistry.trimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         assertEquals(0, count)
 
         MemoryCacheRegistry.trimMemory(ComponentCallbacks2.TRIM_MEMORY_BACKGROUND)

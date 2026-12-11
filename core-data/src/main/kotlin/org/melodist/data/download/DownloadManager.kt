@@ -266,6 +266,17 @@ object DownloadManager {
         }
     }
 
+    private suspend fun ensureDownloading(
+        taskId: String,
+        stage: String,
+    ) {
+        coroutineContext.ensureActive()
+        val current = _activeTasks.value.find { it.id == taskId }
+        if (current == null || current.status != DownloadStatus.Downloading) {
+            throw CancellationException("Download cancelled or paused ($stage, status=${current?.status})")
+        }
+    }
+
     private suspend fun executeDownload(task: DownloadTask) {
         val initialTask = _activeTasks.value.find { it.id == task.id }
         if (initialTask == null || initialTask.status != DownloadStatus.Downloading) {
@@ -294,27 +305,19 @@ object DownloadManager {
                 }
             }
 
-            coroutineContext.ensureActive()
-            val preUrlCheck = _activeTasks.value.find { it.id == task.id }
-            if (preUrlCheck == null || preUrlCheck.status != DownloadStatus.Downloading) {
-                throw CancellationException("Download cancelled or paused before url fetch")
-            }
+            ensureDownloading(task.id, "before url fetch")
 
             // 常规网络直链获取
             val urlInfo = apiService.getPlayUrl(song.songMid, mediaMid = song.mediaMid, preferredTier = preferredTier)
-            val downloadUrl = urlInfo.url
-            if (downloadUrl.isNullOrBlank()) {
-                throw IllegalStateException("获取下载直链失败 (可能需要 VIP 或版权受限)")
-            }
+            val downloadUrl =
+                checkNotNull(urlInfo.url?.takeIf { it.isNotBlank() }) {
+                    "获取下载直链失败 (可能需要 VIP 或版权受限)"
+                }
 
             val actualTier = urlInfo.tier
             val finalBaseName = getStandardBaseName(song, actualTier)
 
-            coroutineContext.ensureActive()
-            val postUrlCheck = _activeTasks.value.find { it.id == task.id }
-            if (postUrlCheck == null || postUrlCheck.status != DownloadStatus.Downloading) {
-                throw CancellationException("Download cancelled or paused after url fetch")
-            }
+            ensureDownloading(task.id, "after url fetch")
 
             // 降级音质缓存复用二次检测
             if (actualTier != preferredTier && exporter != null && exporter.isTierFullyCached(song.songMid, actualTier)) {
@@ -363,9 +366,7 @@ object DownloadManager {
                 response = retryCall.execute()
             }
 
-            if (!response.isSuccessful) {
-                throw IllegalStateException("HTTP 错误: ${response.code}")
-            }
+            check(response.isSuccessful) { "HTTP 错误: ${response.code}" }
 
             val isPartial = response.code == 206
             val body = response.body
@@ -403,13 +404,7 @@ object DownloadManager {
                     val buffer = ByteArray(32 * 1024)
                     var read: Int
                     while (input.read(buffer).also { read = it } != -1) {
-                        if (!coroutineContext.isActive) {
-                            throw CancellationException("Download cancelled or paused during stream read")
-                        }
-                        val currentTask = _activeTasks.value.find { it.id == task.id }
-                        if (currentTask == null || currentTask.status != DownloadStatus.Downloading) {
-                            throw CancellationException("Download task was paused or removed during stream read")
-                        }
+                        ensureDownloading(task.id, "during stream read")
 
                         output.write(buffer, 0, read)
                         downloaded += read
@@ -436,13 +431,7 @@ object DownloadManager {
                 }
             }
 
-            if (!coroutineContext.isActive) {
-                throw CancellationException("Download cancelled before finalize")
-            }
-            val finalCheck = _activeTasks.value.find { it.id == task.id }
-            if (finalCheck == null || finalCheck.status != DownloadStatus.Downloading) {
-                throw CancellationException("Task status is no longer downloading (${finalCheck?.status}), aborting finalize")
-            }
+            ensureDownloading(task.id, "before finalize")
 
             // 原子重命名为目标文件
             if (tempFile.exists()) {
