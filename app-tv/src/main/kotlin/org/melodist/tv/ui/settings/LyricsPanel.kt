@@ -6,8 +6,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -257,11 +259,11 @@ private fun CustomLyricFontSizeDialog(
     onDismissRequest: () -> Unit,
     onConfirm: (Int) -> Unit,
 ) {
-    var textValue by remember { mutableStateOf(initialValue.toString()) }
+    val textFieldState = rememberTextFieldState(initialValue.toString())
     val focusRequester = remember { FocusRequester() }
 
     fun submitValue() {
-        val parsed = textValue.toIntOrNull() ?: 16
+        val parsed = textFieldState.text.toString().toIntOrNull() ?: 16
         val clamped = parsed.coerceIn(16, 40)
         onConfirm(clamped)
         onDismissRequest()
@@ -307,14 +309,14 @@ private fun CustomLyricFontSizeDialog(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     BasicTextField(
-                        value = textValue,
-                        onValueChange = { input ->
-                            val digits = input.filter { it.isDigit() }
-                            if (digits.length <= 2) {
-                                textValue = digits
-                            }
-                        },
-                        singleLine = true,
+                        state = textFieldState,
+                        inputTransformation =
+                            InputTransformation {
+                                if (asCharSequence().any { !it.isDigit() } || length > 2) {
+                                    revertAllChanges()
+                                }
+                            },
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle =
                             TextStyle(
                                 color = Color.White,
@@ -327,16 +329,13 @@ private fun CustomLyricFontSizeDialog(
                                 keyboardType = KeyboardType.Number,
                                 imeAction = ImeAction.Done,
                             ),
-                        keyboardActions =
-                            KeyboardActions(
-                                onDone = { submitValue() },
-                            ),
+                        onKeyboardAction = { submitValue() },
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
                     )
-                    if (textValue.isEmpty()) {
+                    if (textFieldState.text.isEmpty()) {
                         Text(
                             text = "例如 30",
                             color = Color.White.copy(alpha = 0.35f),

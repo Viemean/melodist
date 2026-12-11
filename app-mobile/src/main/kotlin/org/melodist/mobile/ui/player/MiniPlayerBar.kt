@@ -108,7 +108,6 @@ fun MiniPlayerBar(
     var isSettling by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
     var settleGeneration by remember { mutableIntStateOf(0) }
-    val connectState by MobileConnectManager.connectionState.collectAsState()
     val connectSessionsState by MobileConnectManager.sessionsState.collectAsState()
     val remoteControlMode by MobileConnectManager.remoteControlMode.collectAsState()
     val isReceiverModeEnabled by MobileConnectManager.isReceiverModeEnabled.collectAsState()

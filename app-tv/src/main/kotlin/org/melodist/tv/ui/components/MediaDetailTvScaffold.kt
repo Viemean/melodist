@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
@@ -163,12 +162,7 @@ fun MediaDetailTvScaffold(
         lastBackHandledTime = now
         isPlayAllFocused = true
         scaffoldCoroutineScope.launch {
-            try {
-                playAllFocusRequester.requestFocus()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MediaDetailScreenMode", "Operation failed", e)
-            }
+            playAllFocusRequester.requestFocusSafely("MediaDetailScreenMode")
         }
     }
 
@@ -212,12 +206,7 @@ fun MediaDetailTvScaffold(
             dynamicReturnTargetIndex = target
             listState.scrollToItem((target - 1).coerceAtLeast(0))
             kotlinx.coroutines.delay(60)
-            try {
-                returnSongFocusRequester.requestFocus()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MediaDetailScreenMode", "Operation failed", e)
-            }
+            returnSongFocusRequester.requestFocusSafely("MediaDetailScreenMode")
         }
     }
 
@@ -225,12 +214,7 @@ fun MediaDetailTvScaffold(
     LaunchedEffect(Unit) {
         if (!isReturningFromPlayer && screenMode == MediaDetailScreenMode.Detail) {
             kotlinx.coroutines.delay(80)
-            try {
-                playAllFocusRequester.requestFocus()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MediaDetailScreenMode", "Operation failed", e)
-            }
+            playAllFocusRequester.requestFocusSafely("MediaDetailScreenMode")
         }
     }
 
@@ -254,12 +238,7 @@ fun MediaDetailTvScaffold(
         val target = pageTargetFocusIndex
         if (target != null) {
             kotlinx.coroutines.delay(60)
-            try {
-                pageFocusRequester.requestFocus()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MediaDetailScreenMode", "Operation failed", e)
-            }
+            pageFocusRequester.requestFocusSafely("MediaDetailScreenMode")
             pageTargetFocusIndex = null
         }
     }
@@ -1137,5 +1116,13 @@ fun TvPlaylistSongItem(
                 modifier = Modifier.weight(0.27f),
             )
         }
+    }
+}
+
+private fun FocusRequester.requestFocusSafely(tag: String) {
+    try {
+        requestFocus()
+    } catch (e: Exception) {
+        Log.w(tag, "Focus request failed", e)
     }
 }

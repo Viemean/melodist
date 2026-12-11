@@ -18,8 +18,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -309,6 +311,30 @@ fun SearchTvScreen(
                         modifier = Modifier.weight(1f),
                         contentAlignment = Alignment.CenterStart,
                     ) {
+                        val queryFieldState = rememberTextFieldState(searchQuery)
+                        LaunchedEffect(searchQuery) {
+                            if (queryFieldState.text.toString() != searchQuery) {
+                                queryFieldState.setTextAndPlaceCursorAtEnd(searchQuery)
+                            }
+                        }
+                        LaunchedEffect(queryFieldState) {
+                            snapshotFlow { queryFieldState.text.toString() }.collect { newValue ->
+                                if (newValue != searchQuery) {
+                                    searchQuery = newValue
+                                    searchJob?.cancel()
+                                    if (newValue.trim().length >= 2) {
+                                        searchJob =
+                                            scope.launch {
+                                                delay(500)
+                                                performSearch(newValue)
+                                            }
+                                    } else {
+                                        hasSearched = false
+                                        searchResults = emptyList()
+                                    }
+                                }
+                            }
+                        }
                         if (searchQuery.isEmpty()) {
                             Text(
                                 text = "输入歌曲、歌手或专辑名称...",
@@ -319,22 +345,8 @@ fun SearchTvScreen(
                             )
                         }
                         BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { newValue ->
-                                searchQuery = newValue
-                                searchJob?.cancel()
-                                if (newValue.trim().length >= 2) {
-                                    searchJob =
-                                        scope.launch {
-                                            delay(500)
-                                            performSearch(newValue)
-                                        }
-                                } else {
-                                    hasSearched = false
-                                    searchResults = emptyList()
-                                }
-                            },
-                            singleLine = true,
+                            state = queryFieldState,
+                            lineLimits = TextFieldLineLimits.SingleLine,
                             textStyle =
                                 TextStyle(
                                     color = MelodistColors.TextPrimary,
@@ -343,10 +355,7 @@ fun SearchTvScreen(
                                 ),
                             cursorBrush = SolidColor(MelodistColors.AccentGreen),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions =
-                                KeyboardActions(
-                                    onSearch = { triggerSearchImmediate() },
-                                ),
+                            onKeyboardAction = { triggerSearchImmediate() },
                             modifier =
                                 Modifier
                                     .fillMaxWidth()

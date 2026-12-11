@@ -72,9 +72,10 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                 org.melodist.connect.util.NetworkUtils
                     .isEmulator()
             }
-        var manualIpText by remember {
-            mutableStateOf(if (localIp != "10.0.2.15" && localIp != "127.0.0.1") localIp else "")
-        }
+        val manualIpState =
+            androidx.compose.foundation.text.input.rememberTextFieldState(
+                if (localIp != "10.0.2.15" && localIp != "127.0.0.1") localIp else "",
+            )
 
         Dialog(onDismissRequest = { showIpConfigDialog = false }) {
             Box(
@@ -127,9 +128,14 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                                         .padding(horizontal = 12.dp, vertical = 10.dp),
                             ) {
                                 androidx.compose.foundation.text.BasicTextField(
-                                    value = manualIpText,
-                                    onValueChange = { manualIpText = it.trim() },
-                                    singleLine = true,
+                                    state = manualIpState,
+                                    inputTransformation =
+                                        androidx.compose.foundation.text.input.InputTransformation {
+                                            if (asCharSequence().any { it.isWhitespace() }) {
+                                                revertAllChanges()
+                                            }
+                                        },
+                                    lineLimits = androidx.compose.foundation.text.input.TextFieldLineLimits.SingleLine,
                                     textStyle =
                                         androidx.compose.ui.text.TextStyle(
                                             color = Color.White,
@@ -141,7 +147,7 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                                             .SolidColor(MelodistColors.FocusTeal),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
-                                if (manualIpText.isBlank()) {
+                                if (manualIpState.text.isBlank()) {
                                     Text(
                                         "例如 192.168.110.244",
                                         color = MelodistColors.TextMuted,
@@ -153,8 +159,9 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
 
                             Button(
                                 onClick = {
-                                    if (manualIpText.isNotBlank()) {
-                                        TvConnectManager.setCustomIp(manualIpText.trim())
+                                    val ip = manualIpState.text.toString().trim()
+                                    if (ip.isNotBlank()) {
+                                        TvConnectManager.setCustomIp(ip)
                                         showIpConfigDialog = false
                                     }
                                 },

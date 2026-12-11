@@ -396,7 +396,7 @@ fun PlaylistTvScreen(
                         PlaybackManager.addFavoriteSongMids(cachedFavs.map { it.songMid })
                         // 后台静默执行第一页轻量差分探测
                         launch {
-                            try {
+                            runPlaylistSync {
                                 val updated = UserLibraryCacheManager.probeAndSyncFavoritesFirstPage(apiService)
                                 if (updated != cachedFavs && updated.isNotEmpty()) {
                                     playlistSongs = updated
@@ -404,9 +404,6 @@ fun PlaylistTvScreen(
                                     saveToCache(updated, updated.size, false)
                                     PlaybackManager.addFavoriteSongMids(updated.map { it.songMid })
                                 }
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                Log.w("PlaylistScreenMode", "Operation failed", e)
                             }
                         }
                     } else {
@@ -467,7 +464,7 @@ fun PlaylistTvScreen(
                     saveToCache(recents, recents.size, false)
                     if (UserSession.isLoggedIn) {
                         launch {
-                            try {
+                            runPlaylistSync {
                                 org.melodist.data.RecentPlaybackManager
                                     .syncFromCloud(force = false)
                                 val updated = org.melodist.data.RecentPlaybackManager.recentSongsFlow.value
@@ -476,9 +473,6 @@ fun PlaylistTvScreen(
                                     totalCount = updated.size
                                     saveToCache(updated, updated.size, false)
                                 }
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                Log.w("PlaylistScreenMode", "Operation failed", e)
                             }
                         }
                     }
@@ -512,7 +506,7 @@ fun PlaylistTvScreen(
                             saveToCache(cached, totalCount, false)
                             // 后台差分探测第一页
                             launch {
-                                try {
+                                runPlaylistSync {
                                     val synced =
                                         UserLibraryCacheManager.probeAndSyncPlaylistFirstPage(
                                             apiService,
@@ -526,9 +520,6 @@ fun PlaylistTvScreen(
                                         totalCount = synced.size
                                         saveToCache(synced, synced.size, false)
                                     }
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    Log.w("PlaylistScreenMode", "Operation failed", e)
                                 }
                             }
                         } else {
@@ -915,27 +906,19 @@ fun PlaylistTvScreen(
             var focused = false
             for (attempt in 0..5) {
                 kotlinx.coroutines.delay(if (attempt == 0) 80L else 50L)
-                try {
-                    returnSongRequester.requestFocus()
+                if (returnSongRequester.requestFocusSafely(logFailure = false)) {
                     focused = true
                     break
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    if (attempt == 1) {
-                        val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
-                        if (!isVisible) {
-                            listState.scrollToItem((target - 2).coerceAtLeast(0))
-                        }
+                }
+                if (attempt == 1) {
+                    val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+                    if (!isVisible) {
+                        listState.scrollToItem((target - 2).coerceAtLeast(0))
                     }
                 }
             }
             if (!focused) {
-                try {
-                    playAllRequester.requestFocus()
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Log.w("PlaylistScreenMode", "Operation failed", e)
-                }
+                playAllRequester.requestFocusSafely()
             }
         }
     }
@@ -948,27 +931,19 @@ fun PlaylistTvScreen(
             var focused = false
             for (attempt in 0..7) {
                 kotlinx.coroutines.delay(if (attempt == 0) 80L else 50L)
-                try {
-                    returnSongRequester.requestFocus()
+                if (returnSongRequester.requestFocusSafely(logFailure = false)) {
                     focused = true
                     break
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    if (attempt == 1) {
-                        val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == returnTargetIndex }
-                        if (!isVisible) {
-                            listState.scrollToItem((returnTargetIndex - 2).coerceAtLeast(0))
-                        }
+                }
+                if (attempt == 1) {
+                    val isVisible = listState.layoutInfo.visibleItemsInfo.any { it.index == returnTargetIndex }
+                    if (!isVisible) {
+                        listState.scrollToItem((returnTargetIndex - 2).coerceAtLeast(0))
                     }
                 }
             }
             if (!focused) {
-                try {
-                    playAllRequester.requestFocus()
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
-                    Log.w("PlaylistScreenMode", "Operation failed", e)
-                }
+                playAllRequester.requestFocusSafely()
             } else {
                 PlaylistScreenCache.clearTargetReturnSong()
             }
@@ -980,11 +955,8 @@ fun PlaylistTvScreen(
         if (!isReturning && screenMode == PlaylistScreenMode.List) {
             for (attempt in 0..9) {
                 kotlinx.coroutines.delay(if (attempt == 0) 50L else 50L)
-                try {
-                    playAllRequester.requestFocus()
+                if (playAllRequester.requestFocusSafely(logFailure = false)) {
                     break
-                } catch (e: Exception) {
-                    if (e is CancellationException) throw e
                 }
             }
         }
@@ -1194,12 +1166,8 @@ fun PlaylistTvScreen(
                             coroutineScope.launch {
                                 for (attempt in 0..3) {
                                     kotlinx.coroutines.delay(if (attempt == 0) 50L else 40L)
-                                    try {
-                                        returnSongRequester.requestFocus()
+                                    if (returnSongRequester.requestFocusSafely()) {
                                         break
-                                    } catch (e: Exception) {
-                                        if (e is CancellationException) throw e
-                                        Log.w("PlaylistScreenMode", "Operation failed", e)
                                     }
                                 }
                             }
@@ -1234,3 +1202,23 @@ fun PlaylistTvScreen(
         },
     )
 }
+
+private suspend fun runPlaylistSync(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w("PlaylistScreenMode", "Operation failed", e)
+    }
+}
+
+private fun FocusRequester.requestFocusSafely(logFailure: Boolean = true): Boolean =
+    try {
+        requestFocus()
+        true
+    } catch (e: Exception) {
+        if (logFailure) {
+            Log.w("PlaylistScreenMode", "Focus request failed", e)
+        }
+        false
+    }

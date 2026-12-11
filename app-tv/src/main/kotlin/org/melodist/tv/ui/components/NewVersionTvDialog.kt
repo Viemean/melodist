@@ -26,7 +26,6 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.*
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -60,22 +59,12 @@ fun NewVersionTvDialog(
 
     LaunchedEffect(Unit) {
         delay(150)
-        try {
-            confirmFocusRequester.requestFocus()
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("NewVersionTvDialog", "Operation failed", e)
-        }
+        confirmFocusRequester.requestFocusSafely("NewVersionTvDialog")
     }
 
     LaunchedEffect(downloadState) {
         if (downloadState is UpdateDownloadState.Completed) {
-            try {
-                confirmFocusRequester.requestFocus()
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("NewVersionTvDialog", "Operation failed", e)
-            }
+            confirmFocusRequester.requestFocusSafely("NewVersionTvDialog")
         }
     }
 
@@ -282,19 +271,7 @@ fun NewVersionTvDialog(
                                 newVersion.browserUrl?.takeIf { it.isNotBlank() }
                                     ?: newVersion.downloadUrl?.takeIf { it.isNotBlank() }
                                     ?: "${UpdateChecker.REPO_WEB_URL}/releases"
-                            val intent =
-                                Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
-                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                }
-                            try {
-                                context.startActivity(intent)
-                            } catch (e: Exception) {
-                                if (e is CancellationException) throw e
-                                Log.w("NewVersionTvDialog", "Operation failed", e)
-                                android.widget.Toast
-                                    .makeText(context, "未找到可用的浏览器", android.widget.Toast.LENGTH_SHORT)
-                                    .show()
-                            }
+                            openExternalUrl(context, targetUrl, showNotFoundToast = true)
                         },
                         shape =
                             ButtonDefaults.shape(
@@ -433,17 +410,7 @@ fun NewVersionTvDialog(
                                     if (!downloadUrl.isNullOrBlank()) {
                                         startDownload(downloadUrl)
                                     } else {
-                                        val fallbackUrl = "${UpdateChecker.REPO_WEB_URL}/releases"
-                                        val intent =
-                                            Intent(Intent.ACTION_VIEW, Uri.parse(fallbackUrl)).apply {
-                                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                                            }
-                                        try {
-                                            context.startActivity(intent)
-                                        } catch (e: Exception) {
-                                            if (e is CancellationException) throw e
-                                            Log.w("NewVersionTvDialog", "Operation failed", e)
-                                        }
+                                        openExternalUrl(context, "${UpdateChecker.REPO_WEB_URL}/releases")
                                         onDismissRequest()
                                     }
                                 },
@@ -480,6 +447,35 @@ fun NewVersionTvDialog(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun FocusRequester.requestFocusSafely(tag: String) {
+    try {
+        requestFocus()
+    } catch (e: Exception) {
+        Log.w(tag, "Focus request failed", e)
+    }
+}
+
+private fun openExternalUrl(
+    context: android.content.Context,
+    url: String,
+    showNotFoundToast: Boolean = false,
+) {
+    val intent =
+        Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    try {
+        context.startActivity(intent)
+    } catch (e: Exception) {
+        Log.w("NewVersionTvDialog", "Failed to open external url: $url", e)
+        if (showNotFoundToast) {
+            android.widget.Toast
+                .makeText(context, "未找到可用的浏览器", android.widget.Toast.LENGTH_SHORT)
+                .show()
         }
     }
 }

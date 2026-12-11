@@ -145,58 +145,43 @@ fun HomeCoreTracksRow(
 
         // 每日推荐：按 00:00 自然日周期判定，今日已拉取则直接使用本地持久化缓存（0网络请求）
         launch {
-            try {
+            runHomeCardSync {
                 DailyRecommendCacheManager.loadRecommendSongs(apiService, forceRefresh = false)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
 
         // 我的喜欢：本地持久化秒出；后台轻量探测第 1 页进行增量合并
         launch {
-            try {
+            runHomeCardSync {
                 if (favSongsList.isEmpty()) {
                     UserLibraryCacheManager.loadFavoriteSongs(apiService, forceRefresh = false)
                 } else {
                     UserLibraryCacheManager.probeAndSyncFavoritesFirstPage(apiService)
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
 
         // 用户库（歌单与收藏专辑）：本地持久化秒出
         launch {
-            try {
+            runHomeCardSync {
                 UserLibraryCacheManager.loadLibrary(apiService, forceRefresh = false)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
 
         // 猜你喜欢：直接依托公共 GuessRecommendCacheManager 加载与维护 30 首推荐池
         launch {
-            try {
+            runHomeCardSync {
                 if (radarSongs.isEmpty()) {
                     GuessRecommendCacheManager.refresh(apiService, forceRefresh = false)
                 }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
 
         // 百万推荐：自然日持久化缓存秒出；后台轻量刷新
         launch {
-            try {
+            runHomeCardSync {
                 org.melodist.data.MillionRecommendCacheManager
                     .refresh(apiService, forceRefresh = false)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("HomeCardsCache", "Operation failed", e)
             }
         }
     }
@@ -440,5 +425,14 @@ fun HomeCoreTracksRow(
                 )
             }
         }
+    }
+}
+
+private suspend fun runHomeCardSync(block: suspend () -> Unit) {
+    try {
+        block()
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        Log.w("HomeCardsCache", "Operation failed", e)
     }
 }

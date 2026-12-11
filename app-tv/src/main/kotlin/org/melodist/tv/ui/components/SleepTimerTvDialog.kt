@@ -10,8 +10,10 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -305,11 +307,11 @@ private fun CustomSleepTimerInputDialog(
     onDismissRequest: () -> Unit,
 ) {
     val context = LocalContext.current
-    var textValue by remember { mutableStateOf("") }
+    val textFieldState = rememberTextFieldState()
     val focusRequester = remember { FocusRequester() }
 
     val submitValue = {
-        val minutes = textValue.toIntOrNull()
+        val minutes = textFieldState.text.toString().toIntOrNull()
         if (minutes == null || minutes <= 0) {
             Toast.makeText(context, "请输入有效的分钟数（大于0）", Toast.LENGTH_SHORT).show()
         } else {
@@ -363,14 +365,14 @@ private fun CustomSleepTimerInputDialog(
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                 ) {
                     BasicTextField(
-                        value = textValue,
-                        onValueChange = { input ->
-                            val digits = input.filter { it.isDigit() }
-                            if (digits.length <= 4) {
-                                textValue = digits
-                            }
-                        },
-                        singleLine = true,
+                        state = textFieldState,
+                        inputTransformation =
+                            InputTransformation {
+                                if (asCharSequence().any { !it.isDigit() } || length > 4) {
+                                    revertAllChanges()
+                                }
+                            },
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         textStyle =
                             TextStyle(
                                 color = Color.White,
@@ -383,16 +385,13 @@ private fun CustomSleepTimerInputDialog(
                                 keyboardType = KeyboardType.Number,
                                 imeAction = ImeAction.Done,
                             ),
-                        keyboardActions =
-                            KeyboardActions(
-                                onDone = { submitValue() },
-                            ),
+                        onKeyboardAction = { submitValue() },
                         modifier =
                             Modifier
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester),
                     )
-                    if (textValue.isEmpty()) {
+                    if (textFieldState.text.isEmpty()) {
                         Text(
                             text = "例如 45",
                             color = Color.White.copy(alpha = 0.35f),
