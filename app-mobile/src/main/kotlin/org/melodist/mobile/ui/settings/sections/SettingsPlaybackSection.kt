@@ -316,7 +316,6 @@ fun SettingsPlaybackSection(
             SettingsSwitchRow(
                 icon = Icons.Rounded.Translate,
                 title = "歌词音译",
-                subtitle = "显示日韩等外语歌曲罗马音 / 音译",
                 checked = settings.showRomajiLyrics,
                 onCheckedChange = { AppSettingsManager.setShowRomajiLyrics(it) },
             )
@@ -333,20 +332,11 @@ fun SettingsPlaybackSection(
 
             SettingsSwitchRow(
                 icon = Icons.Rounded.Sync,
-                title = "自动匹配歌词",
+                title = "自动匹配词图",
                 subtitle = "仅对本地与 WebDAV 生效",
                 checked = settings.enableAutoMatchLyrics,
                 onCheckedChange = { AppSettingsManager.updateAutoMatchLyrics(it) },
             )
-
-            if (settings.enableAutoMatchLyrics) {
-                SettingsSwitchRow(
-                    icon = Icons.Rounded.MusicNote,
-                    title = "忽略内嵌歌词",
-                    checked = settings.ignoreEmbeddedLyrics,
-                    onCheckedChange = { AppSettingsManager.updateIgnoreEmbeddedLyrics(it) },
-                )
-            }
 
             SettingsSwitchRow(
                 icon = Icons.Rounded.StayCurrentPortrait,

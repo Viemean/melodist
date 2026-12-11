@@ -289,6 +289,14 @@ object PlaybackManager {
             },
             onOffsetCalibrated = { _currentLyricOffsetMs.value = it },
             onLyricsLoadedBroadcast = { _lyricsLoadedFlow.tryEmit(it) },
+            onSongMetadataUpdated = { updatedSong ->
+                scope.launch(Dispatchers.Main) {
+                    if (_currentSong.value?.songMid == updatedSong.songMid) {
+                        _currentSong.value = updatedSong
+                        updateCurrentMediaMetadata(updatedSong)
+                    }
+                }
+            },
         )
     }
 

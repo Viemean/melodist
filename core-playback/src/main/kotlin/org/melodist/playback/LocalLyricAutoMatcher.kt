@@ -8,7 +8,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.melodist.api.LocalMatchQuery
 import org.melodist.api.MusicApiService
 import org.melodist.api.acr.AcousticRecognizeClient
@@ -19,6 +18,7 @@ import org.melodist.api.search
 import org.melodist.data.cache.CacheDirs
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
+import org.melodist.model.WordSpan
 import java.io.File
 import java.security.MessageDigest
 
@@ -27,8 +27,12 @@ data class CachedMatchedLyric(
     val songMid: String,
     val title: String,
     val artist: String,
+    val album: String = "",
+    val albumMid: String = "",
+    val coverUrl: String = "",
     val matchedTimeMs: Long,
-    val lyricLines: List<CachedLyricLine>,
+    val cacheVersion: Int = 1,
+    val lyricLines: List<CachedLyricLine> = emptyList(),
 )
 
 @Serializable
@@ -36,28 +40,96 @@ data class CachedLyricLine(
     val timestampMs: Long,
     val text: String,
     val transText: String = "",
+    val romaText: String = "",
+    val words: List<WordSpan> = emptyList(),
 ) {
     /**
      * 将当前缓存歌词行模型转换为标准歌词实体。
      *
      * @return 转换后的 LyricLine 对象
      */
-    fun toLyricLine(): LyricLine = LyricLine(timestampMs, text, transText)
+    fun toLyricLine(): LyricLine = LyricLine(timestampMs, text, transText, romaText, words)
 }
 
+data class LocalMatchedAssets(
+    val updatedSong: Song? = null,
+    val lyrics: List<LyricLine>? = null,
+)
+
 /**
- * 本地与 WebDAV 音乐歌词匹配器
+ * 本地与 WebDAV 音乐词图与元数据匹配器。
  * 采用文本初筛与音频切片声学指纹 (ACR) 双轨级联机制，
- * 匹配到的歌词保存至应用私有缓存目录。
+ * 自动匹配在线逐字歌词、补全缺失专辑封面并修正缺失/未知/错误的歌曲信息，
+ * 结果持久化至应用私有缓存目录。
  */
 object LocalLyricAutoMatcher {
     private const val TAG = "LocalLyricAutoMatcher"
+    private const val CURRENT_CACHE_VERSION = 2
     private const val MIN_ACR_INLIER = 15
     private const val RETRY_SLICE_START_SECONDS = 45L
     private const val RETRY_GAP_MS = 300L
     private val json = org.melodist.model.MelodistJson.default
     private val acrClient = AcousticRecognizeClient()
     private val apiService = MusicApiService()
+
+    private val UNKNOWN_GENERIC_VALUES =
+        setOf(
+            "未知",
+            "unknown",
+            "<unknown>",
+            "none",
+            "null",
+            "n/a",
+            "na",
+            "untitled",
+        )
+
+    private val UNKNOWN_ARTIST_VALUES =
+        UNKNOWN_GENERIC_VALUES +
+            setOf(
+                "未知歌手",
+                "未知艺术家",
+                "unknown artist",
+                "various",
+                "various artists",
+                "va",
+            )
+
+    private val UNKNOWN_ALBUM_VALUES =
+        UNKNOWN_GENERIC_VALUES +
+            setOf(
+                "未知专辑",
+                "unknown album",
+                "本地音乐",
+                "本地歌曲",
+                "webdav",
+                "music",
+                "download",
+                "downloads",
+                "storage",
+                "emulated",
+                "0",
+                "cloudmusic",
+                "qqmusic",
+                "netease",
+            )
+
+    private val UNKNOWN_TITLE_VALUES =
+        UNKNOWN_GENERIC_VALUES +
+            setOf(
+                "未知歌曲",
+                "未知标题",
+                "未知曲目",
+                "unknown title",
+                "unknown track",
+            )
+
+    private val AUDIO_EXT_REGEX =
+        Regex("""\.(flac|mp3|wav|m4a|aac|ogg|ape|dsf|dff|opus|wma|alac|aiff)$""", RegexOption.IGNORE_CASE)
+    private val TRACK_PREFIX_REGEX =
+        Regex("""^(\d{1,3}[\.\s\-_]+|[Tt]rack\s*\d{1,3}[\.\s\-_]*|CD\s*\d+[\.\s\-_]+)""")
+    private val GENERIC_TRACK_TITLE_REGEX =
+        Regex("""^(track|audio|song|music|rec|recording)?\s*[-_#]?\s*\d{1,4}$""", RegexOption.IGNORE_CASE)
 
     private var appContext: Context? = null
     private var cacheDir: File? = null
@@ -81,7 +153,7 @@ object LocalLyricAutoMatcher {
     }
 
     /**
-     * 初始化本地歌词自动匹配器并加载磁盘持久化匹配记录。
+     * 初始化本地词图自动匹配器并准备磁盘私有缓存目录。
      *
      * @param context 应用上下文对象
      */
@@ -99,71 +171,179 @@ object LocalLyricAutoMatcher {
         return dir
     }
 
-    /**
-     * 判断歌曲是否需要匹配官方歌词或中文翻译
-     */
-    @Suppress("UnusedParameter")
-    fun needsMatching(
-        song: Song,
-        currentLyrics: List<LyricLine>,
-    ): Boolean {
-        val settings = org.melodist.data.AppSettingsManager.settings.value
-        if (!settings.enableAutoMatchLyrics) return false
-        if (settings.ignoreEmbeddedLyrics) return true
+    internal fun isCoverMissing(song: Song): Boolean = song.coverUrl.isBlank() && song.rawCoverUrl.isBlank()
 
+    internal fun isUnknownOrMissingArtist(artist: String): Boolean {
+        val trimmed = artist.trim()
+        if (trimmed.isEmpty()) return true
+        if (trimmed.contains('\uFFFD')) return true
+        return trimmed.lowercase() in UNKNOWN_ARTIST_VALUES
+    }
+
+    internal fun isUnknownOrMissingAlbum(album: String): Boolean {
+        val trimmed = album.trim()
+        if (trimmed.isEmpty()) return true
+        if (trimmed.contains('\uFFFD')) return true
+        return trimmed.lowercase() in UNKNOWN_ALBUM_VALUES
+    }
+
+    internal fun isSuspiciousTitle(
+        title: String,
+        artist: String,
+    ): Boolean {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return true
+        if (trimmed.contains('\uFFFD')) return true
+        val lower = trimmed.lowercase()
+        if (lower in UNKNOWN_TITLE_VALUES) return true
+        if (AUDIO_EXT_REGEX.containsMatchIn(trimmed)) return true
+        if (GENERIC_TRACK_TITLE_REGEX.matches(trimmed)) return true
+        if (TRACK_PREFIX_REGEX.containsMatchIn(trimmed)) return true
+        if (isUnknownOrMissingArtist(artist) && (trimmed.contains(" - ") || trimmed.contains(" — "))) return true
+        return false
+    }
+
+    internal fun needsMetadataRepair(song: Song): Boolean =
+        isCoverMissing(song) ||
+            isUnknownOrMissingArtist(song.singer) ||
+            isUnknownOrMissingAlbum(song.album) ||
+            isSuspiciousTitle(song.name, song.singer)
+
+    internal fun needsLyricMatching(currentLyrics: List<LyricLine>): Boolean {
         val isPlaceholder =
             currentLyrics.isEmpty() ||
                 (currentLyrics.size == 1 && (currentLyrics[0].text.contains("暂无歌词") || currentLyrics[0].text.isBlank())) ||
                 org.melodist.api.LyricParser
                     .isPlaceholderLyrics(currentLyrics)
         if (isPlaceholder) return true
-        if (currentLyrics.any { it.transText.isNotBlank() }) return false
-
-        val sampleText = currentLyrics.take(15).joinToString(" ") { it.text }
-        val containsJapanese = Regex("""[\u3040-\u30FF]""").containsMatchIn(sampleText)
-        val containsKorean = Regex("""[\uAC00-\uD7AF]""").containsMatchIn(sampleText)
-        val latinLetterCount = sampleText.count { it in 'a'..'z' || it in 'A'..'Z' }
-
-        return containsJapanese || containsKorean || latinLetterCount > 30
+        // 始终尝试将非逐字歌词升级为官方逐字歌词
+        return currentLyrics.none { it.isWordSynced }
     }
 
     /**
-     * 异步为本地或 WebDAV 歌曲匹配歌词
+     * 判断本地/WebDAV 歌曲是否需要执行词图与信息自动匹配。
+     */
+    fun needsMatching(
+        song: Song,
+        currentLyrics: List<LyricLine>,
+    ): Boolean {
+        val settings = org.melodist.data.AppSettingsManager.settings.value
+        if (!settings.enableAutoMatchLyrics) return false
+        return needsLyricMatching(currentLyrics) || needsMetadataRepair(song)
+    }
+
+    internal fun applyMatchedMetadata(
+        song: Song,
+        matchedTitle: String,
+        matchedArtist: String,
+        matchedAlbum: String,
+        matchedAlbumMid: String,
+        matchedCoverUrl: String,
+    ): Song? {
+        val resolvedCover =
+            matchedCoverUrl.ifBlank {
+                matchedAlbumMid
+                    .takeIf { it.isNotBlank() }
+                    ?.let { MusicApiService.getAlbumCoverUrl(it) }
+                    .orEmpty()
+            }
+
+        val newName =
+            if (isSuspiciousTitle(song.name, song.singer) && matchedTitle.isNotBlank()) {
+                matchedTitle
+            } else {
+                song.name
+            }
+        val newSinger =
+            if (isUnknownOrMissingArtist(song.singer) && matchedArtist.isNotBlank()) {
+                matchedArtist
+            } else {
+                song.singer
+            }
+        val newAlbum =
+            if (isUnknownOrMissingAlbum(song.album) && matchedAlbum.isNotBlank()) {
+                matchedAlbum
+            } else {
+                song.album
+            }
+        val newAlbumMid =
+            if (song.albumMid.isBlank() && matchedAlbumMid.isNotBlank()) {
+                matchedAlbumMid
+            } else {
+                song.albumMid
+            }
+        val newCoverUrl =
+            if (isCoverMissing(song) && resolvedCover.isNotBlank()) {
+                resolvedCover
+            } else {
+                song.coverUrl
+            }
+        val newRawCoverUrl =
+            if (isCoverMissing(song) && resolvedCover.isNotBlank()) {
+                resolvedCover
+            } else {
+                song.rawCoverUrl
+            }
+
+        val updated =
+            song.copy(
+                name = newName,
+                singer = newSinger,
+                album = newAlbum,
+                albumMid = newAlbumMid,
+                coverUrl = newCoverUrl,
+                rawCoverUrl = newRawCoverUrl,
+            )
+        return if (updated != song) updated else null
+    }
+
+    /**
+     * 异步为本地或 WebDAV 歌曲匹配逐字歌词、封面及缺失/错误的歌曲信息。
+     *
      * @param song 当前播放歌曲
      * @param audioFile 可读的本地音频文件或已缓存的 WebDAV 文件
      * @param currentLyrics 当前已装载的本地歌词
-     * @return 匹配成功返回新的双语 LyricLine 列表，未命中或已为最新则返回 null
+     * @return 匹配结果（包含需更新的歌曲元数据与/或在线歌词），无需匹配或未命中则返回 null
      */
-    suspend fun matchLyricsAsync(
+    suspend fun matchSongAssetsAsync(
         song: Song,
         audioFile: File?,
         currentLyrics: List<LyricLine>,
-    ): List<LyricLine>? =
+    ): LocalMatchedAssets? =
         withContext(Dispatchers.IO) {
             if (!needsMatching(song, currentLyrics)) {
                 return@withContext null
             }
 
             val cacheKey = getCacheKey(song)
-
             val cached = readFromPrivateCache(cacheKey)
-            if (cached != null && cached.isNotEmpty()) {
-                Log.i(TAG, "Loaded matched lyrics from private cache for: ${song.name}")
-                return@withContext cached
+            if (cached != null && cached.cacheVersion >= CURRENT_CACHE_VERSION) {
+                val updatedSong =
+                    applyMatchedMetadata(
+                        song = song,
+                        matchedTitle = cached.title,
+                        matchedArtist = cached.artist,
+                        matchedAlbum = cached.album,
+                        matchedAlbumMid = cached.albumMid,
+                        matchedCoverUrl = cached.coverUrl,
+                    )
+                val cachedLyrics = cached.lyricLines.map { it.toLyricLine() }.takeIf { it.isNotEmpty() }
+                if (updatedSong != null || cachedLyrics != null) {
+                    Log.i(TAG, "Loaded matched assets from private cache for: ${song.name}")
+                    return@withContext LocalMatchedAssets(updatedSong = updatedSong, lyrics = cachedLyrics)
+                }
             }
 
-            var matchedSongMid: String? = null
-            var matchedTitle: String = ""
-            var matchedArtist: String = ""
-
+            var matchedSong: Song? = null
             val cleanTitle = cleanTrackNumber(song.name)
-            val artist = if (song.singer.isNotBlank() && song.singer != "未知歌手" && song.singer != "Unknown") song.singer else ""
-            val album = if (song.album.isNotBlank() && song.album != "未知专辑" && song.album != "Unknown") song.album else ""
+            val hasReliableTitle = cleanTitle.isNotBlank() && cleanTitle.lowercase() !in UNKNOWN_TITLE_VALUES && !GENERIC_TRACK_TITLE_REGEX.matches(cleanTitle)
+            val artist = if (!isUnknownOrMissingArtist(song.singer)) song.singer.trim() else ""
+            val album = if (!isUnknownOrMissingAlbum(song.album)) song.album.trim() else ""
 
             // 通道 0：官方本地元数据精准匹配（CID=205361338，免解码结合时长/专辑/文件名匹配）
-            if (cleanTitle.isNotBlank()) {
+            if (hasReliableTitle) {
                 try {
-                    val matchedSong =
+                    val candidate =
                         apiService.matchLocalSong(
                             LocalMatchQuery(
                                 keyId = 1,
@@ -175,11 +355,9 @@ object LocalLyricAutoMatcher {
                                 filePath = audioFile?.absolutePath ?: song.localFilePath.orEmpty(),
                             ),
                         )
-                    if (matchedSong != null && matchedSong.songMid.isNotBlank()) {
-                        matchedSongMid = matchedSong.songMid
-                        matchedTitle = matchedSong.name
-                        matchedArtist = matchedSong.singer
-                        Log.i(TAG, "Local metadata matched: ${matchedSong.name} - ${matchedSong.singer} (mid=${matchedSong.songMid})")
+                    if (candidate != null && candidate.songMid.isNotBlank()) {
+                        matchedSong = candidate
+                        Log.i(TAG, "Local metadata matched: ${candidate.name} - ${candidate.singer} (mid=${candidate.songMid})")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
@@ -188,19 +366,16 @@ object LocalLyricAutoMatcher {
             }
 
             // 通道 1：快速文本搜索试探 (若标签清晰完整)
-            if (matchedSongMid.isNullOrBlank() && cleanTitle.isNotBlank() && artist.isNotBlank()) {
+            if (matchedSong == null && hasReliableTitle && artist.isNotBlank()) {
                 try {
                     val query = "$cleanTitle $artist"
                     val candidates = apiService.search(query, page = 1, pageSize = 5)
                     if (candidates.isNotEmpty()) {
-                        // 挑选最符合的候选
                         val best =
                             candidates.firstOrNull { cand ->
                                 cand.name.contains(cleanTitle, ignoreCase = true) || cleanTitle.contains(cand.name, ignoreCase = true)
                             } ?: candidates.first()
-                        matchedSongMid = best.songMid
-                        matchedTitle = best.name
-                        matchedArtist = best.singer
+                        matchedSong = best
                         Log.i(TAG, "Text search matched: ${best.name} - ${best.singer} (mid=${best.songMid})")
                     }
                 } catch (e: Exception) {
@@ -210,16 +385,14 @@ object LocalLyricAutoMatcher {
             }
 
             // 通道 2：若文本通道未命中，执行音频切片声学指纹识别 (ACR)
-            if (matchedSongMid.isNullOrBlank() && audioFile != null && audioFile.exists() && audioFile.length() > 64 * 1024L) {
+            if (matchedSong == null && audioFile != null && audioFile.exists() && audioFile.length() > 64 * 1024L) {
                 try {
                     Log.i(TAG, "Invoking audio slice ACR for: ${audioFile.name}")
                     val matched = recognizeLocalSlice(audioFile)
                     if (matched != null) {
                         val (sliceResult, acrResult) = matched
                         val acrSong = acrResult.song!!
-                        matchedSongMid = acrSong.songMid
-                        matchedTitle = acrSong.name
-                        matchedArtist = acrSong.singer
+                        matchedSong = acrSong
                         Log.i(
                             TAG,
                             "ACR successfully identified: ${acrSong.name} - ${acrSong.singer} (mid=${acrSong.songMid}, inlier=${acrResult.inlier})",
@@ -239,37 +412,71 @@ object LocalLyricAutoMatcher {
                 }
             }
 
-            // 获取官方双语歌词并持久化落盘至私有缓存
-            if (!matchedSongMid.isNullOrBlank()) {
+            val resolved = matchedSong ?: return@withContext null
+            val resolvedCover =
+                resolved.coverUrl.ifBlank {
+                    resolved.albumMid
+                        .takeIf { it.isNotBlank() }
+                        ?.let { MusicApiService.getAlbumCoverUrl(it) }
+                        .orEmpty()
+                }
+            val updatedSong =
+                applyMatchedMetadata(
+                    song = song,
+                    matchedTitle = resolved.name,
+                    matchedArtist = resolved.singer,
+                    matchedAlbum = resolved.album,
+                    matchedAlbumMid = resolved.albumMid,
+                    matchedCoverUrl = resolvedCover,
+                )
+
+            var finalLyrics: List<LyricLine>? = null
+            if (needsLyricMatching(currentLyrics) && resolved.songMid.isNotBlank()) {
                 try {
-                    val officialLyrics = apiService.getLyrics(matchedSongMid)
-                    if (officialLyrics.isNotEmpty()) {
-                        // 过滤纯音乐与占位歌词内容
-                        if (org.melodist.api.LyricParser
-                                .isPlaceholderLyrics(officialLyrics)
-                        ) {
-                            Log.i(TAG, "Official lyrics is placeholder/instrumental, discarding")
-                            return@withContext null
-                        }
-
-                        // 缺失翻译时保留原歌词内容
+                    val officialLyrics =
+                        apiService.getLyrics(
+                            songMid = resolved.songMid,
+                            songId = resolved.songId,
+                            songName = resolved.name,
+                            singer = resolved.singer,
+                        )
+                    if (officialLyrics.isNotEmpty() &&
+                        !org.melodist.api.LyricParser
+                            .isPlaceholderLyrics(officialLyrics)
+                    ) {
                         val currentIsPlaceholder =
-                            org.melodist.api.LyricParser
-                                .isPlaceholderLyrics(currentLyrics)
-                        val newHasTrans = officialLyrics.any { it.transText.isNotBlank() }
-                        val ignoreEmbedded = org.melodist.data.AppSettingsManager.settings.value.ignoreEmbeddedLyrics
-                        if (!ignoreEmbedded && currentLyrics.isNotEmpty() && !currentIsPlaceholder && !newHasTrans) {
-                            Log.i(TAG, "Official lyrics has no translation, keeping original")
-                            return@withContext null
+                            currentLyrics.isEmpty() ||
+                                org.melodist.api.LyricParser
+                                    .isPlaceholderLyrics(currentLyrics)
+                        val officialIsWordSynced = officialLyrics.any { it.isWordSynced }
+                        if (officialIsWordSynced ||
+                            currentIsPlaceholder ||
+                            org.melodist.data.LyricCacheManager
+                                .isBetterQuality(officialLyrics, currentLyrics)
+                        ) {
+                            finalLyrics = officialLyrics
                         }
-
-                        saveToPrivateCache(cacheKey, matchedSongMid, matchedTitle, matchedArtist, officialLyrics)
-                        return@withContext officialLyrics
+                    } else if (officialLyrics.isNotEmpty()) {
+                        Log.i(TAG, "Official lyrics is placeholder/instrumental, discarding")
                     }
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
-                    Log.w(TAG, "Failed to fetch official lyrics for mid=$matchedSongMid", e)
+                    Log.w(TAG, "Failed to fetch official lyrics for mid=${resolved.songMid}", e)
                 }
+            }
+
+            if (updatedSong != null || finalLyrics != null) {
+                saveToPrivateCache(
+                    cacheKey = cacheKey,
+                    songMid = resolved.songMid,
+                    title = resolved.name,
+                    artist = resolved.singer,
+                    album = resolved.album,
+                    albumMid = resolved.albumMid,
+                    coverUrl = resolvedCover,
+                    lyrics = finalLyrics.orEmpty(),
+                )
+                return@withContext LocalMatchedAssets(updatedSong = updatedSong, lyrics = finalLyrics)
             }
 
             return@withContext null
@@ -342,17 +549,16 @@ object LocalLyricAutoMatcher {
         return digest.joinToString("") { "%02x".format(it) }
     }
 
-    private fun readFromPrivateCache(cacheKey: String): List<LyricLine>? {
+    private fun readFromPrivateCache(cacheKey: String): CachedMatchedLyric? {
         val dir = getSafeCacheDir() ?: return null
         val file = File(dir, "$cacheKey.json")
         if (!file.exists() || !file.canRead()) return null
 
         return try {
             val raw = file.readText(Charsets.UTF_8)
-            val cached = json.decodeFromString<CachedMatchedLyric>(raw)
-            cached.lyricLines.map { it.toLyricLine() }
+            json.decodeFromString<CachedMatchedLyric>(raw)
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to read cached lyric: ${file.name}", e)
+            Log.w(TAG, "Failed to read cached match assets: ${file.name}", e)
             null
         }
     }
@@ -362,6 +568,9 @@ object LocalLyricAutoMatcher {
         songMid: String,
         title: String,
         artist: String,
+        album: String,
+        albumMid: String,
+        coverUrl: String,
         lyrics: List<LyricLine>,
     ) {
         val dir = getSafeCacheDir() ?: return
@@ -373,21 +582,34 @@ object LocalLyricAutoMatcher {
                     songMid = songMid,
                     title = title,
                     artist = artist,
+                    album = album,
+                    albumMid = albumMid,
+                    coverUrl = coverUrl,
                     matchedTimeMs = System.currentTimeMillis(),
-                    lyricLines = lyrics.map { CachedLyricLine(it.timestampMs, it.text, it.transText) },
+                    cacheVersion = CURRENT_CACHE_VERSION,
+                    lyricLines =
+                        lyrics.map {
+                            CachedLyricLine(
+                                timestampMs = it.timestampMs,
+                                text = it.text,
+                                transText = it.transText,
+                                romaText = it.romaText,
+                                words = it.words,
+                            )
+                        },
                 )
             file.writeText(json.encodeToString(cached), Charsets.UTF_8)
-            Log.i(TAG, "Saved matched lyrics to private cache: ${file.absolutePath}")
+            Log.i(TAG, "Saved matched assets to private cache: ${file.absolutePath}")
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to save matched lyrics cache", e)
+            Log.w(TAG, "Failed to save matched assets cache", e)
         }
     }
 
     /**
-     * 去除诸如 "01. ", "02 - ", "Track 01" 等音轨前缀
+     * 去除诸如 "01. ", "02 - ", "Track 01" 等音轨前缀与音频扩展名
      */
     private fun cleanTrackNumber(name: String): String {
-        var clean = name.trim()
+        var clean = name.trim().replace(AUDIO_EXT_REGEX, "")
         clean = clean.replace(Regex("""^\d{1,3}[\.\s\-_]+"""), "")
         clean = clean.replace(Regex("""^[Tt]rack\s*\d{1,3}[\.\s\-_]*"""), "")
         return clean.trim()

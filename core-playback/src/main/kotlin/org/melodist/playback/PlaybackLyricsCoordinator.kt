@@ -23,6 +23,7 @@ class PlaybackLyricsCoordinator(
     private val onLyricsUpdated: (List<LyricLine>) -> Unit,
     private val onOffsetCalibrated: (Long) -> Unit,
     private val onLyricsLoadedBroadcast: (Pair<Song, List<LyricLine>>) -> Unit,
+    private val onSongMetadataUpdated: (Song) -> Unit = {},
 ) {
     private var lyricLoadJob: Job? = null
 
@@ -65,14 +66,20 @@ class PlaybackLyricsCoordinator(
                                 null
                             }
 
-                        val matched = LocalLyricAutoMatcher.matchLyricsAsync(song, validFile, baseLyrics)
-                        if (matched != null && matched.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
-                            Log.i("MelodistPlayback", "Applied auto-matched lyrics for WebDAV song: ${song.name}")
+                        val matched = LocalLyricAutoMatcher.matchSongAssetsAsync(song, validFile, baseLyrics)
+                        val effectiveSong = matched?.updatedSong ?: song
+                        if (matched?.updatedSong != null && currentSongProvider()?.songMid == song.songMid) {
+                            Log.i("MelodistPlayback", "Applied auto-matched metadata/cover for WebDAV song: ${effectiveSong.name}")
+                            onSongMetadataUpdated(effectiveSong)
+                        }
+                        val matchedLyrics = matched?.lyrics
+                        if (matchedLyrics != null && matchedLyrics.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
+                            Log.i("MelodistPlayback", "Applied auto-matched lyrics for WebDAV song: ${effectiveSong.name}")
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
-                            if (LyricCacheManager.isBetterQuality(matched, current)) {
-                                onLyricsUpdated(matched)
-                                LyricCacheManager.saveLyrics(song.songMid, matched)
-                                onLyricsLoadedBroadcast(song to matched)
+                            if (LyricCacheManager.isBetterQuality(matchedLyrics, current)) {
+                                onLyricsUpdated(matchedLyrics)
+                                LyricCacheManager.saveLyrics(song.songMid, matchedLyrics)
+                                onLyricsLoadedBroadcast(effectiveSong to matchedLyrics)
                             }
                         }
                         if (!LyricCacheManager.hasLyricOffsetRecord(song.songMid)) {
@@ -102,14 +109,20 @@ class PlaybackLyricsCoordinator(
                         val path = song.localFilePath
                         val directFile = if (!path.isNullOrBlank()) File(path.removePrefix("file://")) else null
                         val validFile = if (directFile != null && directFile.exists() && directFile.isFile) directFile else null
-                        val matched = LocalLyricAutoMatcher.matchLyricsAsync(song, validFile, baseLyrics)
-                        if (matched != null && matched.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
-                            Log.i("MelodistPlayback", "Applied auto-matched lyrics for local song: ${song.name}")
+                        val matched = LocalLyricAutoMatcher.matchSongAssetsAsync(song, validFile, baseLyrics)
+                        val effectiveSong = matched?.updatedSong ?: song
+                        if (matched?.updatedSong != null && currentSongProvider()?.songMid == song.songMid) {
+                            Log.i("MelodistPlayback", "Applied auto-matched metadata/cover for local song: ${effectiveSong.name}")
+                            onSongMetadataUpdated(effectiveSong)
+                        }
+                        val matchedLyrics = matched?.lyrics
+                        if (matchedLyrics != null && matchedLyrics.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
+                            Log.i("MelodistPlayback", "Applied auto-matched lyrics for local song: ${effectiveSong.name}")
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
-                            if (LyricCacheManager.isBetterQuality(matched, current)) {
-                                onLyricsUpdated(matched)
-                                LyricCacheManager.saveLyrics(song.songMid, matched)
-                                onLyricsLoadedBroadcast(song to matched)
+                            if (LyricCacheManager.isBetterQuality(matchedLyrics, current)) {
+                                onLyricsUpdated(matchedLyrics)
+                                LyricCacheManager.saveLyrics(song.songMid, matchedLyrics)
+                                onLyricsLoadedBroadcast(effectiveSong to matchedLyrics)
                             }
                         }
                         if (!LyricCacheManager.hasLyricOffsetRecord(song.songMid)) {

@@ -143,7 +143,6 @@ data class AppSettings(
     val enableLoudnessNormalization: Boolean = false,
     val allowSimultaneousPlayback: Boolean = false,
     val enableAutoMatchLyrics: Boolean = true,
-    val ignoreEmbeddedLyrics: Boolean = false,
     // 播放与歌词
     val showBilingualLyrics: Boolean = true,
     val showRomajiLyrics: Boolean = false,
@@ -213,7 +212,6 @@ object AppSettingsManager {
     private const val KEY_ALLOW_SIMULTANEOUS_PLAYBACK = "allow_simultaneous_playback"
     private const val KEY_ATMOS_PASSTHROUGH = "atmos_passthrough"
     private const val KEY_AUTO_MATCH_LYRICS = "auto_match_lyrics"
-    private const val KEY_IGNORE_EMBEDDED_LYRICS = "ignore_embedded_lyrics"
     private const val KEY_BILINGUAL_TRANS = "bilingual_translation"
     private const val KEY_SHOW_ROMAJI_LYRICS = "show_romaji_lyrics"
     private const val KEY_ISLAND_LYRIC_TRANS_ONLY = "island_lyric_trans_only"
@@ -292,7 +290,6 @@ object AppSettingsManager {
         val loudnessNormalization = p.getBoolean(KEY_ENABLE_LOUDNESS_NORMALIZATION, false)
         val allowSimultaneousPlayback = p.getBoolean(KEY_ALLOW_SIMULTANEOUS_PLAYBACK, false)
         val autoLyrics = p.getBoolean(KEY_AUTO_MATCH_LYRICS, true)
-        val ignoreEmbedded = p.getBoolean(KEY_IGNORE_EMBEDDED_LYRICS, false)
         val bilingual = p.getBoolean(KEY_BILINGUAL_TRANS, true)
         val romaji = p.getBoolean(KEY_SHOW_ROMAJI_LYRICS, false)
         val islandLyricTransOnly = p.getBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, false)
@@ -365,7 +362,6 @@ object AppSettingsManager {
                 enableLoudnessNormalization = loudnessNormalization,
                 allowSimultaneousPlayback = allowSimultaneousPlayback,
                 enableAutoMatchLyrics = autoLyrics,
-                ignoreEmbeddedLyrics = ignoreEmbedded,
                 showBilingualLyrics = bilingual,
                 showRomajiLyrics = romaji,
                 islandLyricTransOnly = islandLyricTransOnly,
@@ -479,13 +475,6 @@ object AppSettingsManager {
     }
 
     fun updateAutoMatchLyrics(enable: Boolean) = setEnableAutoMatchLyrics(enable)
-
-    fun setIgnoreEmbeddedLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(ignoreEmbeddedLyrics = enable)
-        prefs?.edit()?.putBoolean(KEY_IGNORE_EMBEDDED_LYRICS, enable)?.apply()
-    }
-
-    fun updateIgnoreEmbeddedLyrics(enable: Boolean) = setIgnoreEmbeddedLyrics(enable)
 
     fun setShowBilingualTranslation(enable: Boolean) {
         _settings.value = _settings.value.copy(showBilingualLyrics = enable)
