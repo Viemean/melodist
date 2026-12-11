@@ -135,15 +135,16 @@ fun SettingsPlaybackSection(
                 },
             )
 
-            SettingsSwitchRow(
-                icon = Icons.Rounded.GraphicEq,
-                title = "USB DAC音量控制",
-                checked = settings.enableUsbVolumeControl,
-                enabled = settings.enableUsbBitPerfect,
-                onCheckedChange = {
-                    AppSettingsManager.setEnableUsbVolumeControl(it)
-                },
-            )
+            if (settings.enableUsbBitPerfect) {
+                SettingsSwitchRow(
+                    icon = Icons.Rounded.GraphicEq,
+                    title = "USB DAC音量控制",
+                    checked = settings.enableUsbVolumeControl,
+                    onCheckedChange = {
+                        AppSettingsManager.setEnableUsbVolumeControl(it)
+                    },
+                )
+            }
 
             SettingsSwitchRow(
                 icon = Icons.Rounded.GraphicEq,
