@@ -67,11 +67,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.melodist.api.CommentCountCache
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.deleteSongsFromPlaylist
-import org.melodist.api.getCommentCount
 import org.melodist.api.getPlaylistDetail
 import org.melodist.api.getPlaylistSongs
 import org.melodist.data.MillionRecommendCacheManager
@@ -202,19 +200,6 @@ fun PlaylistDetailScreen(
                 null
             }
         }
-
-    val initialCommentCount = remember(playlistCommentTarget) { playlistCommentTarget?.let { CommentCountCache.get(it) } }
-    var commentCount by remember(playlistCommentTarget) { mutableStateOf(initialCommentCount) }
-
-    LaunchedEffect(playlistCommentTarget) {
-        val target = playlistCommentTarget
-        if (target != null) {
-            val count = apiService.getCommentCount(target)
-            if (count != null && count >= 0) {
-                commentCount = count
-            }
-        }
-    }
 
     // Observe cached favorite songs for the isMyFavorite playlist
     val cachedFavSongs by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()
@@ -951,7 +936,6 @@ fun PlaylistDetailScreen(
                                             title = "歌单简介",
                                             description = summaryText,
                                             onClick = { showDescriptionSheet = true },
-                                            commentCount = commentCount,
                                             onCommentClick =
                                                 if (playlistCommentTarget != null) {
                                                     { showCommentSheet = true }

@@ -64,10 +64,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import org.melodist.api.CommentCountCache
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
-import org.melodist.api.getCommentCount
 import org.melodist.data.ArtistAlbumCacheManager
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AlbumArtImage
@@ -100,7 +98,6 @@ fun AlbumDetailScreen(
 ) {
     val navController = LocalAppNavigation.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
 
     val cachedDetail = remember(albumMid) { ArtistAlbumCacheManager.getCachedAlbumDetail(albumMid) }
     var albumDetail by remember(albumMid) { mutableStateOf(cachedDetail) }
@@ -135,18 +132,6 @@ fun AlbumDetailScreen(
             }
         }
 
-    val initialCommentCount = remember(albumCommentTarget) { albumCommentTarget?.let { CommentCountCache.get(it) } }
-    var commentCount by remember(albumCommentTarget) { mutableStateOf(initialCommentCount) }
-
-    LaunchedEffect(albumCommentTarget) {
-        val target = albumCommentTarget
-        if (target != null) {
-            val count = apiService.getCommentCount(target)
-            if (count != null && count >= 0) {
-                commentCount = count
-            }
-        }
-    }
     val albumArtists =
         remember(songs, artistName) {
             val artistsInSongs = songs.flatMap { it.singerList }.distinctBy { if (it.mid.isNotBlank()) it.mid else it.name }
@@ -445,7 +430,6 @@ fun AlbumDetailScreen(
                                             title = if (hasDesc) "专辑简介" else "专辑信息",
                                             description = summaryText,
                                             onClick = { showDescriptionSheet = true },
-                                            commentCount = commentCount,
                                             onCommentClick =
                                                 if (albumCommentTarget != null) {
                                                     { showCommentSheet = true }

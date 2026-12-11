@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Comment
@@ -33,7 +32,6 @@ import androidx.compose.ui.unit.sp
  * @param description 预览文本内容（最多截断展示 2 行）
  * @param onClick 点击查看详情的回调
  * @param modifier 外部修饰符
- * @param commentCount 评论数（可选）
  * @param onCommentClick 点击直接拉起评论弹窗的回调（可选）
  */
 @Composable
@@ -42,7 +40,6 @@ fun MediaDescriptionCard(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    commentCount: Int? = null,
     onCommentClick: (() -> Unit)? = null,
 ) {
     Surface(
@@ -71,12 +68,6 @@ fun MediaDescriptionCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     if (onCommentClick != null) {
-                        val countText =
-                            when {
-                                commentCount == null -> ""
-                                commentCount > 0 -> formatMediaCount(commentCount.toLong())
-                                else -> "0"
-                            }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier =
@@ -91,15 +82,6 @@ fun MediaDescriptionCard(
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp),
                             )
-                            if (countText.isNotBlank()) {
-                                Spacer(modifier = Modifier.width(3.dp))
-                                Text(
-                                    text = countText,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.Medium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
                         }
                         Text(
                             text = "|",
