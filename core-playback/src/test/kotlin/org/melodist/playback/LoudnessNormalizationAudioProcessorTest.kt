@@ -40,7 +40,7 @@ class LoudnessNormalizationAudioProcessorTest {
     fun `queueInput scales PCM 16-bit samples and clamps to Short range`() {
         val processor = LoudnessNormalizationAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(44100, 2, C.ENCODING_PCM_16BIT))
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.updateGain(LoudnessInfo(gainDb = -10.0206f, peak = 1f), enabled = true)
 
         val input =
@@ -61,7 +61,7 @@ class LoudnessNormalizationAudioProcessorTest {
     fun `queueInput bypasses scaling for multichannel PCM input`() {
         val processor = LoudnessNormalizationAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(48000, 6, C.ENCODING_PCM_16BIT))
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.updateGain(LoudnessInfo(gainDb = -10.0206f, peak = 1f), enabled = true)
 
         val input =

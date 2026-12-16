@@ -273,7 +273,7 @@ def check_gradle_wrapper():
         with open(WRAPPER_PROPS_PATH, "r", encoding="utf-8") as f:
             for line in f:
                 if line.startswith("distributionUrl"):
-                    m = re.search(r"gradle-([0-9.]+)-bin\.zip", line)
+                    m = re.search(r"gradle-([0-9A-Za-z._-]+)-bin\.zip", line)
                     if m:
                         current_version = m.group(1)
                     break
@@ -321,8 +321,6 @@ def check_gradle_wrapper():
 
             if current_version == latest_all:
                 status = "Latest"
-            elif current_version == latest_stable:
-                status = "Latest Stable"
             elif latest_pv > curr_pv:
                 status = f"Update Available -> {latest_all}"
             else:
@@ -408,8 +406,6 @@ def main():
 
         if curr == latest_all:
             status = "Latest"
-        elif curr == latest_stable:
-            status = "Latest Stable"
         elif latest_pv > curr_pv:
             status = f"Update Available -> {latest_all}"
             updates[key] = latest_all
