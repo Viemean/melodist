@@ -459,17 +459,27 @@ suspend fun MusicApiService.getRecentSongs(updateTime: Long = 0L): RecentHistory
     withContext(Dispatchers.IO) {
         if (!UserSession.isLoggedIn) return@withContext RecentHistoryResult(emptyList(), 0L)
         ensureMusicKeySafe()
-        val uin = getEffectiveUin()
-        val authst = getEffectiveAuthst()
-        val payload =
-            buildGetRecentHistoryPayload(
-                type = RecentHistoryType.Song.typeCode,
-                updateTime = updateTime,
-                uin = uin,
-                authst = authst,
-            )
         try {
-            val resp = postGateway(payload)
+            var resp =
+                postGateway(
+                    buildGetRecentHistoryPayload(
+                        type = RecentHistoryType.Song.typeCode,
+                        updateTime = updateTime,
+                        uin = getEffectiveUin(),
+                        authst = getEffectiveAuthst(),
+                    ),
+                )
+            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+                resp =
+                    postGateway(
+                        buildGetRecentHistoryPayload(
+                            type = RecentHistoryType.Song.typeCode,
+                            updateTime = updateTime,
+                            uin = getEffectiveUin(),
+                            authst = getEffectiveAuthst(),
+                        ),
+                    )
+            }
             parseRecentSongsResponse(resp)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -485,17 +495,27 @@ suspend fun MusicApiService.getRecentAlbums(updateTime: Long = 0L): RecentHistor
     withContext(Dispatchers.IO) {
         if (!UserSession.isLoggedIn) return@withContext RecentHistoryResult(emptyList(), 0L)
         ensureMusicKeySafe()
-        val uin = getEffectiveUin()
-        val authst = getEffectiveAuthst()
-        val payload =
-            buildGetRecentHistoryPayload(
-                type = RecentHistoryType.Album.typeCode,
-                updateTime = updateTime,
-                uin = uin,
-                authst = authst,
-            )
         try {
-            val resp = postGateway(payload)
+            var resp =
+                postGateway(
+                    buildGetRecentHistoryPayload(
+                        type = RecentHistoryType.Album.typeCode,
+                        updateTime = updateTime,
+                        uin = getEffectiveUin(),
+                        authst = getEffectiveAuthst(),
+                    ),
+                )
+            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+                resp =
+                    postGateway(
+                        buildGetRecentHistoryPayload(
+                            type = RecentHistoryType.Album.typeCode,
+                            updateTime = updateTime,
+                            uin = getEffectiveUin(),
+                            authst = getEffectiveAuthst(),
+                        ),
+                    )
+            }
             parseRecentAlbumsResponse(resp)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -511,17 +531,27 @@ suspend fun MusicApiService.getRecentPlaylists(updateTime: Long = 0L): RecentHis
     withContext(Dispatchers.IO) {
         if (!UserSession.isLoggedIn) return@withContext RecentHistoryResult(emptyList(), 0L)
         ensureMusicKeySafe()
-        val uin = getEffectiveUin()
-        val authst = getEffectiveAuthst()
-        val payload =
-            buildGetRecentHistoryPayload(
-                type = RecentHistoryType.Playlist.typeCode,
-                updateTime = updateTime,
-                uin = uin,
-                authst = authst,
-            )
         try {
-            val resp = postGateway(payload)
+            var resp =
+                postGateway(
+                    buildGetRecentHistoryPayload(
+                        type = RecentHistoryType.Playlist.typeCode,
+                        updateTime = updateTime,
+                        uin = getEffectiveUin(),
+                        authst = getEffectiveAuthst(),
+                    ),
+                )
+            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+                resp =
+                    postGateway(
+                        buildGetRecentHistoryPayload(
+                            type = RecentHistoryType.Playlist.typeCode,
+                            updateTime = updateTime,
+                            uin = getEffectiveUin(),
+                            authst = getEffectiveAuthst(),
+                        ),
+                    )
+            }
             parseRecentPlaylistsResponse(resp)
         } catch (e: Exception) {
             if (e is CancellationException) throw e

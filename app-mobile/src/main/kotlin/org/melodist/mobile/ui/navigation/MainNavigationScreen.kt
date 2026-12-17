@@ -545,9 +545,13 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    val isLoggedIn = UserSession.isLoggedIn
+    val sessionProfile by UserSession.profileFlow.collectAsState()
+    val isLoggedIn =
+        remember(sessionProfile) {
+            UserSession.isLoggedIn
+        }
 
-    LaunchedEffect(isLoggedIn) {
+    LaunchedEffect(isLoggedIn, sessionProfile.uin) {
         if (isLoggedIn) {
             withContext(Dispatchers.IO) {
                 try {

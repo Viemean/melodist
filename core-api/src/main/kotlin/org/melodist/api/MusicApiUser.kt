@@ -44,6 +44,11 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
                 "module": "VipLogin.VipLoginInter",
                 "method": "vip_login_base",
                 "param": {}
+              },
+              "authCheck": {
+                "module": "music.UserInfo.userInfoServer",
+                "method": "GetLoginUserInfo",
+                "param": {}
               }
             }
             """.trimIndent()
@@ -65,10 +70,20 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
                     ?.get("code")
                     ?.jsonPrimitive
                     ?.intOrNull ?: 0
+            var authCheckCode =
+                root["authCheck"]
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull ?: 0
             var vipData = root["vip"]?.jsonObject?.get("data")?.jsonObject
 
             val expiredCodes = setOf(1000, 2000, 104400, 104401)
-            val isCodeExpired = rootCode in expiredCodes || profileCode in expiredCodes || vipCode in expiredCodes
+            val isCodeExpired =
+                rootCode in expiredCodes ||
+                    profileCode in expiredCodes ||
+                    vipCode in expiredCodes ||
+                    authCheckCode in expiredCodes
 
             val idObj = vipData?.get("identity")?.jsonObject
             val isGuestVipResponse =
@@ -94,8 +109,11 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
             val isSilentDowngrade = UserSession.profile.isVip && isGuestVipResponse
 
             if (isCodeExpired || isSilentDowngrade) {
-                ApiLogger.i("MusicApiUser", "Detected expired credentials (code=$vipCode, silentDowngrade=$isSilentDowngrade), attempting auto refresh...")
-                if (LoginApiService().forceRefreshMusicKey()) {
+                ApiLogger.i(
+                    "MusicApiUser",
+                    "Detected expired credentials (vipCode=$vipCode, authCheckCode=$authCheckCode, silentDowngrade=$isSilentDowngrade), attempting auto refresh...",
+                )
+                if (loginApiService.forceRefreshMusicKey()) {
                     uin = UserSession.profile.uin
                     authst = UserSession.profile.musicKey
                     loginType = UserSession.loginType
@@ -110,6 +128,12 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
                             ?.intOrNull ?: 0
                     vipCode =
                         root["vip"]
+                            ?.jsonObject
+                            ?.get("code")
+                            ?.jsonPrimitive
+                            ?.intOrNull ?: 0
+                    authCheckCode =
+                        root["authCheck"]
                             ?.jsonObject
                             ?.get("code")
                             ?.jsonPrimitive

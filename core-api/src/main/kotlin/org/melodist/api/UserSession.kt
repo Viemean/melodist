@@ -145,15 +145,69 @@ object UserSession {
                     }
                 }
             }
+        val prev = _profileFlow.value
+        val isSameAccount = resolvedUin.isNotBlank() && resolvedUin == prev.uin
         profile =
-            UserProfile(
-                uin = resolvedUin,
-                nick = nick.ifBlank { if (resolvedUin.isNotEmpty()) "用户_$resolvedUin" else "已登录用户" },
-                musicKey = musicKey,
-                cookies = cookies,
-                avatarUrl = resolvedAvatar,
-                isVip = isVip,
-            )
+            if (isSameAccount) {
+                prev.copy(
+                    uin = resolvedUin,
+                    nick = nick.ifBlank { prev.nick.ifBlank { "用户_$resolvedUin" } },
+                    musicKey = musicKey,
+                    cookies = cookies,
+                    avatarUrl = resolvedAvatar.ifBlank { prev.avatarUrl },
+                    isVip = isVip || prev.isVip,
+                )
+            } else {
+                UserProfile(
+                    uin = resolvedUin,
+                    nick = nick.ifBlank { if (resolvedUin.isNotEmpty()) "用户_$resolvedUin" else "已登录用户" },
+                    musicKey = musicKey,
+                    cookies = cookies,
+                    avatarUrl = resolvedAvatar,
+                    isVip = isVip,
+                )
+            }
+    }
+
+    private const val DEFAULT_REFRESH_INTERVAL_SECONDS = 12 * 3600L
+    private const val MAX_REFRESH_LEAD_SECONDS = 6 * 3600L
+
+    /**
+     * 判断当前登录会话的 `musickey` 是否已过期或进入建议续期窗口。
+     */
+    fun needsMusicKeyRefresh(nowSeconds: Long = System.currentTimeMillis() / 1000L): Boolean {
+        if (!isLoggedIn) return false
+        val p = _profileFlow.value
+        val cookies = p.cookies
+        if (p.musicKey.isBlank() || cookies["qm_keyst"].isNullOrBlank()) return true
+
+        val hasRefreshCredential =
+            !cookies["refresh_token"].isNullOrBlank() ||
+                !cookies["refresh_key"].isNullOrBlank() ||
+                !cookies["psrf_wxrefresh_token"].isNullOrBlank() ||
+                !cookies["psrf_qqrefresh_token"].isNullOrBlank()
+
+        val createTime = cookies["musickeyCreateTime"]?.toLongOrNull() ?: 0L
+        val needRefreshIn = cookies["needRefreshKeyIn"]?.toLongOrNull() ?: 0L
+        val keyExpiresIn = cookies["keyExpiresIn"]?.toLongOrNull() ?: 0L
+
+        if (createTime > 0L) {
+            if (needRefreshIn > 0L && nowSeconds >= createTime + needRefreshIn) {
+                return true
+            }
+            if (keyExpiresIn > 0L) {
+                val leadSeconds = minOf(keyExpiresIn / 4L, MAX_REFRESH_LEAD_SECONDS)
+                if (nowSeconds >= createTime + (keyExpiresIn - leadSeconds)) {
+                    return true
+                }
+            }
+            if (needRefreshIn <= 0L && keyExpiresIn <= 0L && hasRefreshCredential) {
+                return nowSeconds >= createTime + DEFAULT_REFRESH_INTERVAL_SECONDS
+            }
+            return false
+        }
+
+        return hasRefreshCredential
     }
 
     /**

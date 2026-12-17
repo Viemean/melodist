@@ -7,9 +7,13 @@ import java.nio.ByteBuffer
 internal object MqttProtocol {
     private const val CONNECT: Byte = 0x10
     private const val CONNACK: Byte = 0x20
+    private const val PUBLISH: Byte = 0x30
+    private const val PUBACK: Byte = 0x40
     private const val SUBSCRIBE: Byte = (0x82).toByte()
     private const val SUBACK: Byte = (0x90).toByte()
-    private const val PUBLISH: Byte = 0x30
+    private const val PINGREQ: Byte = (0xC0).toByte()
+    private const val PINGRESP: Byte = (0xD0).toByte()
+    private const val DISCONNECT: Byte = (0xE0).toByte()
 
     private const val AUTH_METHOD: Byte = 0x15
     private const val USER_PROPERTY: Byte = 0x26
@@ -89,11 +93,23 @@ internal object MqttProtocol {
         return packet.toByteArray()
     }
 
+    fun buildPingReqPacket(): ByteArray = byteArrayOf(PINGREQ, 0x00)
+
+    fun buildPubAckPacket(packetId: Int): ByteArray =
+        byteArrayOf(
+            PUBACK,
+            0x02,
+            ((packetId shr 8) and 0xFF).toByte(),
+            (packetId and 0xFF).toByte(),
+        )
+
     data class MqttMessage(
         val type: Byte,
         val serverReference: String? = null,
         val userProperties: Map<String, String> = emptyMap(),
         val payload: ByteArray? = null,
+        val packetId: Int? = null,
+        val reasonCode: Int = 0,
     )
 
     /**
@@ -105,76 +121,160 @@ internal object MqttProtocol {
     fun parsePacket(data: ByteArray): MqttMessage? {
         if (data.isEmpty()) return null
         val buf = ByteBuffer.wrap(data)
-        val typeByte = (buf.get().toInt() and 0xF0).toByte()
-        decodeVariableByteInt(buf)
+        val firstByte = buf.get().toInt() and 0xFF
+        val typeByte = (firstByte and 0xF0).toByte()
+        val flags = firstByte and 0x0F
+        val remainingLength = decodeVariableByteInt(buf)
+        val packetEnd = minOf(buf.position() + remainingLength, buf.limit())
+        buf.limit(packetEnd)
 
         return when (typeByte) {
             CONNACK -> parseConnack(buf)
             SUBACK -> MqttMessage(type = SUBACK)
-            PUBLISH -> parsePublish(buf)
+            PINGRESP -> MqttMessage(type = PINGRESP)
+            DISCONNECT -> MqttMessage(type = DISCONNECT, reasonCode = if (buf.hasRemaining()) buf.get().toInt() and 0xFF else 0)
+            PUBLISH -> parsePublish(buf, qos = (flags and 0x06) shr 1)
             else -> MqttMessage(type = typeByte)
         }
     }
 
     private fun parseConnack(buf: ByteBuffer): MqttMessage {
+        if (buf.remaining() < 2) return MqttMessage(CONNACK)
         buf.get()
         val reasonCode = buf.get().toInt() and 0xFF
 
-        if (buf.remaining() <= 0) return MqttMessage(CONNACK)
+        if (!buf.hasRemaining()) return MqttMessage(CONNACK, reasonCode = reasonCode)
 
         val propsLen = decodeVariableByteInt(buf)
-        val propsEnd = buf.position() + propsLen
+        val propsEnd = minOf(buf.position() + propsLen, buf.limit())
         var serverRef: String? = null
-
-        while (buf.position() < propsEnd && buf.hasRemaining()) {
-            when (buf.get()) {
-                SERVER_REFERENCE -> {
-                    serverRef = readUtf8String(buf)
-                }
-
-                REASON_STRING -> {
-                    readUtf8String(buf)
-                }
-
-                USER_PROPERTY -> {
-                    readUtf8String(buf)
-                    readUtf8String(buf)
-                }
-
-                else -> {
-                    break
-                }
-            }
-        }
-
-        if (reasonCode == 0x9D && serverRef != null) {
-            return MqttMessage(CONNACK, serverRef)
-        }
-        return MqttMessage(CONNACK)
-    }
-
-    private fun parsePublish(buf: ByteBuffer): MqttMessage {
-        readUtf8String(buf)
-        val propsLen = decodeVariableByteInt(buf)
-        val propsEnd = buf.position() + propsLen
         val userProps = mutableMapOf<String, String>()
 
         while (buf.position() < propsEnd && buf.hasRemaining()) {
-            when (buf.get()) {
-                USER_PROPERTY -> {
+            val propId = buf.get().toInt() and 0xFF
+            when (propId) {
+                SERVER_REFERENCE.toInt() -> {
+                    serverRef = readUtf8String(buf)
+                }
+
+                REASON_STRING.toInt() -> {
+                    readUtf8String(buf)
+                }
+
+                USER_PROPERTY.toInt() -> {
+                    val k = readUtf8String(buf)
+                    val v = readUtf8String(buf)
+                    userProps[k] = v
+                }
+
+                else -> {
+                    if (!skipPropertyValue(buf, propId, propsEnd)) {
+                        buf.position(propsEnd)
+                        break
+                    }
+                }
+            }
+        }
+        buf.position(propsEnd)
+
+        if ((reasonCode == 0x9D || reasonCode == 0x9C) && !serverRef.isNullOrBlank()) {
+            return MqttMessage(CONNACK, serverReference = serverRef, userProperties = userProps, reasonCode = reasonCode)
+        }
+        return MqttMessage(CONNACK, userProperties = userProps, reasonCode = reasonCode)
+    }
+
+    private fun parsePublish(
+        buf: ByteBuffer,
+        qos: Int,
+    ): MqttMessage {
+        readUtf8String(buf)
+        val packetId =
+            if (qos > 0 && buf.remaining() >= 2) {
+                buf.short.toInt() and 0xFFFF
+            } else {
+                null
+            }
+        val propsLen = if (buf.hasRemaining()) decodeVariableByteInt(buf) else 0
+        val propsEnd = minOf(buf.position() + propsLen, buf.limit())
+        val userProps = mutableMapOf<String, String>()
+
+        while (buf.position() < propsEnd && buf.hasRemaining()) {
+            val propId = buf.get().toInt() and 0xFF
+            when (propId) {
+                USER_PROPERTY.toInt() -> {
                     val key = readUtf8String(buf)
                     val value = readUtf8String(buf)
                     userProps[key] = value
                 }
 
                 else -> {
-                    break
+                    if (!skipPropertyValue(buf, propId, propsEnd)) {
+                        buf.position(propsEnd)
+                        break
+                    }
                 }
             }
         }
+        buf.position(propsEnd)
         val payload = ByteArray(buf.remaining())
         buf.get(payload)
-        return MqttMessage(PUBLISH, null, userProps, payload)
+        return MqttMessage(PUBLISH, null, userProps, payload, packetId = packetId)
+    }
+
+    private fun skipPropertyValue(
+        buf: ByteBuffer,
+        propId: Int,
+        propsEnd: Int,
+    ): Boolean {
+        val remaining = propsEnd - buf.position()
+        return when (propId) {
+            // 1-byte integer properties
+            0x01, 0x17, 0x19, 0x24, 0x25, 0x28, 0x29, 0x2A -> {
+                if (remaining < 1) return false
+                buf.get()
+                true
+            }
+
+            // 2-byte integer properties
+            0x13, 0x21, 0x22, 0x23 -> {
+                if (remaining < 2) return false
+                buf.short
+                true
+            }
+
+            // 4-byte integer properties
+            0x02, 0x11, 0x18, 0x27 -> {
+                if (remaining < 4) return false
+                buf.int
+                true
+            }
+
+            // Variable byte integer
+            0x0B -> {
+                decodeVariableByteInt(buf)
+                true
+            }
+
+            // UTF-8 string or binary data (2-byte length prefix)
+            0x03, 0x08, 0x09, 0x12, 0x15, 0x16, 0x1A, 0x1C, 0x1F -> {
+                if (remaining < 2) return false
+                val len = buf.short.toInt() and 0xFFFF
+                if (buf.position() + len > propsEnd) return false
+                buf.position(buf.position() + len)
+                true
+            }
+
+            // UTF-8 string pair
+            0x26 -> {
+                readUtf8String(buf)
+                readUtf8String(buf)
+                true
+            }
+
+            else -> {
+                false
+            }
+        }
     }
 
     private fun buildProperties(

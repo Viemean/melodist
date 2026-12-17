@@ -120,4 +120,78 @@ class UserSessionTest {
             )
         assertEquals("https://q1.qlogo.cn/g?b=qq&nk=$testUin&s=640", profile.effectiveAvatarUrl)
     }
+
+    @Test
+    fun `update preserves vip details when refreshing token for same account`() {
+        UserSession.profile =
+            UserProfile(
+                uin = "12345678",
+                nick = "会员用户",
+                musicKey = "OLD_KEY",
+                isVip = true,
+                isSvip = true,
+                isHugeVip = true,
+                vipLevel = 8,
+                vipExpireAt = "2099-12-31",
+                cookies = mapOf("qm_keyst" to "OLD_KEY"),
+            )
+
+        UserSession.update(
+            uin = "12345678",
+            nick = "会员用户",
+            musicKey = "NEW_KEY",
+            cookies = mapOf("qm_keyst" to "NEW_KEY"),
+            isVip = false,
+        )
+
+        assertEquals("NEW_KEY", UserSession.profile.musicKey)
+        assertTrue(UserSession.profile.isVip)
+        assertTrue(UserSession.profile.isSvip)
+        assertTrue(UserSession.profile.isHugeVip)
+        assertEquals(8, UserSession.profile.vipLevel)
+        assertEquals("2099-12-31", UserSession.profile.vipExpireAt)
+    }
+
+    @Test
+    fun `update resets vip details when switching to different account`() {
+        UserSession.profile =
+            UserProfile(
+                uin = "12345678",
+                musicKey = "OLD_KEY",
+                isVip = true,
+                isSvip = true,
+                vipLevel = 8,
+            )
+
+        UserSession.update(
+            uin = "87654321",
+            nick = "新账号",
+            musicKey = "NEW_KEY",
+            cookies = mapOf("qm_keyst" to "NEW_KEY"),
+            isVip = false,
+        )
+
+        assertFalse(UserSession.profile.isVip)
+        assertFalse(UserSession.profile.isSvip)
+        assertEquals(0, UserSession.profile.vipLevel)
+    }
+
+    @Test
+    fun `needsMusicKeyRefresh respects createTime and needRefreshKeyIn window`() {
+        UserSession.update(
+            uin = "12345678",
+            nick = "测试用户",
+            musicKey = "KEY",
+            cookies =
+                mapOf(
+                    "qm_keyst" to "KEY",
+                    "refresh_token" to "RT",
+                    "musickeyCreateTime" to "1000",
+                    "needRefreshKeyIn" to "3600",
+                ),
+        )
+
+        assertFalse(UserSession.needsMusicKeyRefresh(nowSeconds = 4599L))
+        assertTrue(UserSession.needsMusicKeyRefresh(nowSeconds = 4600L))
+    }
 }

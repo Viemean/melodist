@@ -404,4 +404,34 @@ class MusicApiService(
      * 强制刷新 MusicKey 鉴权凭证
      */
     suspend fun forceRefreshMusicKeySafe(): Boolean = ensureMusicKeySafe(forceRefresh = true)
+
+    /**
+     * 检查网关响应的顶层或任一子模块错误码是否命中登录态过期码。
+     */
+    internal fun hasAuthExpiredCode(
+        responseJson: String,
+        vararg subKeys: String,
+    ): Boolean {
+        val root =
+            try {
+                Json.parseToJsonElement(responseJson).jsonObject
+            } catch (_: Exception) {
+                return false
+            }
+        val expiredCodes = AUTH_EXPIRED_CODES
+        val rootCode = root["code"]?.jsonPrimitive?.intOrNull
+        if (rootCode != null && rootCode in expiredCodes) return true
+        for (key in subKeys) {
+            val subCode =
+                root[key]
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull
+            if (subCode != null && subCode in expiredCodes) return true
+        }
+        return false
+    }
 }
+
+private val AUTH_EXPIRED_CODES = setOf(1000, 2000, 104400, 104401)

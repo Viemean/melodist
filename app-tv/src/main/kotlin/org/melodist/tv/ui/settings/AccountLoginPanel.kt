@@ -315,7 +315,7 @@ fun AccountLoginPanel(
                     }
 
                     while (isPolling) {
-                        delay(1500L)
+                        delay(250L)
                         val poll = loginService.pollOfficialAppQrStatus(qrInfo.identifier)
                         when (poll.status) {
                             QrStatus.Waiting -> {

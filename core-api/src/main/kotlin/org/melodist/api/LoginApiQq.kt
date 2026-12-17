@@ -360,6 +360,7 @@ internal suspend fun LoginApiService.exchangeOAuthForMusicKeyImpl(cookies: Mutab
                         cookies["psrf_qqrefresh_token"] = refreshToken
                     }
                     if (unionid.isNotEmpty()) cookies["psrf_qqunionid"] = unionid
+                    LoginApiService.applyLoginMetadataCookies(cookies, loginData, loginType = 2)
 
                     UserSession.update(
                         uin = musicId.ifEmpty { UserSession.profile.uin },
@@ -494,6 +495,7 @@ internal suspend fun LoginApiService.refreshQQLoginTokenImpl(
                         cookies["psrf_qqrefresh_token"] = newRefreshToken
                     }
                     if (unionid.isNotEmpty()) cookies["psrf_qqunionid"] = unionid
+                    LoginApiService.applyLoginMetadataCookies(cookies, loginData, loginType = 2)
 
                     UserSession.update(
                         uin = returnedMusicId.ifEmpty { UserSession.profile.uin },
@@ -683,6 +685,11 @@ internal suspend fun LoginApiService.refreshByExistingMusicKeyImpl(
                 if (!newOpenid.isNullOrEmpty()) cookies["psrf_qqopenid"] = newOpenid
                 if (!newAccessToken.isNullOrEmpty()) cookies["psrf_qqaccess_token"] = newAccessToken
                 if (!unionid.isNullOrEmpty()) cookies["psrf_qqunionid"] = unionid
+                LoginApiService.applyLoginMetadataCookies(
+                    cookies,
+                    loginData,
+                    loginType = cookies["tmeLoginType"]?.toIntOrNull() ?: 2,
+                )
 
                 UserSession.update(
                     uin = returnedMusicId.ifEmpty { UserSession.profile.uin },

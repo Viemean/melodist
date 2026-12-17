@@ -170,6 +170,19 @@ private suspend fun LoginApiService.exchangeWeChatCode(code: String): Boolean =
                 cookies["refresh_token"] = it
                 cookies["psrf_wxrefresh_token"] = it
             }
+            data["refresh_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                cookies["refresh_token"] = it
+                cookies["psrf_wxrefresh_token"] = it
+            }
+            data["openid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                cookies["openid"] = it
+                cookies["psrf_wxopenid"] = it
+            }
+            data["access_token"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                cookies["access_token"] = it
+                cookies["psrf_wx_access_token"] = it
+            }
+            LoginApiService.applyLoginMetadataCookies(cookies, data, loginType = 1)
 
             val rawAvatar =
                 data["headimgurl"]?.jsonPrimitive?.contentOrNull
@@ -202,6 +215,8 @@ internal suspend fun LoginApiService.refreshWeChatLoginTokenImpl(
     musicKey: String,
     refreshToken: String,
     openid: String = "",
+    unionid: String = "",
+    refreshKey: String = "",
 ): Boolean =
     withContext(Dispatchers.IO) {
         try {
@@ -213,8 +228,8 @@ internal suspend fun LoginApiService.refreshWeChatLoginTokenImpl(
                     put("str_musicid", musicId)
                     if (numericUin > 0L) put("musicid", numericUin)
                     put("musickey", musicKey)
-                    put("unionid", "")
-                    put("refresh_key", "")
+                    put("unionid", unionid)
+                    put("refresh_key", refreshKey)
                     put("loginMode", 2)
                 }
             val commObj =
@@ -278,6 +293,7 @@ internal suspend fun LoginApiService.refreshWeChatLoginTokenImpl(
                     cookies["access_token"] = it
                     cookies["psrf_wx_access_token"] = it
                 }
+                LoginApiService.applyLoginMetadataCookies(cookies, data, loginType = 1)
 
                 UserSession.update(
                     uin = UserSession.profile.uin,

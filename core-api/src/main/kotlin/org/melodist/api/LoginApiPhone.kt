@@ -284,6 +284,7 @@ internal suspend fun LoginApiService.loginWithPhoneAuthCodeImpl(
                 data["encryptUin"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
                     cookies["euin"] = it
                 }
+                LoginApiService.applyLoginMetadataCookies(cookies, data, rawLoginType)
 
                 UserSession.update(
                     uin = musicId,

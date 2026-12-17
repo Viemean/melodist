@@ -3,6 +3,9 @@ package org.melodist.api
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -158,10 +161,10 @@ private suspend fun LoginApiService.exchangeOfficialAppLogin(
                         "musicid" to musicId,
                     )
                 data["refresh_token"]?.jsonPrimitive?.contentOrNull?.let { cookies["refresh_token"] = it }
-                data["refresh_key"]?.jsonPrimitive?.contentOrNull?.let { cookies["refresh_key"] = it }
                 data["openid"]?.jsonPrimitive?.contentOrNull?.let { cookies["openid"] = it }
                 data["access_token"]?.jsonPrimitive?.contentOrNull?.let { cookies["access_token"] = it }
                 data["encryptUin"]?.jsonPrimitive?.contentOrNull?.let { cookies["euin"] = it }
+                LoginApiService.applyLoginMetadataCookies(cookies, data, rawLoginType)
 
                 val rawAvatar =
                     data["headimgurl"]?.jsonPrimitive?.contentOrNull
@@ -205,6 +208,8 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
     loginType: Int = 2,
     openid: String = "",
     accessToken: String = "",
+    unionid: String = "",
+    expiredAt: Long = 0L,
 ): Boolean =
     withContext(Dispatchers.IO) {
         try {
@@ -219,6 +224,8 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
                     if (musicKey.isNotEmpty()) put("musickey", musicKey)
                     if (openid.isNotEmpty()) put("openid", openid)
                     if (accessToken.isNotEmpty()) put("access_token", accessToken)
+                    if (unionid.isNotEmpty()) put("unionid", unionid)
+                    if (expiredAt > 0L) put("expired_in", expiredAt)
                     put("loginMode", 2)
                 }
             val commObj =
@@ -278,7 +285,6 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
                     if (actualLoginType == 1) cookies["psrf_wxrefresh_token"] = newRefreshToken
                     if (actualLoginType == 2) cookies["psrf_qqrefresh_token"] = newRefreshToken
                 }
-                data["refresh_key"]?.jsonPrimitive?.contentOrNull?.let { cookies["refresh_key"] = it }
                 data["openid"]?.jsonPrimitive?.contentOrNull?.let {
                     cookies["openid"] = it
                     if (actualLoginType == 1) cookies["psrf_wxopenid"] = it
@@ -289,6 +295,7 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
                     if (actualLoginType == 1) cookies["psrf_wx_access_token"] = it
                     if (actualLoginType == 2) cookies["psrf_qqaccess_token"] = it
                 }
+                LoginApiService.applyLoginMetadataCookies(cookies, data, actualLoginType)
 
                 UserSession.update(
                     uin = UserSession.profile.uin,
@@ -482,20 +489,70 @@ internal class OfficialAppLoginSession(
     private val onExchange: suspend (String, String, String) -> Boolean,
 ) {
     val resultRef = AtomicReference(PollResult(QrStatus.Waiting, "等待手机 QQ 音乐扫码..."))
+
+    @Volatile
     private var webSocket: WebSocket? = null
     private val isClosed = AtomicBoolean(false)
+    private val sessionScope = CoroutineScope(Dispatchers.IO)
+
+    @Volatile
+    private var pingJob: Job? = null
+
+    @Volatile
+    private var reconnectJob: Job? = null
+
+    @Volatile
+    private var lastServerReference: String? = null
+
+    @Volatile
+    private var reconnectAttempts: Int = 0
 
     fun start() {
         connect(null)
     }
 
+    private fun startPingLoop(activeSocket: WebSocket) {
+        pingJob?.cancel()
+        pingJob =
+            sessionScope.launch {
+                while (isActive && !isClosed.get() && webSocket === activeSocket) {
+                    delay(25_000L)
+                    if (!isClosed.get() && webSocket === activeSocket) {
+                        activeSocket.send(MqttProtocol.buildPingReqPacket().toByteString())
+                    }
+                }
+            }
+    }
+
+    private fun scheduleReconnect() {
+        if (isClosed.get()) return
+        val attempt = reconnectAttempts++
+        val delayMs =
+            when (attempt) {
+                0 -> 150L
+                1 -> 800L
+                2 -> 2000L
+                else -> 4000L
+            }
+        reconnectJob?.cancel()
+        reconnectJob =
+            sessionScope.launch {
+                delay(delayMs)
+                if (!isClosed.get()) {
+                    connect(lastServerReference)
+                }
+            }
+    }
+
     private fun connect(serverReference: String?) {
         if (isClosed.get()) return
+        lastServerReference = serverReference
         val path = if (serverReference.isNullOrBlank()) "" else "/$serverReference"
         val request =
             Request
                 .Builder()
                 .url("wss://mu.y.qq.com:443/ws/handshake$path")
+                .header("Sec-WebSocket-Protocol", "mqtt")
                 .header("Origin", "https://y.qq.com")
                 .header("Referer", "https://y.qq.com/")
                 .header(
@@ -503,7 +560,8 @@ internal class OfficialAppLoginSession(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
                 ).build()
 
-        webSocket =
+        lateinit var currentSocket: WebSocket
+        currentSocket =
             client.newWebSocket(
                 request,
                 object : WebSocketListener() {
@@ -511,6 +569,7 @@ internal class OfficialAppLoginSession(
                         webSocket: WebSocket,
                         response: Response,
                     ) {
+                        if (isClosed.get() || this@OfficialAppLoginSession.webSocket !== webSocket) return
                         val clientId = "${System.currentTimeMillis()}${Random.nextInt(1000, 9999)}"
                         val connectPacket =
                             MqttProtocol.buildConnectPacket(
@@ -532,15 +591,23 @@ internal class OfficialAppLoginSession(
                         webSocket: WebSocket,
                         bytes: ByteString,
                     ) {
-                        if (isClosed.get()) return
+                        if (isClosed.get() || this@OfficialAppLoginSession.webSocket !== webSocket) return
                         val msg = MqttProtocol.parsePacket(bytes.toByteArray()) ?: return
                         when {
                             msg.serverReference != null -> {
+                                ApiLogger.i("LoginApiService", "OfficialApp MQTT redirect -> ${msg.serverReference}")
                                 webSocket.close(1000, "redirect")
                                 connect(msg.serverReference)
                             }
 
                             msg.type == 0x20.toByte() -> {
+                                if (msg.reasonCode != 0) {
+                                    ApiLogger.w("LoginApiService", "OfficialApp MQTT CONNACK rejected: reason=${msg.reasonCode}")
+                                    scheduleReconnect()
+                                    return
+                                }
+                                reconnectAttempts = 0
+                                startPingLoop(webSocket)
                                 val subPacket =
                                     MqttProtocol.buildSubscribePacket(
                                         packetId = 1,
@@ -558,9 +625,28 @@ internal class OfficialAppLoginSession(
                                 resultRef.set(PollResult(QrStatus.Waiting, "请使用手机 QQ 音乐扫码"))
                             }
 
+                            msg.type == (0xE0).toByte() -> {
+                                ApiLogger.w("LoginApiService", "OfficialApp MQTT DISCONNECT: reason=${msg.reasonCode}")
+                                scheduleReconnect()
+                            }
+
                             msg.payload != null -> {
+                                msg.packetId?.let { pid ->
+                                    webSocket.send(MqttProtocol.buildPubAckPacket(pid).toByteString())
+                                }
                                 handleEvent(msg.userProperties["type"].orEmpty(), msg.payload)
                             }
+                        }
+                    }
+
+                    override fun onClosed(
+                        webSocket: WebSocket,
+                        code: Int,
+                        reason: String,
+                    ) {
+                        if (!isClosed.get() && this@OfficialAppLoginSession.webSocket === webSocket && reason != "redirect") {
+                            ApiLogger.w("LoginApiService", "OfficialApp WebSocket closed unexpectedly: code=$code reason=$reason")
+                            scheduleReconnect()
                         }
                     }
 
@@ -569,12 +655,14 @@ internal class OfficialAppLoginSession(
                         t: Throwable,
                         response: Response?,
                     ) {
-                        if (!isClosed.get()) {
-                            resultRef.set(PollResult(QrStatus.Error, "扫码连接异常: ${t.message ?: "网络错误"}"))
+                        if (!isClosed.get() && this@OfficialAppLoginSession.webSocket === webSocket) {
+                            ApiLogger.w("LoginApiService", "OfficialApp WebSocket failure, scheduling reconnect", t)
+                            scheduleReconnect()
                         }
                     }
                 },
             )
+        webSocket = currentSocket
     }
 
     private fun handleEvent(
@@ -582,7 +670,7 @@ internal class OfficialAppLoginSession(
         payload: ByteArray,
     ) {
         val payloadStr = String(payload, Charsets.UTF_8)
-        ApiLogger.d("LoginApiService", "OfficialApp handleEvent: type=$type, payload=$payloadStr")
+        ApiLogger.i("LoginApiService", "OfficialApp handleEvent: type=$type, payloadLen=${payloadStr.length}")
         when (type) {
             "scanned" -> {
                 resultRef.set(PollResult(QrStatus.Confirming, "已扫码，请在手机端确认授权"))
@@ -591,24 +679,20 @@ internal class OfficialAppLoginSession(
             "cookies" -> {
                 try {
                     val json = Json.parseToJsonElement(payloadStr).jsonObject
-                    val cookiesObj = json["cookies"]?.jsonObject
+                    val cookiesObj = json["cookies"]?.jsonObject ?: json
                     val uin =
-                        cookiesObj
-                            ?.get("qqmusic_uin")
-                            ?.let {
-                                if (it is kotlinx.serialization.json.JsonObject) it["value"]?.jsonPrimitive?.contentOrNull else it.jsonPrimitive.contentOrNull
-                            }.orEmpty()
+                        extractCookieField(cookiesObj, "qqmusic_uin")
+                            .ifBlank { extractCookieField(cookiesObj, "uin") }
+                            .ifBlank { extractCookieField(cookiesObj, "musicid") }
                     val key =
-                        cookiesObj
-                            ?.get("qqmusic_key")
-                            ?.let {
-                                if (it is kotlinx.serialization.json.JsonObject) it["value"]?.jsonPrimitive?.contentOrNull else it.jsonPrimitive.contentOrNull
-                            }.orEmpty()
+                        extractCookieField(cookiesObj, "qqmusic_key")
+                            .ifBlank { extractCookieField(cookiesObj, "qm_keyst") }
+                            .ifBlank { extractCookieField(cookiesObj, "musickey") }
 
                     if (uin.isNotEmpty() && key.isNotEmpty()) {
-                        CoroutineScope(Dispatchers.IO).launch {
+                        sessionScope.launch {
                             val success = onExchange(uin, qrcodeId, key)
-                            ApiLogger.d("LoginApiService", "OfficialApp onExchange result=$success for uin=$uin")
+                            ApiLogger.i("LoginApiService", "OfficialApp onExchange result=$success")
                             if (success) {
                                 resultRef.set(PollResult(QrStatus.Success, "登录成功"))
                             } else {
@@ -617,10 +701,12 @@ internal class OfficialAppLoginSession(
                             close()
                         }
                     } else {
+                        ApiLogger.w("LoginApiService", "OfficialApp cookies event missing uin/key: keys=${cookiesObj.keys}")
                         resultRef.set(PollResult(QrStatus.Error, "登录数据不完整"))
                         close()
                     }
                 } catch (e: Exception) {
+                    ApiLogger.w("LoginApiService", "OfficialApp parse cookies failed", e)
                     resultRef.set(PollResult(QrStatus.Error, "解析登录数据失败: ${e.message}"))
                     close()
                 }
@@ -643,8 +729,23 @@ internal class OfficialAppLoginSession(
         }
     }
 
+    private fun extractCookieField(
+        obj: kotlinx.serialization.json.JsonObject,
+        field: String,
+    ): String =
+        obj[field]
+            ?.let {
+                if (it is kotlinx.serialization.json.JsonObject) {
+                    it["value"]?.jsonPrimitive?.contentOrNull
+                } else {
+                    it.jsonPrimitive.contentOrNull
+                }
+            }.orEmpty()
+
     fun close() {
         if (isClosed.compareAndSet(false, true)) {
+            pingJob?.cancel()
+            reconnectJob?.cancel()
             try {
                 webSocket?.close(1000, "close")
             } catch (e: Exception) {

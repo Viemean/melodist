@@ -28,27 +28,28 @@ suspend fun MusicApiService.getListeningRecordReport(
     date: String? = null,
 ): ListeningReportData =
     withContext(Dispatchers.IO) {
-        val uin = getEffectiveUin()
-        val numericUin = uin.toLongOrNull() ?: 0L
+        if (!UserSession.isLoggedIn) return@withContext ListeningReportData(period = period, dateKey = date ?: "")
+        ensureMusicKeySafe()
 
-        val barParam =
-            buildJsonObject {
-                put("type", period.typeCode)
-                date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
-                put("optionType", 1)
-                put("version", "v2")
-            }
+        fun buildPayload(): String {
+            val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+            val barParam =
+                buildJsonObject {
+                    put("type", period.typeCode)
+                    date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
+                    put("optionType", 1)
+                    put("version", "v2")
+                }
 
-        val rankParam =
-            buildJsonObject {
-                put("type", period.typeCode)
-                date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
-                put("version", "v2")
-            }
+            val rankParam =
+                buildJsonObject {
+                    put("type", period.typeCode)
+                    date?.takeIf { it.isNotBlank() }?.let { put("date", it) }
+                    put("version", "v2")
+                }
 
-        val payload =
-            buildJsonObject {
-                put("comm", buildListenReportComm(numericUin, includeAuth = false))
+            return buildJsonObject {
+                put("comm", buildListenReportComm(numericUin, includeAuth = true))
                 put(
                     "req_bar",
                     buildJsonObject {
@@ -66,9 +67,13 @@ suspend fun MusicApiService.getListeningRecordReport(
                     },
                 )
             }.toString()
+        }
 
         try {
-            val responseStr = postGateway(payload)
+            var responseStr = postGateway(buildPayload())
+            if (hasAuthExpiredCode(responseStr, "req_bar", "req_rank") && forceRefreshMusicKeySafe()) {
+                responseStr = postGateway(buildPayload())
+            }
             parseListeningRecordReport(responseStr, period, date ?: "")
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -373,9 +378,12 @@ internal fun parseListeningRecordReport(
  */
 suspend fun MusicApiService.getListeningContinuousDays(): ListeningContinuousDays? =
     withContext(Dispatchers.IO) {
-        val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
-        val payload =
-            buildJsonObject {
+        if (!UserSession.isLoggedIn) return@withContext null
+        ensureMusicKeySafe()
+
+        fun buildPayload(): String {
+            val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+            return buildJsonObject {
                 put("comm", buildListenReportComm(numericUin, includeAuth = true))
                 put(
                     "req_days",
@@ -386,9 +394,13 @@ suspend fun MusicApiService.getListeningContinuousDays(): ListeningContinuousDay
                     },
                 )
             }.toString()
+        }
 
         try {
-            val responseStr = postSignedGateway(payload)
+            var responseStr = postSignedGateway(buildPayload())
+            if (hasAuthExpiredCode(responseStr, "req_days") && forceRefreshMusicKeySafe()) {
+                responseStr = postSignedGateway(buildPayload())
+            }
             parseListeningContinuousDays(responseStr)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -404,10 +416,12 @@ suspend fun MusicApiService.getListeningContinuousDays(): ListeningContinuousDay
  */
 suspend fun MusicApiService.getListeningCalendarDetail(month: String): ListeningCalendarMonth? =
     withContext(Dispatchers.IO) {
-        if (month.isBlank()) return@withContext null
-        val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
-        val payload =
-            buildJsonObject {
+        if (month.isBlank() || !UserSession.isLoggedIn) return@withContext null
+        ensureMusicKeySafe()
+
+        fun buildPayload(): String {
+            val numericUin = getEffectiveUin().toLongOrNull() ?: 0L
+            return buildJsonObject {
                 put("comm", buildListenReportComm(numericUin, includeAuth = true))
                 put(
                     "req_cal",
@@ -425,9 +439,13 @@ suspend fun MusicApiService.getListeningCalendarDetail(month: String): Listening
                     },
                 )
             }.toString()
+        }
 
         try {
-            val responseStr = postSignedGateway(payload)
+            var responseStr = postSignedGateway(buildPayload())
+            if (hasAuthExpiredCode(responseStr, "req_cal") && forceRefreshMusicKeySafe()) {
+                responseStr = postSignedGateway(buildPayload())
+            }
             parseListeningCalendarDetail(responseStr, month)
         } catch (e: Exception) {
             if (e is CancellationException) throw e

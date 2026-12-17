@@ -155,20 +155,7 @@ class MainActivity : ComponentActivity() {
                 .init(appContext)
         }
 
-        if (UserSession.isLoggedIn) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                try {
-                    val ok = MusicApiService().refreshCurrentUserProfile()
-                    if (!ok) {
-                        if (MusicApiService().forceRefreshMusicKeySafe()) {
-                            MusicApiService().refreshCurrentUserProfile()
-                        }
-                    }
-                } catch (e: Exception) {
-                    ApiLogger.w("MainActivity", "Failed to refresh user profile on app start", e)
-                }
-            }
-        }
+        refreshUserSessionProfile(force = true)
 
         setContent {
             val settings by org.melodist.data.AppSettingsManager.settings
@@ -186,6 +173,40 @@ class MainActivity : ComponentActivity() {
 
         handleIncomingIntent(intent)
         checkAndRequestUsbAudioPermission()
+    }
+
+    @Volatile
+    private var lastProfileRefreshAtMs = 0L
+
+    @Volatile
+    private var isProfileRefreshInFlight = false
+
+    override fun onResume() {
+        super.onResume()
+        refreshUserSessionProfile(force = false)
+    }
+
+    private fun refreshUserSessionProfile(force: Boolean) {
+        if (!UserSession.isLoggedIn) return
+        val now = System.currentTimeMillis()
+        if (!force && (isProfileRefreshInFlight || now - lastProfileRefreshAtMs < 30_000L)) {
+            return
+        }
+        isProfileRefreshInFlight = true
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                val ok = MusicApiService().refreshCurrentUserProfile()
+                if (!ok && MusicApiService().forceRefreshMusicKeySafe()) {
+                    MusicApiService().refreshCurrentUserProfile()
+                }
+                lastProfileRefreshAtMs = System.currentTimeMillis()
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ApiLogger.w("MainActivity", "Failed to refresh user profile", e)
+            } finally {
+                isProfileRefreshInFlight = false
+            }
+        }
     }
 
     override fun onNewIntent(intent: android.content.Intent) {

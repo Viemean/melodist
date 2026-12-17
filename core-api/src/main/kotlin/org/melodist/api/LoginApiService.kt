@@ -4,6 +4,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import java.util.concurrent.ConcurrentHashMap
@@ -23,6 +27,10 @@ class LoginApiService(
     companion object {
         internal val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val refreshMutex = Mutex()
+        private const val AUTO_REFRESH_FAILURE_COOLDOWN_MS = 5 * 60 * 1000L
+
+        @Volatile
+        private var lastAutoRefreshFailureMs: Long = 0L
 
         internal fun extractCookie(
             setCookies: List<String>,
@@ -35,6 +43,43 @@ class LoginApiService(
                 }
             }
             return null
+        }
+
+        /**
+         * 将登录或续期响应中的长效刷新凭据与生命周期时间戳写入 Cookie 集合。
+         */
+        internal fun applyLoginMetadataCookies(
+            cookies: MutableMap<String, String>,
+            data: JsonObject,
+            loginType: Int,
+            nowSeconds: Long = System.currentTimeMillis() / 1000L,
+        ) {
+            data["refresh_key"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let {
+                cookies["refresh_key"] = it
+            }
+            val unionid =
+                data["unionid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: data["psrf_wxunionid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    ?: data["psrf_qqunionid"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+            if (!unionid.isNullOrBlank()) {
+                cookies["unionid"] = unionid
+                if (loginType == 1) cookies["psrf_wxunionid"] = unionid
+                if (loginType == 2) cookies["psrf_qqunionid"] = unionid
+            }
+            data["expired_at"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.let {
+                cookies["expired_at"] = it.toString()
+            }
+            val createTime =
+                data["musickeyCreateTime"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
+                    ?: nowSeconds
+            cookies["musickeyCreateTime"] = createTime.toString()
+
+            data["keyExpiresIn"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.let {
+                cookies["keyExpiresIn"] = it.toString()
+            }
+            data["needRefreshKeyIn"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }?.let {
+                cookies["needRefreshKeyIn"] = it.toString()
+            }
         }
     }
 
@@ -120,7 +165,9 @@ class LoginApiService(
         musicKey: String,
         refreshToken: String,
         openid: String = "",
-    ): Boolean = refreshWeChatLoginTokenImpl(musicId, musicKey, refreshToken, openid)
+        unionid: String = "",
+        refreshKey: String = "",
+    ): Boolean = refreshWeChatLoginTokenImpl(musicId, musicKey, refreshToken, openid, unionid, refreshKey)
 
     /**
      * 获取官方 App 通道扫码登录二维码信息。
@@ -166,6 +213,8 @@ class LoginApiService(
         loginType: Int,
         openid: String = "",
         accessToken: String = "",
+        unionid: String = "",
+        expiredAt: Long = 0L,
     ): Boolean =
         refreshOfficialAppTokenImpl(
             musicId = musicId,
@@ -175,6 +224,8 @@ class LoginApiService(
             loginType = loginType,
             openid = openid,
             accessToken = accessToken,
+            unionid = unionid,
+            expiredAt = expiredAt,
         )
 
     /**
@@ -217,14 +268,28 @@ class LoginApiService(
      */
     suspend fun ensureMusicKey(forceRefresh: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
-            val qmKey = UserSession.profile.cookies["qm_keyst"]
-            if (!forceRefresh && !qmKey.isNullOrEmpty()) {
-                return@withContext true
+            if (!forceRefresh) {
+                val qmKey = UserSession.profile.cookies["qm_keyst"]
+                val needsRefresh = UserSession.needsMusicKeyRefresh()
+                if (!qmKey.isNullOrEmpty() && !needsRefresh) {
+                    return@withContext true
+                }
+                if (!qmKey.isNullOrEmpty() &&
+                    System.currentTimeMillis() - lastAutoRefreshFailureMs < AUTO_REFRESH_FAILURE_COOLDOWN_MS
+                ) {
+                    return@withContext true
+                }
             }
             refreshMutex.withLock {
                 if (!forceRefresh) {
                     val keyAfterLock = UserSession.profile.cookies["qm_keyst"]
-                    if (!keyAfterLock.isNullOrEmpty()) {
+                    val needsRefreshAfterLock = UserSession.needsMusicKeyRefresh()
+                    if (!keyAfterLock.isNullOrEmpty() && !needsRefreshAfterLock) {
+                        return@withLock true
+                    }
+                    if (!keyAfterLock.isNullOrEmpty() &&
+                        System.currentTimeMillis() - lastAutoRefreshFailureMs < AUTO_REFRESH_FAILURE_COOLDOWN_MS
+                    ) {
                         return@withLock true
                     }
                 }
@@ -252,6 +317,10 @@ class LoginApiService(
                     } else {
                         cookies["psrf_qqaccess_token"] ?: cookies["access_token"].orEmpty()
                     }
+                val unionid =
+                    cookies["unionid"]
+                        ?: if (isWeChat) cookies["psrf_wxunionid"].orEmpty() else cookies["psrf_qqunionid"].orEmpty()
+                val expiredAt = cookies["expired_at"]?.toLongOrNull() ?: 0L
 
                 // 统一账户网关续签通道 (覆盖官方 App 扫码、手机验证码、微信扫码与 QQ 互联扫码)
                 if ((!refreshToken.isNullOrEmpty() || refreshKey.isNotEmpty()) && currentUin.isNotEmpty()) {
@@ -264,20 +333,30 @@ class LoginApiService(
                             loginType = rawLoginType,
                             openid = openid,
                             accessToken = accessToken,
+                            unionid = unionid,
+                            expiredAt = expiredAt,
                         )
-                    if (refreshed) return@withLock true
+                    if (refreshed) {
+                        lastAutoRefreshFailureMs = 0L
+                        return@withLock true
+                    }
                 }
 
                 // 微信登录专有换票重试
-                if (isWeChat && !refreshToken.isNullOrEmpty() && currentUin.isNotEmpty()) {
+                if (isWeChat && (!refreshToken.isNullOrEmpty() || refreshKey.isNotEmpty()) && currentUin.isNotEmpty()) {
                     val refreshed =
                         refreshWeChatLoginToken(
                             musicId = currentUin,
                             musicKey = currentKey,
-                            refreshToken = refreshToken,
+                            refreshToken = refreshToken.orEmpty(),
                             openid = openid,
+                            unionid = unionid,
+                            refreshKey = refreshKey,
                         )
-                    if (refreshed) return@withLock true
+                    if (refreshed) {
+                        lastAutoRefreshFailureMs = 0L
+                        return@withLock true
+                    }
                 }
 
                 // QQ 互联 OAuth 降级换票兜底 (非微信账号且具备 openid 与 accessToken)
@@ -291,19 +370,31 @@ class LoginApiService(
                             musicId = currentUin,
                             musicKey = currentKey,
                         )
-                    if (refreshed) return@withLock true
+                    if (refreshed) {
+                        lastAutoRefreshFailureMs = 0L
+                        return@withLock true
+                    }
                 }
 
                 // 使用现有 musickey 申请续期
                 if (currentUin.isNotEmpty() && currentKey.isNotEmpty()) {
-                    if (refreshByExistingMusicKey(currentUin, currentKey)) return@withLock true
+                    if (refreshByExistingMusicKey(currentUin, currentKey)) {
+                        lastAutoRefreshFailureMs = 0L
+                        return@withLock true
+                    }
                 }
 
                 // 基于 p_skey 重新走 OAuth 换票
                 if (!cookies["p_skey"].isNullOrEmpty() || !cookies["skey"].isNullOrEmpty()) {
-                    if (exchangeOAuthForMusicKey(cookies)) return@withLock true
+                    if (exchangeOAuthForMusicKey(cookies)) {
+                        lastAutoRefreshFailureMs = 0L
+                        return@withLock true
+                    }
                 }
 
+                if (!forceRefresh) {
+                    lastAutoRefreshFailureMs = System.currentTimeMillis()
+                }
                 false
             }
         }
