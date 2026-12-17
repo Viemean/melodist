@@ -9,9 +9,21 @@ interface McpPlaybackHandler {
         id: String,
     ): Result<String>
 
+    suspend fun addToQueue(
+        songIdOrQuery: String,
+        position: String = "next",
+    ): Result<String>
+
+    suspend fun setFavorite(
+        songMid: String,
+        favorite: Boolean,
+    ): Result<String>
+
     suspend fun controlPlayback(
         action: String,
-        mode: String?,
+        mode: String? = null,
+        positionSeconds: Int? = null,
+        index: Int? = null,
     ): Result<String>
 
     suspend fun getPlaybackStatus(): Result<JsonObject>

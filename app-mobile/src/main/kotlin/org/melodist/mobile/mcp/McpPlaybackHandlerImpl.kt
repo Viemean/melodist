@@ -9,6 +9,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
+import org.melodist.api.addSongToFavorite
 import org.melodist.api.getAlbumSongs
 import org.melodist.api.getArtistSongList
 import org.melodist.api.getDailyRecommendSongs
@@ -19,6 +20,7 @@ import org.melodist.api.getRecentAlbums
 import org.melodist.api.getRecentPlaylists
 import org.melodist.api.getRecentSongs
 import org.melodist.api.getSongBySongId
+import org.melodist.api.removeSongFromFavorite
 import org.melodist.api.resolveSongId
 import org.melodist.api.search
 import org.melodist.api.searchAlbums
@@ -36,28 +38,31 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class McpPlaybackHandlerImpl : McpPlaybackHandler {
+    private val apiService: MusicApiService by lazy { MusicApiService() }
+
+    private suspend fun resolveSong(idOrQuery: String): Song? {
+        val existing =
+            PlaybackManager.playlist.value.find { it.songMid == idOrQuery || it.songId.toString() == idOrQuery }
+                ?: UserLibraryCacheManager.favoriteSongsFlow.value.find { it.songMid == idOrQuery || it.songId.toString() == idOrQuery }
+                ?: LocalMusicManager.getScannedSongs().find { it.songMid == idOrQuery || it.songId.toString() == idOrQuery }
+        if (existing != null) return existing
+
+        val numId = idOrQuery.toLongOrNull() ?: apiService.resolveSongId(idOrQuery)
+        return if (numId > 0L) {
+            apiService.getSongBySongId(numId)
+        } else {
+            val searchResults = apiService.search(idOrQuery, page = 1, pageSize = 5)
+            searchResults.find { it.songMid == idOrQuery } ?: searchResults.firstOrNull()
+        }
+    }
+
     override suspend fun play(
         target: String,
         id: String,
     ): Result<String> {
         return when (target.lowercase()) {
             "song" -> {
-                val existing =
-                    PlaybackManager.playlist.value.find { it.songMid == id || it.songId.toString() == id }
-                        ?: UserLibraryCacheManager.favoriteSongsFlow.value.find { it.songMid == id || it.songId.toString() == id }
-                        ?: LocalMusicManager.getScannedSongs().find { it.songMid == id || it.songId.toString() == id }
-
-                val songToPlay =
-                    existing ?: run {
-                        val numId = id.toLongOrNull() ?: MusicApiService().resolveSongId(id)
-                        if (numId > 0L) {
-                            MusicApiService().getSongBySongId(numId)
-                        } else {
-                            val searchResults = MusicApiService().search(id, page = 1, pageSize = 5)
-                            searchResults.find { it.songMid == id } ?: searchResults.firstOrNull()
-                        }
-                    }
-
+                val songToPlay = resolveSong(id)
                 if (songToPlay != null) {
                     withContext(Dispatchers.Main) {
                         PlaybackManager.playSong(songToPlay)
@@ -73,12 +78,11 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                     id.toLongOrNull()
                         ?: return Result.failure(IllegalArgumentException("Invalid numeric playlist id: $id"))
 
-                val api = MusicApiService()
                 val allSongs = mutableListOf<Song>()
                 var page = 1
                 var hasMore = true
                 while (hasMore && page <= 10) {
-                    val chunk = api.getPlaylistSongs(dirId = 0L, tid = tid, page = page, pageSize = 100)
+                    val chunk = apiService.getPlaylistSongs(dirId = 0L, tid = tid, page = page, pageSize = 100)
                     if (chunk.isEmpty()) {
                         hasMore = false
                     } else {
@@ -98,19 +102,18 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
             }
 
             "album" -> {
-                val api = MusicApiService()
                 val (albumMid, albumTitle) =
                     if (id.startsWith("00") && id.length == 14) {
                         id to "Album $id"
                     } else {
-                        val albums = api.searchAlbums(id, page = 1, pageSize = 1)
+                        val albums = apiService.searchAlbums(id, page = 1, pageSize = 1)
                         if (albums.isNotEmpty()) {
                             albums[0].mid to albums[0].title
                         } else {
                             id to "Album $id"
                         }
                     }
-                val songs = api.getAlbumSongs(albumMid)
+                val songs = apiService.getAlbumSongs(albumMid)
                 if (songs.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
                         PlaybackManager.setPlaylist(songs, startIndex = 0)
@@ -121,20 +124,19 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                 }
             }
 
-            "singer", "artist" -> {
-                val api = MusicApiService()
+            "singer" -> {
                 val (singerMid, singerName) =
                     if (id.startsWith("00") && id.length == 14) {
                         id to "Artist $id"
                     } else {
-                        val artists = api.searchArtists(id, page = 1, pageSize = 1)
+                        val artists = apiService.searchArtists(id, page = 1, pageSize = 1)
                         if (artists.isNotEmpty()) {
                             artists[0].mid to artists[0].name
                         } else {
                             id to "Artist $id"
                         }
                     }
-                val (songs, _) = api.getArtistSongList(singerMid, page = 1, pageSize = 50)
+                val (songs, _) = apiService.getArtistSongList(singerMid, page = 1, pageSize = 50)
                 if (songs.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
                         PlaybackManager.setPlaylist(songs, startIndex = 0)
@@ -145,24 +147,17 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                 }
             }
 
-            "daily", "guess", "million", "favorites", "favorite", "fav", "recommend" -> {
+            "daily", "guess", "million", "favorites" -> {
                 if (!UserSession.isLoggedIn) {
                     return Result.failure(IllegalStateException("User is not logged in to Melodist"))
                 }
-                val actualCategory = if (target.lowercase() == "recommend") id.lowercase() else target.lowercase()
-                val normalizedCategory =
-                    when (actualCategory) {
-                        "favorite", "fav", "like" -> "favorites"
-                        else -> actualCategory
-                    }
-                val api = MusicApiService()
                 val (songs, label) =
-                    when (normalizedCategory) {
-                        "daily" -> api.getDailyRecommendSongs() to "每日推荐"
-                        "guess" -> api.getGuessRecommendSongs() to "猜你喜欢"
-                        "million" -> api.getMillionRecommendSongs() to "百万收藏"
-                        "favorites" -> UserLibraryCacheManager.loadFavoriteSongs(api, forceRefresh = false) to "我的喜欢"
-                        else -> emptyList<Song>() to actualCategory
+                    when (target.lowercase()) {
+                        "daily" -> apiService.getDailyRecommendSongs() to "每日推荐"
+                        "guess" -> apiService.getGuessRecommendSongs() to "猜你喜欢"
+                        "million" -> apiService.getMillionRecommendSongs() to "百万收藏"
+                        "favorites" -> UserLibraryCacheManager.loadFavoriteSongs(apiService, forceRefresh = false) to "我的喜欢"
+                        else -> emptyList<Song>() to target
                     }
                 if (songs.isNotEmpty()) {
                     withContext(Dispatchers.Main) {
@@ -174,13 +169,13 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                 }
             }
 
-            "history", "recent" -> {
+            "history" -> {
                 val entries = RecentPlaybackManager.getRecentSongEntries()
                 val songs =
                     if (entries.isNotEmpty()) {
                         entries.map { it.song }
                     } else if (UserSession.isLoggedIn) {
-                        MusicApiService().getRecentSongs().items.map { it.song }
+                        apiService.getRecentSongs().items.map { it.song }
                     } else {
                         emptyList()
                     }
@@ -197,16 +192,83 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
             else -> {
                 Result.failure(
                     IllegalArgumentException(
-                        "Unsupported play target: $target. Expected 'song', 'playlist', 'daily', 'guess', 'million', 'favorites', or 'history'",
+                        "Unsupported play target: $target. " +
+                            "Expected 'song', 'playlist', 'album', 'singer', 'favorites', 'daily', 'guess', 'million', or 'history'",
                     ),
                 )
             }
         }
     }
 
+    override suspend fun addToQueue(
+        songIdOrQuery: String,
+        position: String,
+    ): Result<String> {
+        val song =
+            resolveSong(songIdOrQuery)
+                ?: return Result.failure(IllegalArgumentException("Song not found for id: $songIdOrQuery"))
+
+        withContext(Dispatchers.Main) {
+            if (position == "end") {
+                PlaybackManager.appendPlaylist(listOf(song))
+            } else {
+                PlaybackManager.insertNextPlay(song)
+            }
+        }
+        val posLabel = if (position == "end") "end of queue" else "next up"
+        return Result.success("Queued ($posLabel): ${song.name} - ${song.singer}")
+    }
+
+    override suspend fun setFavorite(
+        songMid: String,
+        favorite: Boolean,
+    ): Result<String> {
+        if (!UserSession.isLoggedIn) {
+            return Result.failure(IllegalStateException("User is not logged in to Melodist"))
+        }
+
+        val resolvedSong =
+            PlaybackManager.playlist.value.find { it.songMid == songMid }
+                ?: PlaybackManager.currentSong.value?.takeIf { it.songMid == songMid }
+                ?: UserLibraryCacheManager.favoriteSongsFlow.value.find { it.songMid == songMid }
+
+        val resolvedId = resolvedSong?.songId?.takeIf { it > 0L } ?: apiService.resolveSongId(songMid)
+        val success =
+            if (favorite) {
+                apiService.addSongToFavorite(resolvedId, songMid)
+            } else {
+                apiService.removeSongFromFavorite(resolvedId, songMid)
+            }
+
+        if (!success) {
+            return Result.failure(IllegalStateException("操作失败，可能需要登录或网络异常"))
+        }
+
+        val songForCache =
+            resolvedSong
+                ?: if (resolvedId > 0L) apiService.getSongBySongId(resolvedId) else null
+
+        withContext(Dispatchers.Main) {
+            PlaybackManager.setSongFavoriteState(songMid, favorite)
+        }
+        if (songForCache != null) {
+            UserLibraryCacheManager.onFavoriteToggled(songForCache, favorite)
+        } else {
+            UserLibraryCacheManager.onFavoriteToggled(
+                Song(songId = resolvedId, songMid = songMid),
+                favorite,
+            )
+        }
+
+        val actionText = if (favorite) "收藏成功" else "已取消收藏"
+        return Result.success("歌曲 ($songMid) $actionText")
+    }
+
     override suspend fun controlPlayback(
         action: String,
         mode: String?,
+        positionSeconds: Int?,
+        index: Int?,
     ): Result<String> =
         withContext(Dispatchers.Main) {
             when (action.lowercase()) {
@@ -247,6 +309,36 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                     }
                 }
 
+                "seek" -> {
+                    val targetSec =
+                        positionSeconds
+                            ?: return@withContext Result.failure(IllegalArgumentException("positionSeconds is required"))
+                    val durationMs = PlaybackManager.durationMs.value
+                    val targetMs =
+                        if (durationMs > 0L) {
+                            (targetSec * 1000L).coerceIn(0L, durationMs)
+                        } else {
+                            (targetSec * 1000L).coerceAtLeast(0L)
+                        }
+                    PlaybackManager.seekTo(targetMs)
+                    Result.success("Seeked to ${targetMs / 1000}s")
+                }
+
+                "play_index" -> {
+                    val targetIndex =
+                        index
+                            ?: return@withContext Result.failure(IllegalArgumentException("index is required"))
+                    val queue = PlaybackManager.playlist.value
+                    if (targetIndex !in queue.indices) {
+                        return@withContext Result.failure(
+                            IndexOutOfBoundsException("Index $targetIndex out of range (queue size: ${queue.size})"),
+                        )
+                    }
+                    val song = queue[targetIndex]
+                    PlaybackManager.playSong(song)
+                    Result.success("Playing queue[$targetIndex]: ${song.name} - ${song.singer}")
+                }
+
                 else -> {
                     Result.failure(IllegalArgumentException("Unknown control action: $action"))
                 }
@@ -280,7 +372,6 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                                     put("title", currentSong.name)
                                     put("singer", currentSong.singer)
                                     put("album", currentSong.album)
-                                    put("coverUrl", currentSong.coverUrl)
                                     put("tier", PlaybackManager.currentTier.value.name)
                                 }
                             } else {
@@ -355,7 +446,7 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                             val entries = RecentPlaybackManager.getRecentSongEntries()
                             val items =
                                 if (entries.isEmpty() && UserSession.isLoggedIn) {
-                                    MusicApiService().getRecentSongs().items.map {
+                                    apiService.getRecentSongs().items.map {
                                         RecentSongEntry(song = it.song, lastTime = it.lastTime)
                                     }
                                 } else {
@@ -378,7 +469,6 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                                             put("singer", s.singer)
                                             put("album", s.album)
                                             put("durationSeconds", s.durationSeconds)
-                                            put("coverUrl", s.coverUrl)
                                             put("lastTime", entry.lastTime)
                                             put("playedAt", playedAtStr)
                                         },
@@ -390,7 +480,7 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                         "album" -> {
                             val albums =
                                 RecentPlaybackManager.recentAlbumsFlow.value.ifEmpty {
-                                    if (UserSession.isLoggedIn) MusicApiService().getRecentAlbums().items else emptyList()
+                                    if (UserSession.isLoggedIn) apiService.getRecentAlbums().items else emptyList()
                                 }
                             buildJsonArray {
                                 albums.take(safeLimit).forEach { alb ->
@@ -406,7 +496,6 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                                             put("albumMid", alb.albumMid)
                                             put("albumName", alb.albumName)
                                             put("singerName", alb.singerName)
-                                            put("coverUrl", alb.coverUrl)
                                             put("songCount", alb.songCount)
                                             put("lastTime", alb.lastTime)
                                             put("playedAt", playedAtStr)
@@ -419,7 +508,7 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                         "playlist" -> {
                             val playlists =
                                 RecentPlaybackManager.recentPlaylistsFlow.value.ifEmpty {
-                                    if (UserSession.isLoggedIn) MusicApiService().getRecentPlaylists().items else emptyList()
+                                    if (UserSession.isLoggedIn) apiService.getRecentPlaylists().items else emptyList()
                                 }
                             buildJsonArray {
                                 playlists.take(safeLimit).forEach { pl ->
@@ -433,7 +522,6 @@ class McpPlaybackHandlerImpl : McpPlaybackHandler {
                                         buildJsonObject {
                                             put("tid", pl.tid)
                                             put("title", pl.title)
-                                            put("coverUrl", pl.coverUrl)
                                             put("creatorNick", pl.creatorNick)
                                             put("songCount", pl.songCount)
                                             put("lastTime", pl.lastTime)

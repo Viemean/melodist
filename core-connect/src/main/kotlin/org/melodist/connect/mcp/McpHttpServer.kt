@@ -26,11 +26,29 @@ class McpHttpServer(
     private val authTokenProvider: () -> String,
     private val preferredPort: Int = 8090,
 ) {
+    private data class SseSession(
+        val output: OutputStream,
+        val authTokenSnapshot: String,
+    )
+
+    private sealed interface BodyReadResult {
+        data class Ok(
+            val body: String,
+        ) : BodyReadResult
+
+        data class Error(
+            val statusCode: Int,
+            val statusText: String,
+            val message: String,
+        ) : BodyReadResult
+    }
+
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var serverSocket: ServerSocket? = null
     private var acceptJob: Job? = null
 
-    private val activeSessions = ConcurrentHashMap<String, OutputStream>()
+    private val activeSseSessions = ConcurrentHashMap<String, SseSession>()
+    private val streamableSessions = ConcurrentHashMap<String, String>()
     private val clientSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     var actualPort: Int = preferredPort
@@ -53,7 +71,7 @@ class McpHttpServer(
             val ss = ServerSocket(targetPort)
             serverSocket = ss
             actualPort = targetPort
-            Log.i(TAG, "McpHttpServer started on $serverUrl")
+            safeLogI("McpHttpServer started on $serverUrl")
 
             acceptJob =
                 scope.launch {
@@ -63,7 +81,7 @@ class McpHttpServer(
                                 ss.accept()
                             } catch (e: Exception) {
                                 if (e is CancellationException || ss.isClosed) break
-                                Log.w(TAG, "Accept error", e)
+                                safeLogW("Accept error", e)
                                 break
                             }
                         scope.launch {
@@ -73,10 +91,22 @@ class McpHttpServer(
                 }
             return actualPort
         } catch (e: Exception) {
-            Log.e(TAG, "Failed to start McpHttpServer on port $targetPort", e)
+            safeLogE("Failed to start McpHttpServer on port $targetPort", e)
             stop()
             return -1
         }
+    }
+
+    @Synchronized
+    fun invalidateSessions() {
+        activeSseSessions.values.forEach { session ->
+            try {
+                session.output.close()
+            } catch (_: Exception) {
+            }
+        }
+        activeSseSessions.clear()
+        streamableSessions.clear()
     }
 
     @Synchronized
@@ -89,13 +119,7 @@ class McpHttpServer(
         }
         serverSocket = null
 
-        activeSessions.values.forEach {
-            try {
-                it.close()
-            } catch (_: Exception) {
-            }
-        }
-        activeSessions.clear()
+        invalidateSessions()
 
         clientSockets.forEach {
             try {
@@ -105,7 +129,7 @@ class McpHttpServer(
         }
         clientSockets.clear()
 
-        Log.i(TAG, "McpHttpServer stopped")
+        safeLogI("McpHttpServer stopped")
     }
 
     private suspend fun handleClient(socket: Socket) {
@@ -135,14 +159,26 @@ class McpHttpServer(
                         try {
                             readHttpLine(rawInput)
                         } catch (e: HttpLineTooLongException) {
-                            writeResponse(output, 431, "Request Header Fields Too Large", "text/plain", "Header Too Large: ${e.message}\n")
+                            writeResponse(
+                                output,
+                                431,
+                                "Request Header Fields Too Large",
+                                "text/plain",
+                                "Header Too Large: ${e.message}\n",
+                            )
                             return
                         }
                     var headerCount = 0
                     while (!headerLine.isNullOrBlank()) {
                         headerCount++
                         if (headerCount > 100) {
-                            writeResponse(output, 431, "Request Header Fields Too Large", "text/plain", "Too Many Headers\n")
+                            writeResponse(
+                                output,
+                                431,
+                                "Request Header Fields Too Large",
+                                "text/plain",
+                                "Too Many Headers\n",
+                            )
                             return
                         }
                         val colon = headerLine.indexOf(':')
@@ -155,7 +191,13 @@ class McpHttpServer(
                             try {
                                 readHttpLine(rawInput)
                             } catch (e: HttpLineTooLongException) {
-                                writeResponse(output, 431, "Request Header Fields Too Large", "text/plain", "Header Too Large: ${e.message}\n")
+                                writeResponse(
+                                    output,
+                                    431,
+                                    "Request Header Fields Too Large",
+                                    "text/plain",
+                                    "Header Too Large: ${e.message}\n",
+                                )
                                 return
                             }
                     }
@@ -170,41 +212,55 @@ class McpHttpServer(
                     val queryParams = if (uriParts.size > 1) parseQueryString(uriParts[1]) else emptyMap()
 
                     val sessionId = queryParams["sessionId"]
-                    val isSessionAuthenticated = sessionId != null && activeSessions.containsKey(sessionId)
-                    if (!isSessionAuthenticated && !validateAuthToken(headers, queryParams)) {
+                    val isKnownEndpoint = path == "/mcp" || path == "/sse" || path == "/message" || path == "/ping"
+
+                    val isAuthorized =
+                        if (path == "/message" && !sessionId.isNullOrBlank()) {
+                            isSseSessionAuthorized(sessionId) || validateAuthToken(headers, queryParams)
+                        } else {
+                            validateAuthToken(headers, queryParams)
+                        }
+
+                    if (!isAuthorized) {
                         writeResponse(output, 401, "Unauthorized", "text/plain", "Unauthorized: Invalid or missing token\n")
                         return
                     }
 
-                    val contentLength = headers["content-length"]?.toIntOrNull() ?: 0
-                    if (contentLength > 2 * 1024 * 1024) {
-                        writeResponse(output, 413, "Payload Too Large", "text/plain", "Payload exceeds 2MB limit\n")
-                        return
-                    }
-
-                    val isKnownEndpoint = path == "/sse" || path == "/message" || path == "/messages" || path == "/ping"
-
                     when {
+                        method == "POST" && path == "/mcp" -> {
+                            when (val bodyResult = readRequestBody(rawInput, headers)) {
+                                is BodyReadResult.Error -> {
+                                    writeResponse(output, bodyResult.statusCode, bodyResult.statusText, "text/plain", "${bodyResult.message}\n")
+                                }
+
+                                is BodyReadResult.Ok -> {
+                                    handleStreamablePost(output, headers, bodyResult.body)
+                                }
+                            }
+                        }
+
+                        method == "DELETE" && path == "/mcp" -> {
+                            val mcpSessionId = headers["mcp-session-id"]?.trim()
+                            if (!mcpSessionId.isNullOrBlank()) {
+                                streamableSessions.remove(mcpSessionId)
+                            }
+                            writeResponse(output, 204, "No Content", "text/plain", "")
+                        }
+
                         method == "GET" && path == "/sse" -> {
                             handleSseConnection(s, output)
                         }
 
-                        method == "POST" && (path == "/message" || path == "/messages") -> {
-                            val body =
-                                if (contentLength > 0) {
-                                    val buffer = ByteArray(contentLength)
-                                    var totalRead = 0
-                                    while (totalRead < contentLength) {
-                                        val read = rawInput.read(buffer, totalRead, contentLength - totalRead)
-                                        if (read < 0) break
-                                        totalRead += read
-                                    }
-                                    String(buffer, 0, totalRead, Charsets.UTF_8)
-                                } else {
-                                    ""
+                        method == "POST" && path == "/message" -> {
+                            when (val bodyResult = readRequestBody(rawInput, headers)) {
+                                is BodyReadResult.Error -> {
+                                    writeResponse(output, bodyResult.statusCode, bodyResult.statusText, "text/plain", "${bodyResult.message}\n")
                                 }
 
-                            handlePostMessage(output, sessionId, body)
+                                is BodyReadResult.Ok -> {
+                                    handleSsePostMessage(output, sessionId, bodyResult.body)
+                                }
+                            }
                         }
 
                         method == "GET" && path == "/ping" -> {
@@ -214,6 +270,7 @@ class McpHttpServer(
                         isKnownEndpoint -> {
                             val allow =
                                 when (path) {
+                                    "/mcp" -> "POST, DELETE, OPTIONS"
                                     "/sse", "/ping" -> "GET, OPTIONS"
                                     else -> "POST, OPTIONS"
                                 }
@@ -233,12 +290,62 @@ class McpHttpServer(
                     }
                 } catch (e: Exception) {
                     if (e !is CancellationException) {
-                        Log.w(TAG, "Error handling client connection", e)
+                        safeLogW("Error handling client connection", e)
                     }
                 }
             }
         } finally {
             clientSockets.remove(socket)
+        }
+    }
+
+    private suspend fun handleStreamablePost(
+        output: OutputStream,
+        headers: Map<String, String>,
+        body: String,
+    ) {
+        val currentToken = authTokenProvider().trim()
+        val incomingSessionId = headers["mcp-session-id"]?.trim()
+
+        if (!incomingSessionId.isNullOrBlank()) {
+            val savedToken = streamableSessions[incomingSessionId]
+            if (savedToken == null || savedToken != currentToken) {
+                streamableSessions.remove(incomingSessionId)
+                writeResponse(output, 404, "Not Found", "text/plain", "MCP session not found or expired\n")
+                return
+            }
+        }
+
+        val outcome = dispatcher.dispatchDetailed(body)
+        val activeSessionId =
+            when {
+                outcome.isInitialize && !outcome.isError -> {
+                    val newId = UUID.randomUUID().toString()
+                    streamableSessions[newId] = currentToken
+                    newId
+                }
+
+                !incomingSessionId.isNullOrBlank() -> {
+                    incomingSessionId
+                }
+
+                else -> {
+                    null
+                }
+            }
+
+        val sessionHeader =
+            if (!activeSessionId.isNullOrBlank()) {
+                "Mcp-Session-Id: $activeSessionId\r\n"
+            } else {
+                ""
+            }
+
+        val response = outcome.response
+        if (response != null) {
+            writeResponse(output, 200, "OK", "application/json", response, extraHeaders = sessionHeader)
+        } else {
+            writeResponse(output, 202, "Accepted", "text/plain", "", extraHeaders = sessionHeader)
         }
     }
 
@@ -248,7 +355,8 @@ class McpHttpServer(
     ) {
         socket.soTimeout = 0
         val sessionId = UUID.randomUUID().toString()
-        activeSessions[sessionId] = output
+        val tokenSnapshot = authTokenProvider().trim()
+        activeSseSessions[sessionId] = SseSession(output = output, authTokenSnapshot = tokenSnapshot)
 
         val sseHeader =
             buildString {
@@ -263,16 +371,15 @@ class McpHttpServer(
             output.write(sseHeader.toByteArray(Charsets.UTF_8))
             output.flush()
 
-            val currentToken = authTokenProvider().trim()
-            val tokenParam = if (currentToken.isNotBlank()) "&token=$currentToken" else ""
-            val endpointEvent = "event: endpoint\r\ndata: /message?sessionId=$sessionId$tokenParam\r\n\r\n"
+            val endpointEvent = "event: endpoint\r\ndata: /message?sessionId=$sessionId\r\n\r\n"
             output.write(endpointEvent.toByteArray(Charsets.UTF_8))
             output.flush()
         }
 
         try {
-            while (socket.isConnected && !socket.isClosed) {
+            while (socket.isConnected && !socket.isClosed && activeSseSessions.containsKey(sessionId)) {
                 delay(15000L)
+                if (!activeSseSessions.containsKey(sessionId)) break
                 synchronized(output) {
                     output.write(": ping\r\n\r\n".toByteArray(Charsets.UTF_8))
                     output.flush()
@@ -280,41 +387,54 @@ class McpHttpServer(
             }
         } catch (_: Exception) {
         } finally {
-            activeSessions.remove(sessionId)
+            activeSseSessions.remove(sessionId)
         }
     }
 
-    private suspend fun handlePostMessage(
+    private suspend fun handleSsePostMessage(
         output: OutputStream,
         sessionId: String?,
         body: String,
     ) {
+        if (sessionId.isNullOrBlank()) {
+            writeResponse(output, 400, "Bad Request", "text/plain", "Missing required query parameter: sessionId\n")
+            return
+        }
+        val session = activeSseSessions[sessionId]
+        if (session == null) {
+            writeResponse(output, 404, "Not Found", "text/plain", "SSE session not found: $sessionId\n")
+            return
+        }
+
         val response = dispatcher.dispatch(body)
         if (response != null) {
-            sessionId?.let { sid ->
-                activeSessions[sid]?.let { sseOut ->
-                    try {
-                        val sseData =
-                            buildString {
-                                append("event: message\r\n")
-                                response.lines().forEach { line ->
-                                    append("data: ").append(line.trimEnd('\r')).append("\r\n")
-                                }
-                                append("\r\n")
-                            }
-                        synchronized(sseOut) {
-                            sseOut.write(sseData.toByteArray(Charsets.UTF_8))
-                            sseOut.flush()
+            try {
+                val sseData =
+                    buildString {
+                        append("event: message\r\n")
+                        response.lines().forEach { line ->
+                            append("data: ").append(line.trimEnd('\r')).append("\r\n")
                         }
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to push message to SSE stream for sessionId=$sid", e)
+                        append("\r\n")
                     }
+                synchronized(session.output) {
+                    session.output.write(sseData.toByteArray(Charsets.UTF_8))
+                    session.output.flush()
                 }
+            } catch (e: Exception) {
+                activeSseSessions.remove(sessionId)
+                safeLogW("Failed to push message to SSE stream for sessionId=$sessionId", e)
+                writeResponse(output, 410, "Gone", "text/plain", "SSE session disconnected\n")
+                return
             }
-            writeResponse(output, 200, "OK", "application/json", response)
-        } else {
-            writeResponse(output, 202, "Accepted", "text/plain", "Accepted\n")
         }
+        writeResponse(output, 202, "Accepted", "text/plain", "Accepted\n")
+    }
+
+    private fun isSseSessionAuthorized(sessionId: String): Boolean {
+        val session = activeSseSessions[sessionId] ?: return false
+        val currentToken = authTokenProvider().trim()
+        return session.authTokenSnapshot == currentToken
     }
 
     private fun validateAuthToken(
@@ -322,7 +442,7 @@ class McpHttpServer(
         queryParams: Map<String, String>,
     ): Boolean {
         val expected = authTokenProvider().trim()
-        if (expected.isBlank()) return true // No token configured -> allow
+        if (expected.isBlank()) return true
 
         val queryToken = queryParams["token"]?.trim()
         if (queryToken == expected) return true
@@ -336,13 +456,83 @@ class McpHttpServer(
         return false
     }
 
+    private fun readRequestBody(
+        rawInput: InputStream,
+        headers: Map<String, String>,
+    ): BodyReadResult {
+        val transferEncoding = headers["transfer-encoding"]?.lowercase().orEmpty()
+        if (transferEncoding.contains("chunked")) {
+            return readChunkedBody(rawInput)
+        }
+
+        val contentLengthHeader = headers["content-length"] ?: return BodyReadResult.Ok("")
+        val contentLength =
+            contentLengthHeader.toIntOrNull()
+                ?: return BodyReadResult.Error(400, "Bad Request", "Invalid Content-Length: $contentLengthHeader")
+        if (contentLength < 0) {
+            return BodyReadResult.Error(400, "Bad Request", "Negative Content-Length: $contentLength")
+        }
+        if (contentLength > MAX_BODY_BYTES) {
+            return BodyReadResult.Error(413, "Payload Too Large", "Payload exceeds 2MB limit")
+        }
+        if (contentLength == 0) return BodyReadResult.Ok("")
+
+        val buffer = ByteArray(contentLength)
+        var totalRead = 0
+        while (totalRead < contentLength) {
+            val read = rawInput.read(buffer, totalRead, contentLength - totalRead)
+            if (read < 0) break
+            totalRead += read
+        }
+        return BodyReadResult.Ok(String(buffer, 0, totalRead, Charsets.UTF_8))
+    }
+
+    private fun readChunkedBody(rawInput: InputStream): BodyReadResult {
+        val baos = ByteArrayOutputStream()
+        while (true) {
+            val sizeLine =
+                readHttpLine(rawInput)
+                    ?: return BodyReadResult.Error(400, "Bad Request", "Unexpected EOF while reading chunk size")
+            val chunkSizeStr = sizeLine.substringBefore(';').trim()
+            val chunkSize =
+                chunkSizeStr.toIntOrNull(16)
+                    ?: return BodyReadResult.Error(400, "Bad Request", "Invalid chunk size: $chunkSizeStr")
+            if (chunkSize < 0) {
+                return BodyReadResult.Error(400, "Bad Request", "Negative chunk size: $chunkSize")
+            }
+            if (chunkSize == 0) {
+                var trailer = readHttpLine(rawInput)
+                while (!trailer.isNullOrEmpty()) {
+                    trailer = readHttpLine(rawInput)
+                }
+                break
+            }
+            if (baos.size() + chunkSize > MAX_BODY_BYTES) {
+                return BodyReadResult.Error(413, "Payload Too Large", "Payload exceeds 2MB limit")
+            }
+            val chunk = ByteArray(chunkSize)
+            var totalRead = 0
+            while (totalRead < chunkSize) {
+                val read = rawInput.read(chunk, totalRead, chunkSize - totalRead)
+                if (read < 0) {
+                    return BodyReadResult.Error(400, "Bad Request", "Unexpected EOF inside chunk data")
+                }
+                totalRead += read
+            }
+            baos.write(chunk, 0, totalRead)
+            readHttpLine(rawInput)
+        }
+        return BodyReadResult.Ok(baos.toString(Charsets.UTF_8.name()))
+    }
+
     private fun writeCorsPreflight(output: OutputStream) {
         val res =
             buildString {
                 append("HTTP/1.1 204 No Content\r\n")
                 append("Access-Control-Allow-Origin: *\r\n")
-                append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n")
-                append("Access-Control-Allow-Headers: Content-Type, Authorization\r\n")
+                append("Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n")
+                append("Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, Accept\r\n")
+                append("Access-Control-Expose-Headers: Mcp-Session-Id\r\n")
                 append("Connection: close\r\n")
                 append("\r\n")
             }
@@ -362,9 +552,12 @@ class McpHttpServer(
         val res =
             buildString {
                 append("HTTP/1.1 $statusCode $statusText\r\n")
-                append("Content-Type: $contentType; charset=utf-8\r\n")
-                append("Content-Length: ${bytes.size}\r\n")
+                if (statusCode != 204) {
+                    append("Content-Type: $contentType; charset=utf-8\r\n")
+                    append("Content-Length: ${bytes.size}\r\n")
+                }
                 append("Access-Control-Allow-Origin: *\r\n")
+                append("Access-Control-Expose-Headers: Mcp-Session-Id\r\n")
                 if (extraHeaders.isNotBlank()) {
                     append(extraHeaders)
                 }
@@ -372,7 +565,9 @@ class McpHttpServer(
                 append("\r\n")
             }
         output.write(res.toByteArray(Charsets.UTF_8))
-        output.write(bytes)
+        if (statusCode != 204 && bytes.isNotEmpty()) {
+            output.write(bytes)
+        }
         output.flush()
     }
 
@@ -427,7 +622,35 @@ class McpHttpServer(
         return startPort
     }
 
+    private fun safeLogI(message: String) {
+        try {
+            Log.i(TAG, message)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun safeLogW(
+        message: String,
+        tr: Throwable? = null,
+    ) {
+        try {
+            if (tr != null) Log.w(TAG, message, tr) else Log.w(TAG, message)
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun safeLogE(
+        message: String,
+        tr: Throwable? = null,
+    ) {
+        try {
+            if (tr != null) Log.e(TAG, message, tr) else Log.e(TAG, message)
+        } catch (_: Throwable) {
+        }
+    }
+
     companion object {
         private const val TAG = "McpHttpServer"
+        private const val MAX_BODY_BYTES = 2 * 1024 * 1024
     }
 }

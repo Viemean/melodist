@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Hub
@@ -44,16 +46,12 @@ fun SettingsMcpSection(
 
     val isRunning by McpServerManager.isServerRunning.collectAsState()
     val serverUrl by McpServerManager.serverUrl.collectAsState()
+    val actualPort by McpServerManager.actualPort.collectAsState()
 
     var showRegenerateTokenDialog by remember { mutableStateOf(false) }
     var showConnectionGuideDialog by remember { mutableStateOf(false) }
 
-    val fullUrl =
-        if (serverUrl.isNotBlank() && settings.mcpAuthToken.isNotBlank()) {
-            "$serverUrl/sse?token=${settings.mcpAuthToken}"
-        } else {
-            serverUrl
-        }
+    val mcpEndpointUrl = if (serverUrl.isNotBlank()) "$serverUrl/mcp" else ""
 
     val statusSubtitle =
         when {
@@ -77,7 +75,7 @@ fun SettingsMcpSection(
                 SettingsClickableRow(
                     icon = Icons.Rounded.Link,
                     title = "MCP 连接地址",
-                    subtitle = if (isRunning) fullUrl else "未运行",
+                    subtitle = if (isRunning) mcpEndpointUrl else "未运行",
                     onClick = {
                         if (isRunning) {
                             showConnectionGuideDialog = true
@@ -114,106 +112,104 @@ fun SettingsMcpSection(
     }
 
     if (showConnectionGuideDialog) {
-        val baseUrl = if (serverUrl.isNotBlank()) "$serverUrl/sse" else ""
         val token = settings.mcpAuthToken
         val authHeaderValue = "Bearer $token"
+        val sseBaseUrl = if (serverUrl.isNotBlank()) "$serverUrl/sse" else ""
+        val sseFullUrl =
+            if (sseBaseUrl.isNotBlank() && token.isNotBlank()) {
+                "$sseBaseUrl?token=$token"
+            } else {
+                sseBaseUrl
+            }
+        val loopbackMcpUrl = "http://127.0.0.1:$actualPort/mcp"
 
         AlertDialog(
             onDismissRequest = { showConnectionGuideDialog = false },
             title = { Text(text = "MCP 连接配置指南") },
             text = {
-                Column {
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
                     Text(
-                        text = "协议类型：在客户端选择 SSE 协议\n",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-
-                    Text(
-                        text = "方式一：完整 URL 直连",
+                        text = "方式一：Streamable HTTP（推荐）",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = fullUrl.ifBlank { "服务未运行" },
+                        text = "URL: $mcpEndpointUrl",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (token.isNotBlank()) {
+                        Text(
+                            text = "请求头: Authorization = $authHeaderValue",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row {
+                        TextButton(
+                            onClick = {
+                                if (mcpEndpointUrl.isNotBlank()) {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("mcpUrl", mcpEndpointUrl))
+                                    Toast.makeText(context, "已复制 MCP URL", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                        ) {
+                            Text(text = "复制 URL")
+                        }
+                        if (token.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    clipboard.setPrimaryClip(ClipData.newPlainText("authHeader", authHeaderValue))
+                                    Toast.makeText(context, "已复制请求头", Toast.LENGTH_SHORT).show()
+                                },
+                            ) {
+                                Text(text = "复制请求头")
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    Text(
+                        text = "方式二：旧版 SSE 协议（兼容）",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = sseFullUrl.ifBlank { "服务未运行" },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(
                         onClick = {
-                            if (fullUrl.isNotBlank()) {
-                                clipboard.setPrimaryClip(ClipData.newPlainText("fullUrl", fullUrl))
-                                Toast.makeText(context, "已复制完整 URL", Toast.LENGTH_SHORT).show()
+                            if (sseFullUrl.isNotBlank()) {
+                                clipboard.setPrimaryClip(ClipData.newPlainText("sseUrl", sseFullUrl))
+                                Toast.makeText(context, "已复制 SSE URL", Toast.LENGTH_SHORT).show()
                             }
                         },
                     ) {
-                        Text(text = "复制完整 URL")
+                        Text(text = "复制 SSE URL")
                     }
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    Text(
-                        text = "方式二：请求头鉴权",
-                        style = MaterialTheme.typography.titleSmall,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "服务器 URL: $baseUrl",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "请求头: Authorization = $authHeaderValue",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row {
-                        TextButton(
-                            onClick = {
-                                if (baseUrl.isNotBlank()) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("baseUrl", baseUrl))
-                                    Toast.makeText(context, "已复制服务器 URL", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        ) {
-                            Text(text = "复制基础 URL")
-                        }
-                        TextButton(
-                            onClick = {
-                                if (token.isNotBlank()) {
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("authHeader", authHeaderValue))
-                                    Toast.makeText(context, "已复制请求头值", Toast.LENGTH_SHORT).show()
-                                }
-                            },
-                        ) {
-                            Text(text = "复制请求头")
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    val loopbackUrl =
-                        if (settings.mcpAuthToken.isNotBlank()) {
-                            "http://127.0.0.1:${settings.mcpServerPort}/sse?token=${settings.mcpAuthToken}"
-                        } else {
-                            "http://127.0.0.1:${settings.mcpServerPort}/sse"
-                        }
                     Text(
                         text = "方式三：手机本机直连",
                         style = MaterialTheme.typography.titleSmall,
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = loopbackUrl,
+                        text = loopbackMcpUrl,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TextButton(
                         onClick = {
-                            clipboard.setPrimaryClip(ClipData.newPlainText("loopbackUrl", loopbackUrl))
-                            Toast.makeText(context, "已复制本地回环 URL", Toast.LENGTH_SHORT).show()
+                            clipboard.setPrimaryClip(ClipData.newPlainText("loopbackUrl", loopbackMcpUrl))
+                            Toast.makeText(context, "已复制本机直连 URL", Toast.LENGTH_SHORT).show()
                         },
                     ) {
-                        Text(text = "复制本机回环 URL")
+                        Text(text = "复制本机 URL")
                     }
                 }
             },
@@ -229,7 +225,7 @@ fun SettingsMcpSection(
         AlertDialog(
             onDismissRequest = { showRegenerateTokenDialog = false },
             title = { Text(text = "重新生成 Token") },
-            text = { Text(text = "是否重新生成 Token？") },
+            text = { Text(text = "重新生成后，当前已连接的 MCP 客户端将立即断开，需使用新 Token 重新连接。") },
             confirmButton = {
                 TextButton(
                     onClick = {
