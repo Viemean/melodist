@@ -50,7 +50,6 @@ fun SettingsTvScreen(
     val metrics = rememberTvWindowMetrics()
 
     var selectedCategory by remember { mutableStateOf(SettingsCategory.Account) }
-    var selectedChannel by remember { mutableStateOf(LoginChannel.QQ) }
 
     // 焦点流转：为每个左侧分类创建 FocusRequester
     val menuFocusRequesters =
@@ -147,8 +146,6 @@ fun SettingsTvScreen(
                         when (selectedCategory) {
                             SettingsCategory.Account -> {
                                 AccountLoginPanel(
-                                    selectedChannel = selectedChannel,
-                                    onChannelSelected = { selectedChannel = it },
                                     menuRequester = currentMenuRequester,
                                 )
                             }

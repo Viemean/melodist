@@ -293,6 +293,12 @@ internal suspend fun LoginApiService.loginWithPhoneAuthCodeImpl(
                     cookies = cookies.toMap(),
                     avatarUrl = avatar,
                 )
+                try {
+                    MusicApiService(client).refreshCurrentUserProfile()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    ApiLogger.w("LoginApiService", "Failed to refresh user profile after phone login", e)
+                }
                 PhoneLoginResult.Success
             }
         } catch (e: CancellationException) {

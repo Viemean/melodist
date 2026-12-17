@@ -180,6 +180,12 @@ private suspend fun LoginApiService.exchangeOfficialAppLogin(
                     cookies = cookies.toMap(),
                     avatarUrl = avatar,
                 )
+                try {
+                    MusicApiService(client).refreshCurrentUserProfile()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    ApiLogger.w("LoginApiService", "Failed to refresh user profile after official app login", e)
+                }
                 true
             }
         } catch (e: Exception) {

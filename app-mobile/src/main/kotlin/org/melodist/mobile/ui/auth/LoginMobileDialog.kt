@@ -84,9 +84,7 @@ enum class MobileLoginChannel(
     val label: String,
     val appName: String,
 ) {
-    QQ("QQ", "手机 QQ"),
-    WeChat("微信", "手机微信"),
-    QQMusic("QQ音乐", "QQ 音乐"),
+    QrCode("扫码登录", "QQ / 微信 / QQ 音乐"),
     Phone("手机号", "手机验证码"),
 }
 
@@ -211,7 +209,7 @@ fun LoginMobileDialog(
                     }
                 } else {
                     // 未登录扫码流程
-                    var selectedChannel by remember { mutableStateOf(MobileLoginChannel.QQ) }
+                    var selectedChannel by remember { mutableStateOf(MobileLoginChannel.QrCode) }
                     val loginService = remember { LoginApiService() }
                     var refreshTrigger by remember(selectedChannel) { mutableIntStateOf(0) }
                     var remainingSeconds by remember(selectedChannel, refreshTrigger) { mutableIntStateOf(180) }
@@ -262,111 +260,7 @@ fun LoginMobileDialog(
                                     isPolling = false
                                 }
 
-                                MobileLoginChannel.QQ -> {
-                                    val qrInfo = loginService.fetchQqQrCode()
-                                    val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
-                                    if (bitmap != null) {
-                                        qrImageBitmap = bitmap.asImageBitmap()
-                                        statusText = "请使用 ${selectedChannel.appName} 扫码"
-                                    }
-
-                                    while (isPolling) {
-                                        delay(1500L)
-                                        val poll = loginService.pollQqQrStatus(qrInfo.identifier)
-                                        when (poll.status) {
-                                            QrStatus.Waiting -> {
-                                                statusText = "请使用 ${selectedChannel.appName} 扫码"
-                                            }
-
-                                            QrStatus.Confirming -> {
-                                                statusText = "已扫码，请在手机端确认授权"
-                                            }
-
-                                            QrStatus.Success -> {
-                                                statusText = "登录成功"
-                                                try {
-                                                    MusicApiService().refreshCurrentUserProfile()
-                                                } catch (e: Exception) {
-                                                    ApiLogger.w("LoginMobileDialog", "Failed to refresh user profile after QQ login", e)
-                                                }
-                                                UserSessionManager.save(context)
-                                                isPolling = false
-                                                onLoginSuccess()
-                                                break
-                                            }
-
-                                            QrStatus.Expired -> {
-                                                statusText = "二维码已过期，点击刷新"
-                                                isPolling = false
-                                                break
-                                            }
-
-                                            QrStatus.Canceled -> {
-                                                statusText = "已取消授权"
-                                                isPolling = false
-                                                break
-                                            }
-
-                                            QrStatus.Error -> {
-                                                statusText = poll.message
-                                            }
-                                        }
-                                    }
-                                }
-
-                                MobileLoginChannel.WeChat -> {
-                                    val qrInfo = loginService.fetchWeChatQrCode()
-                                    val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
-                                    if (bitmap != null) {
-                                        qrImageBitmap = bitmap.asImageBitmap()
-                                        statusText = "请使用 ${selectedChannel.appName} 扫码"
-                                    }
-
-                                    while (isPolling) {
-                                        delay(1500L)
-                                        val poll = loginService.pollWeChatQrStatus(qrInfo.identifier)
-                                        when (poll.status) {
-                                            QrStatus.Waiting -> {
-                                                statusText = "请使用 ${selectedChannel.appName} 扫码"
-                                            }
-
-                                            QrStatus.Confirming -> {
-                                                statusText = "已扫码，请在手机端确认授权"
-                                            }
-
-                                            QrStatus.Success -> {
-                                                statusText = "登录成功"
-                                                try {
-                                                    MusicApiService().refreshCurrentUserProfile()
-                                                } catch (e: Exception) {
-                                                    ApiLogger.w("LoginMobileDialog", "Failed to refresh user profile after WeChat login", e)
-                                                }
-                                                UserSessionManager.save(context)
-                                                isPolling = false
-                                                onLoginSuccess()
-                                                break
-                                            }
-
-                                            QrStatus.Expired -> {
-                                                statusText = "二维码已过期，点击刷新"
-                                                isPolling = false
-                                                break
-                                            }
-
-                                            QrStatus.Canceled -> {
-                                                statusText = "已取消授权"
-                                                isPolling = false
-                                                break
-                                            }
-
-                                            QrStatus.Error -> {
-                                                statusText = poll.message
-                                            }
-                                        }
-                                    }
-                                }
-
-                                MobileLoginChannel.QQMusic -> {
+                                MobileLoginChannel.QrCode -> {
                                     val qrInfo = loginService.fetchOfficialAppQrCode()
                                     val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
                                     if (bitmap != null) {
@@ -491,17 +385,6 @@ fun LoginMobileDialog(
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
-                        }
-
-                        if (selectedChannel == MobileLoginChannel.WeChat) {
-                            Spacer(modifier = Modifier.height(12.dp))
-                            Text(
-                                text = "若您只有单设备可尝试微信登录官方APP后再使用QQ音乐扫码登录",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.padding(horizontal = 8.dp),
-                            )
                         }
                     }
                 }

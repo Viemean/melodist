@@ -47,22 +47,9 @@ import org.melodist.tv.ui.theme.toMonetContainer
 import java.util.Locale
 import kotlin.random.Random
 
-enum class LoginChannel(
-    val label: String,
-    val appName: String,
-) {
-    QQ("QQ登录", "手机 QQ"),
-    WeChat("微信登录", "手机微信"),
-    QQMusic("QQ音乐", "QQ 音乐"),
-}
-
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
-fun AccountLoginPanel(
-    selectedChannel: LoginChannel,
-    onChannelSelected: (LoginChannel) -> Unit,
-    menuRequester: FocusRequester? = null,
-) {
+fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
     val context = LocalContext.current
     val currentUserProfile by UserSession.profileFlow.collectAsState()
     val isLoggedIn =
@@ -177,18 +164,18 @@ fun AccountLoginPanel(
     }
 
     val loginService = remember { LoginApiService() }
-    var refreshTrigger by remember(selectedChannel) { mutableIntStateOf(0) }
-    var remainingSeconds by remember(selectedChannel, refreshTrigger) { mutableIntStateOf(180) }
-    var qrImageBitmap by remember(selectedChannel, refreshTrigger) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
-    var statusText by remember(selectedChannel, refreshTrigger) { mutableStateOf("正在获取二维码...") }
-    var isPolling by remember(selectedChannel, refreshTrigger) { mutableStateOf(false) }
+    var refreshTrigger by remember { mutableIntStateOf(0) }
+    var remainingSeconds by remember(refreshTrigger) { mutableIntStateOf(180) }
+    var qrImageBitmap by remember(refreshTrigger) { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
+    var statusText by remember(refreshTrigger) { mutableStateOf("正在获取二维码...") }
+    var isPolling by remember(refreshTrigger) { mutableStateOf(false) }
 
     fun refreshQr() {
         refreshTrigger++
     }
 
     // 倒计时
-    LaunchedEffect(selectedChannel, refreshTrigger) {
+    LaunchedEffect(refreshTrigger) {
         while (remainingSeconds > 0) {
             delay(1000L)
             remainingSeconds--
@@ -197,163 +184,57 @@ fun AccountLoginPanel(
     }
 
     // 真实拉取二维码与轮询流程
-    LaunchedEffect(selectedChannel, refreshTrigger) {
+    LaunchedEffect(refreshTrigger) {
         isPolling = true
         qrImageBitmap = null
         statusText = "正在生成登录二维码..."
 
         try {
-            when (selectedChannel) {
-                LoginChannel.QQ -> {
-                    val qrInfo = loginService.fetchQqQrCode()
-                    val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
-                    if (bitmap != null) {
-                        qrImageBitmap = bitmap.asImageBitmap()
-                        statusText = "请使用手机 QQ 扫描二维码"
+            val qrInfo = loginService.fetchOfficialAppQrCode()
+            val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
+            if (bitmap != null) {
+                qrImageBitmap = bitmap.asImageBitmap()
+                statusText = "请使用 QQ / 微信 / QQ 音乐扫描二维码"
+            }
+
+            while (isPolling) {
+                delay(250L)
+                val poll = loginService.pollOfficialAppQrStatus(qrInfo.identifier)
+                when (poll.status) {
+                    QrStatus.Waiting -> {
+                        statusText = "请使用 QQ / 微信 / QQ 音乐扫描二维码"
                     }
 
-                    while (isPolling) {
-                        delay(1500L)
-                        val poll = loginService.pollQqQrStatus(qrInfo.identifier)
-                        when (poll.status) {
-                            QrStatus.Waiting -> {
-                                statusText = "请使用手机 QQ 扫描二维码"
-                            }
+                    QrStatus.Confirming -> {
+                        statusText = "已扫码，请在手机端确认授权"
+                    }
 
-                            QrStatus.Confirming -> {
-                                statusText = "已扫码，请在手机端确认授权"
-                            }
-
-                            QrStatus.Success -> {
-                                statusText = "授权成功，正在同步登录态..."
-                                try {
-                                    MusicApiService().refreshCurrentUserProfile()
-                                } catch (e: Exception) {
-                                    ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after QQ login", e)
-                                }
-                                UserSessionManager.save(context)
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Expired -> {
-                                statusText = "二维码已过期，正在自动刷新..."
-                                refreshQr()
-                                break
-                            }
-
-                            QrStatus.Canceled -> {
-                                statusText = "用户取消授权"
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Error -> {
-                                statusText = poll.message
-                            }
+                    QrStatus.Success -> {
+                        statusText = "授权成功，正在同步登录态..."
+                        try {
+                            MusicApiService().refreshCurrentUserProfile()
+                        } catch (e: Exception) {
+                            ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after login", e)
                         }
-                    }
-                }
-
-                LoginChannel.WeChat -> {
-                    val qrInfo = loginService.fetchWeChatQrCode()
-                    val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
-                    if (bitmap != null) {
-                        qrImageBitmap = bitmap.asImageBitmap()
-                        statusText = "请使用微信扫描二维码"
+                        UserSessionManager.save(context)
+                        isPolling = false
+                        break
                     }
 
-                    while (isPolling) {
-                        delay(1500L)
-                        val poll = loginService.pollWeChatQrStatus(qrInfo.identifier)
-                        when (poll.status) {
-                            QrStatus.Waiting -> {
-                                statusText = "请使用微信扫描二维码"
-                            }
-
-                            QrStatus.Confirming -> {
-                                statusText = "已扫码，请在手机端确认授权"
-                            }
-
-                            QrStatus.Success -> {
-                                statusText = "授权成功，正在同步登录态..."
-                                try {
-                                    MusicApiService().refreshCurrentUserProfile()
-                                } catch (e: Exception) {
-                                    ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after WeChat login", e)
-                                }
-                                UserSessionManager.save(context)
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Expired -> {
-                                statusText = "二维码已过期，正在自动刷新..."
-                                refreshQr()
-                                break
-                            }
-
-                            QrStatus.Canceled -> {
-                                statusText = "用户取消授权"
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Error -> {
-                                statusText = poll.message
-                            }
-                        }
-                    }
-                }
-
-                LoginChannel.QQMusic -> {
-                    val qrInfo = loginService.fetchOfficialAppQrCode()
-                    val bitmap = BitmapFactory.decodeByteArray(qrInfo.imageBytes, 0, qrInfo.imageBytes.size)
-                    if (bitmap != null) {
-                        qrImageBitmap = bitmap.asImageBitmap()
-                        statusText = "请使用 QQ 音乐扫描二维码"
+                    QrStatus.Expired -> {
+                        statusText = "二维码已过期，正在自动刷新..."
+                        refreshQr()
+                        break
                     }
 
-                    while (isPolling) {
-                        delay(250L)
-                        val poll = loginService.pollOfficialAppQrStatus(qrInfo.identifier)
-                        when (poll.status) {
-                            QrStatus.Waiting -> {
-                                statusText = "请使用 QQ 音乐扫描二维码"
-                            }
+                    QrStatus.Canceled -> {
+                        statusText = "用户取消授权"
+                        isPolling = false
+                        break
+                    }
 
-                            QrStatus.Confirming -> {
-                                statusText = "已扫码，请在手机端确认授权"
-                            }
-
-                            QrStatus.Success -> {
-                                statusText = "授权成功，正在同步登录态..."
-                                try {
-                                    MusicApiService().refreshCurrentUserProfile()
-                                } catch (e: Exception) {
-                                    ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after QQMusic login", e)
-                                }
-                                UserSessionManager.save(context)
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Expired -> {
-                                statusText = "二维码已过期，正在自动刷新..."
-                                refreshQr()
-                                break
-                            }
-
-                            QrStatus.Canceled -> {
-                                statusText = "用户取消授权"
-                                isPolling = false
-                                break
-                            }
-
-                            QrStatus.Error -> {
-                                statusText = poll.message
-                            }
-                        }
+                    QrStatus.Error -> {
+                        statusText = poll.message
                     }
                 }
             }
@@ -376,66 +257,12 @@ fun AccountLoginPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(
-            modifier = Modifier.width(390.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            LoginChannel.entries.forEachIndexed { index, channel ->
-                val isSelected = channel == selectedChannel
-                val btnModifier =
-                    Modifier
-                        .weight(1f)
-                        .height(38.dp)
-                        .then(if (index == 0 && menuRequester != null) Modifier.focusProperties { left = menuRequester } else Modifier)
-
-                Button(
-                    onClick = { onChannelSelected(channel) },
-                    modifier = btnModifier,
-                    shape =
-                        ButtonDefaults.shape(
-                            shape = MelodistShapes.PillCorner,
-                            focusedShape = MelodistShapes.PillCorner,
-                        ),
-                    colors =
-                        ButtonDefaults.colors(
-                            containerColor = if (isSelected) MelodistColors.AccentGreen else itemContainerBg,
-                            focusedContainerColor = Color.White,
-                            contentColor = if (isSelected) Color.Black else Color.White,
-                            focusedContentColor = Color.Black,
-                        ),
-                    border =
-                        ButtonDefaults.border(
-                            border =
-                                Border(
-                                    border =
-                                        BorderStroke(
-                                            1.dp,
-                                            if (isSelected) MelodistColors.AccentGreen else Color.White.copy(alpha = 0.10f),
-                                        ),
-                                    shape = MelodistShapes.PillCorner,
-                                ),
-                            focusedBorder =
-                                Border(
-                                    border = BorderStroke(2.5.dp, MelodistColors.FocusTeal),
-                                    shape = MelodistShapes.PillCorner,
-                                ),
-                        ),
-                    scale = ButtonDefaults.scale(focusedScale = 1.05f),
-                    contentPadding = PaddingValues(0.dp),
-                ) {
-                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                        Text(
-                            text = channel.label,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                        )
-                    }
-                }
-            }
-        }
+        Text(
+            text = "扫码登录",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
 
         Spacer(modifier = Modifier.height(14.dp))
 
@@ -458,7 +285,7 @@ fun AccountLoginPanel(
                 )
             } else {
                 QrCodeCanvas(
-                    seed = selectedChannel.ordinal + 42,
+                    seed = 42,
                     modifier = Modifier.fillMaxSize(),
                 )
             }

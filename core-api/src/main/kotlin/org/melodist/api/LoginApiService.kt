@@ -32,19 +32,6 @@ class LoginApiService(
         @Volatile
         private var lastAutoRefreshFailureMs: Long = 0L
 
-        internal fun extractCookie(
-            setCookies: List<String>,
-            name: String,
-        ): String? {
-            val prefix = "$name="
-            for (sc in setCookies) {
-                if (sc.startsWith(prefix, ignoreCase = true)) {
-                    return sc.substringAfter("=").substringBefore(";").trim()
-                }
-            }
-            return null
-        }
-
         /**
          * 将登录或续期响应中的长效刷新凭据与生命周期时间戳写入 Cookie 集合。
          */
@@ -84,21 +71,6 @@ class LoginApiService(
     }
 
     /**
-     * 获取 QQ 扫码登录二维码信息。
-     *
-     * @return 包含二维码图像数据与轮询标识的 [QrCodeInfo]
-     */
-    suspend fun fetchQqQrCode(): QrCodeInfo = fetchQqQrCodeImpl()
-
-    /**
-     * 轮询 QQ 扫码登录状态。
-     *
-     * @param qrsig 二维码轮询签名标识
-     * @return 当前扫码结果 [PollResult]
-     */
-    suspend fun pollQqQrStatus(qrsig: String): PollResult = pollQqQrStatusImpl(qrsig)
-
-    /**
      * 使用 OAuth 登录获得的 Cookie 交换音乐业务 `musicKey`。
      *
      * @param cookies 登录态 Cookie 可变映射表（交换成功后会同步写回）
@@ -135,21 +107,6 @@ class LoginApiService(
         musicId: String = "",
         musicKey: String = "",
     ): Boolean = refreshQQLoginTokenImpl(openid, accessToken, refreshToken, musicId, musicKey)
-
-    /**
-     * 获取微信扫码登录二维码信息。
-     *
-     * @return 包含二维码数据与 UUID 的 [QrCodeInfo]
-     */
-    suspend fun fetchWeChatQrCode(): QrCodeInfo = fetchWeChatQrCodeImpl()
-
-    /**
-     * 轮询微信扫码登录状态。
-     *
-     * @param uuid 微信二维码会话 UUID
-     * @return 当前扫码结果 [PollResult]
-     */
-    suspend fun pollWeChatQrStatus(uuid: String): PollResult = pollWeChatQrStatusImpl(uuid)
 
     /**
      * 使用微信登录态凭据续签音乐 Key。
