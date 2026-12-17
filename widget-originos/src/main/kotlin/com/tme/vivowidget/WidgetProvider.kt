@@ -248,9 +248,18 @@ open class WidgetProvider : AppWidgetProvider() {
         materialBundle: Bundle?,
     ): RemoteViews {
         val views = RemoteViews(context.packageName, layoutId)
+        val isSystemNight =
+            (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
         val materialApplied =
             materialBundle != null &&
-                VivoMaterialHelper.applyMaterialToRoot(views, R.id.widget_root, widgetId, materialBundle)
+                VivoMaterialHelper.applyMaterialToRoot(
+                    views,
+                    R.id.widget_root,
+                    widgetId,
+                    materialBundle,
+                    isSystemNight,
+                )
 
         val colors = resolveSystemColors(context, state, materialBundle, materialApplied)
         if (materialApplied) {

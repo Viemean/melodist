@@ -35,8 +35,17 @@ internal object VivoMaterialHelper {
     private const val CHOOSE_MATERIAL_BLUR_ITERATION = "chooseMaterialBlurIteration"
     private const val SET_GLASS_MATERIAL = "setGlassMaterial"
     private const val SET_GLASS_EFFECT_LIGHT = "setGlassEffectLight"
+    private const val SET_GLASS_EFFECT_CUSTOMIZED = "setGlassEffectCustomized"
+    private const val SET_GLASS_EFFECT_INNER_STROKE_LIGHT = "setGlassEffectInnerStrokeLight"
     private const val SET_BLUR_DYNAMIC_COLOR_PARAMS = "setBlurDynamicColorParams"
     private const val MATERIAL_EFFECT_LEVEL = "materialEffectLevel"
+    private const val FALLBACK_BLUR_RADIUS = 150.0f
+    private const val FALLBACK_DAY_SATURATION = 15.0f
+    private const val FALLBACK_NIGHT_SATURATION = 10.0f
+    private const val FALLBACK_DAY_MASK1_COLOR = 0xFFFFFFFF.toInt()
+    private const val FALLBACK_DAY_MASK2_COLOR = 0xFFF5F5F7.toInt()
+    private const val FALLBACK_NIGHT_MASK1_COLOR = 0xFF1C1C1E.toInt()
+    private const val FALLBACK_NIGHT_MASK2_COLOR = 0xFF2C2C2E.toInt()
 
     private const val DEFAULT_CORNER_PX = 48.0f
     private const val BLUR_STYLE_DAY_1 = 1
@@ -106,6 +115,7 @@ internal object VivoMaterialHelper {
         rootViewId: Int,
         widgetId: Int,
         bundle: Bundle,
+        isSystemNight: Boolean = false,
     ): Boolean {
         val setMaterialBundle = bundle.getBundle(SET_MATERIAL) ?: return false
 
@@ -133,6 +143,14 @@ internal object VivoMaterialHelper {
         val customized = bundle.getBundle(SET_MATERIAL_CUSTOMIZED)
         if (customized != null) {
             views.setBundle(rootViewId, SET_MATERIAL_CUSTOMIZED, Bundle(customized))
+        } else if (setMaterialBundle.getInt("style", 0) == 0) {
+            // OriginOS 7 hiboard passes a 15-element array to RemoteViewsUtils (which only accepts 8/10/13),
+            // dropping setMaterialCustomized and leaving style=0 fully transparent unless synthesized.
+            views.setBundle(
+                rootViewId,
+                SET_MATERIAL_CUSTOMIZED,
+                buildFallbackCustomizedBundle(isDarkBlurSurface(bundle, isSystemNight)),
+            )
         }
 
         if (bundle.containsKey(SET_BLUR_DYNAMIC_COLOR_PARAMS)) {
@@ -150,8 +168,18 @@ internal object VivoMaterialHelper {
             )
         }
 
-        val radius = widgetRadii[widgetId] ?: lastRadiusPx
+        val bundleRadius = bundle.getFloat(SET_MATERIAL_CORNER_RADIUS, -1f)
+        val radius = if (bundleRadius > 0f) bundleRadius else (widgetRadii[widgetId] ?: lastRadiusPx)
         views.setFloat(rootViewId, SET_MATERIAL_CORNER_RADIUS, radius)
+
+        val glassCustomized = bundle.getBundle(SET_GLASS_EFFECT_CUSTOMIZED)
+        if (glassCustomized != null) {
+            views.setBundle(rootViewId, SET_GLASS_EFFECT_CUSTOMIZED, Bundle(glassCustomized))
+        }
+        val glassInnerStroke = bundle.getBundle(SET_GLASS_EFFECT_INNER_STROKE_LIGHT)
+        if (glassInnerStroke != null) {
+            views.setBundle(rootViewId, SET_GLASS_EFFECT_INNER_STROKE_LIGHT, Bundle(glassInnerStroke))
+        }
 
         if (bundle.containsKey(SET_GLASS_MATERIAL)) {
             val level = bundle.getInt(MATERIAL_EFFECT_LEVEL, 2)
@@ -166,6 +194,23 @@ internal object VivoMaterialHelper {
         }
         return true
     }
+
+    private fun buildFallbackCustomizedBundle(isDark: Boolean): Bundle =
+        Bundle().apply {
+            putFloat("blurRadius", FALLBACK_BLUR_RADIUS)
+            putFloat("saturation", if (isDark) FALLBACK_NIGHT_SATURATION else FALLBACK_DAY_SATURATION)
+            putInt("maskColor1", if (isDark) FALLBACK_NIGHT_MASK1_COLOR else FALLBACK_DAY_MASK1_COLOR)
+            putFloat("maskOpacity1", if (isDark) 0.50f else 0.12f)
+            putInt("maskFusion1", if (isDark) 11 else 10)
+            putInt("maskColor2", if (isDark) FALLBACK_NIGHT_MASK2_COLOR else FALLBACK_DAY_MASK2_COLOR)
+            putFloat("maskOpacity2", if (isDark) 0.25f else 0.45f)
+            putInt("maskFusion2", 0)
+            putInt("maskColor3", 0)
+            putFloat("maskOpacity3", 0.0f)
+            putInt("maskFusion3", 0)
+            putFloat("finalOpacity", 1.0f)
+            putInt("finalFusion", 0)
+        }
 
     fun isDarkBlurSurface(
         bundle: Bundle,
