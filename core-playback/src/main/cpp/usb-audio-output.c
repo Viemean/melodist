@@ -246,13 +246,26 @@ static bool submitFeedbackUrb(UsbAudioContext *ctx) {
  * Process a completed feedback URB: parse the DAC's clock rate and
  * update calibratedFpmf for real-time clock tracking.
  */
-static int64_t g_feedbackCount = 0;
+#define USB_FEEDBACK_STALL_URB_THRESHOLD 2000
 
 static void handleFeedbackCompletion(UsbAudioContext *ctx) {
   ctx->feedbackInFlight = false;
-  g_feedbackCount++;
+  ctx->audioUrbsSinceFeedback = 0;
 
-  if (ctx->feedbackUrb->iso_frame_desc[0].actual_length >= 4) {
+  if (ctx->feedbackDiscarding) {
+    ctx->feedbackDiscarding = false;
+    ctx->feedbackStalled = false;
+    LOGI("Feedback URB recovered after discard; resubmitting");
+    submitFeedbackUrb(ctx);
+    return;
+  }
+
+  ctx->feedbackCount++;
+  int urbStatus = ctx->feedbackUrb->status;
+  int pktStatus = ctx->feedbackUrb->iso_frame_desc[0].status;
+  int actualLen = ctx->feedbackUrb->iso_frame_desc[0].actual_length;
+
+  if (urbStatus == 0 && pktStatus == 0 && actualLen >= 4) {
     uint8_t *fb = ctx->feedbackBuffer;
     uint32_t raw = (uint32_t)fb[0] | ((uint32_t)fb[1] << 8) |
                    ((uint32_t)fb[2] << 16) | ((uint32_t)fb[3] << 24);
@@ -264,9 +277,9 @@ static void handleFeedbackCompletion(UsbAudioContext *ctx) {
       ctx->calibratedFpmf = newFpmf;
       // Log only every 10000th feedback — logging in the audio path is
       // expensive
-      if (g_feedbackCount % 10000 == 0) {
-        LOGI("Feedback #%lld: fpmf=%.4f (%.1f Hz)", (long long)g_feedbackCount,
-             newFpmf, newFpmf * 8000.0);
+      if (ctx->feedbackCount % 10000 == 0) {
+        LOGI("Feedback #%lld: fpmf=%.4f (%.1f Hz)",
+             (long long)ctx->feedbackCount, newFpmf, newFpmf * 8000.0);
       }
     }
   }
@@ -352,6 +365,26 @@ static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs,
       // Audio URB reaped successfully
       ctx->reapIdx = (ctx->reapIdx + 1) % USB_AUDIO_NUM_URBS;
       ctx->urbsInFlight--;
+      if (stopWhenNotRunning && ctx->endpointFeedback > 0 &&
+          ctx->feedbackUrb && !ctx->feedbackStalled) {
+        ctx->audioUrbsSinceFeedback++;
+        if (ctx->audioUrbsSinceFeedback >= USB_FEEDBACK_STALL_URB_THRESHOLD) {
+          ctx->audioUrbsSinceFeedback = 0;
+          if (!ctx->feedbackInFlight) {
+            submitFeedbackUrb(ctx);
+          } else if (!ctx->feedbackDiscarding) {
+            LOGW("Feedback URB stalled (%d audio URBs); discarding to recover",
+                 USB_FEEDBACK_STALL_URB_THRESHOLD);
+            ctx->feedbackDiscarding = true;
+            ioctl(ctx->fd, USBDEVFS_DISCARDURB, ctx->feedbackUrb);
+          } else {
+            ctx->feedbackStalled = true;
+            LOGW("Feedback endpoint unresponsive after discard; holding "
+                 "calibrated fpmf=%.4f",
+                 ctx->calibratedFpmf);
+          }
+        }
+      }
       return 0;
     }
     if (ret < 0 && errno != EAGAIN) {
@@ -385,6 +418,8 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
       usleep(100);
     }
     ctx->feedbackInFlight = false;
+    ctx->feedbackDiscarding = false;
+    ctx->audioUrbsSinceFeedback = 0;
   }
 
   // Phase 1: try to reap naturally (URBs that completed normally)
@@ -645,6 +680,10 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioCreate(
   memset(ctx->ring, 0, sizeof(ctx->ring));
   ctx->feedbackUrb = NULL;
   ctx->feedbackInFlight = false;
+  ctx->feedbackDiscarding = false;
+  ctx->feedbackStalled = false;
+  ctx->audioUrbsSinceFeedback = 0;
+  ctx->feedbackCount = 0;
   memset(ctx->feedbackBuffer, 0, sizeof(ctx->feedbackBuffer));
 
   if (!allocRing(ctx)) {
@@ -706,6 +745,10 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioStart(JNIEnv *env,
   ctx->urbsInFlight = 0;
   ctx->frameAccumulator = 0.0;
   ctx->residualBytes = 0;
+  ctx->feedbackDiscarding = false;
+  ctx->feedbackStalled = false;
+  ctx->audioUrbsSinceFeedback = 0;
+  ctx->feedbackCount = 0;
 
   // Initial calibration from the DAC's async feedback endpoint.
   // Pipeline is empty here, so REAPURBNDELAY can only return the feedback URB.
@@ -1049,7 +1092,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
          "fb#%lld",
          (long long)ctx->framesWritten,
          (double)ctx->framesWritten / ctx->sampleRate, ctx->urbsInFlight,
-         inputBitDepth, ctx->calibratedFpmf, (long long)g_feedbackCount);
+         inputBitDepth, ctx->calibratedFpmf, (long long)ctx->feedbackCount);
   }
 }
 

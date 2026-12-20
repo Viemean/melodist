@@ -125,6 +125,10 @@ typedef struct UsbAudioContext {
   struct usbdevfs_urb *feedbackUrb;
   uint8_t feedbackBuffer[4];
   bool feedbackInFlight;
+  bool feedbackDiscarding;
+  bool feedbackStalled;
+  int audioUrbsSinceFeedback;
+  int64_t feedbackCount;
 } UsbAudioContext;
 
 // ── Functions accessible from native-audio-engine ──────────────────
