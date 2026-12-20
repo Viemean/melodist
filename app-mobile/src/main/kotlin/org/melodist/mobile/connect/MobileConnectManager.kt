@@ -716,6 +716,7 @@ object MobileConnectManager {
     private fun autoConnectStandbyDevice(target: ConnectDevice) {
         if (_isReceiverModeEnabled.value) return
         if (manuallyDisconnectedIds.contains(target.id)) return
+        if (connectClient?.isEndpointInProtocolCooldown(target.host, target.port) == true) return
         val currentState = connectClient?.sessionsState?.value?.get(target.id) ?: _sessionsState.value[target.id]
         if (currentState is MobileConnectionState.Paired ||
             currentState is MobileConnectionState.Connected ||
@@ -773,8 +774,13 @@ object MobileConnectManager {
                                         saved
                                     }
                                 if (candidate.host.isBlank() || candidate.port <= 0) return@async false
-                                val startPort = if (candidate.port in 8765..8775) 8765 else candidate.port
-                                val reachablePort = findReachablePort(candidate.host, startPort, timeoutMs = 350)
+                                val reachablePort =
+                                    findReachablePort(
+                                        host = candidate.host,
+                                        preferredPort = candidate.port,
+                                        timeoutMs = 350,
+                                        skipProtocolCooldown = true,
+                                    )
                                 if (reachablePort != null) {
                                     val target = if (reachablePort != candidate.port) candidate.copy(port = reachablePort) else candidate
                                     Log.i("MobileConnectManager", "Standby probe reachable ($reachablePort), auto-connecting: ${target.name}")
@@ -813,15 +819,29 @@ object MobileConnectManager {
 
     private suspend fun findReachablePort(
         host: String,
-        basePort: Int = 8765,
-        timeoutMs: Int = 400,
+        preferredPort: Int,
+        timeoutMs: Int,
+        skipProtocolCooldown: Boolean,
     ): Int? =
         withContext(Dispatchers.IO) {
-            if (host.isBlank()) return@withContext null
-            if (isPortReachable(host, basePort, timeoutMs)) {
-                return@withContext basePort
-            }
-            for (p in (basePort + 1)..(basePort + 10)) {
+            if (host.isBlank() || preferredPort <= 0) return@withContext null
+            val fallbackRange =
+                if (preferredPort in 8765..8775) {
+                    8765..8775
+                } else {
+                    (preferredPort + 1)..(preferredPort + 10)
+                }
+            val candidatePorts =
+                buildList {
+                    add(preferredPort)
+                    for (p in fallbackRange) {
+                        if (p != preferredPort) add(p)
+                    }
+                }
+            for (p in candidatePorts) {
+                if (skipProtocolCooldown && connectClient?.isEndpointInProtocolCooldown(host, p) == true) {
+                    continue
+                }
                 if (isPortReachable(host, p, timeoutMs)) {
                     return@withContext p
                 }
@@ -831,6 +851,7 @@ object MobileConnectManager {
 
     fun resetAndRetryAutoConnect() {
         manuallyDisconnectedIds.clear()
+        connectClient?.clearAllProtocolCooldowns()
         autoConnectFailureCount = 0
         startAutoConnectLoop()
     }
@@ -935,8 +956,14 @@ object MobileConnectManager {
         manuallyDisconnectedIds.remove(device.id)
         _activeControlTarget.value = ActiveControlTarget.Connect(device.id)
         scope.launch {
-            val startPort = if (device.port in 8765..8775) 8765 else device.port
-            val reachablePort = findReachablePort(device.host, startPort, timeoutMs = 400)
+            connectClient?.clearProtocolCooldownForHost(device.host)
+            val reachablePort =
+                findReachablePort(
+                    host = device.host,
+                    preferredPort = device.port,
+                    timeoutMs = 400,
+                    skipProtocolCooldown = false,
+                )
             val effectiveDevice = if (reachablePort != null) device.copy(port = reachablePort) else device
             connectClient?.connect(effectiveDevice, pinCode, makeActive = true)
         }

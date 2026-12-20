@@ -102,6 +102,41 @@ class MobileConnectClient(
     )
 
     private val sessions = ConcurrentHashMap<String, DeviceSession>()
+    private val protocolMismatchCooldownUntilMs = ConcurrentHashMap<String, Long>()
+
+    private fun endpointKey(
+        host: String,
+        port: Int,
+    ): String = "$host:$port"
+
+    /**
+     * 判断目标端点是否因非 WebSocket 协议响应（如 HTTP 200）处于自动重连冷却期。
+     */
+    fun isEndpointInProtocolCooldown(
+        host: String,
+        port: Int,
+    ): Boolean {
+        val key = endpointKey(host, port)
+        val untilMs = protocolMismatchCooldownUntilMs[key] ?: return false
+        if (System.currentTimeMillis() < untilMs) return true
+        protocolMismatchCooldownUntilMs.remove(key, untilMs)
+        return false
+    }
+
+    /**
+     * 清除所有端点的协议不匹配冷却状态（用于手动重试）。
+     */
+    fun clearAllProtocolCooldowns() {
+        protocolMismatchCooldownUntilMs.clear()
+    }
+
+    /**
+     * 清除指定主机下的协议不匹配冷却状态（用于用户手动发起连接）。
+     */
+    fun clearProtocolCooldownForHost(host: String) {
+        val prefix = "$host:"
+        protocolMismatchCooldownUntilMs.keys.removeIf { it.startsWith(prefix) }
+    }
 
     private val _activeDeviceId = MutableStateFlow<String?>(null)
     val activeDeviceId: StateFlow<String?> = _activeDeviceId.asStateFlow()
@@ -229,6 +264,7 @@ class MobileConnectClient(
                         response: Response,
                     ) {
                         if (webSocket !== session.socket) return
+                        protocolMismatchCooldownUntilMs.remove(endpointKey(targetDevice.host, targetDevice.port))
                         android.util.Log.i("MelodistConnectClient", "Connected to $url successfully")
                         session.reconnectJob?.cancel()
                         session.reconnectJob = null
@@ -261,7 +297,12 @@ class MobileConnectClient(
                     ) {
                         if (webSocket !== session.socket) return
                         android.util.Log.i("MelodistConnectClient", "WebSocket closed (${targetDevice.name}): $code, reason: $reason")
-                        handleDisconnectionOrScheduleReconnect(session, isFailure = false, errorMsg = null)
+                        handleDisconnectionOrScheduleReconnect(
+                            session = session,
+                            isFailure = false,
+                            errorMsg = null,
+                            allowReconnect = true,
+                        )
                     }
 
                     override fun onFailure(
@@ -270,12 +311,22 @@ class MobileConnectClient(
                         response: Response?,
                     ) {
                         if (webSocket !== session.socket) return
+                        val isProtocolMismatch =
+                            (response != null && response.code != 101) ||
+                                (t is java.net.ProtocolException && t.message?.contains("Expected HTTP 101", ignoreCase = true) == true)
                         val isUnreachable =
                             t is java.net.ConnectException ||
                                 t is java.net.SocketTimeoutException ||
                                 t is java.net.NoRouteToHostException ||
                                 t is java.net.UnknownHostException
-                        if (isUnreachable) {
+                        if (isProtocolMismatch) {
+                            protocolMismatchCooldownUntilMs[endpointKey(targetDevice.host, targetDevice.port)] =
+                                System.currentTimeMillis() + PROTOCOL_MISMATCH_COOLDOWN_MS
+                            android.util.Log.w(
+                                "MelodistConnectClient",
+                                "WebSocket protocol mismatch at $url (${t.message}); cooling down for ${PROTOCOL_MISMATCH_COOLDOWN_MS / 1000}s",
+                            )
+                        } else if (isUnreachable) {
                             android.util.Log.d("MelodistConnectClient", "WebSocket unreachable to $url: ${t.message ?: "timeout"}")
                         } else {
                             android.util.Log.w("MelodistConnectClient", "WebSocket connect failed to $url: ${t.message}")
@@ -286,7 +337,12 @@ class MobileConnectClient(
                             } else {
                                 t.message ?: "连接失败"
                             }
-                        handleDisconnectionOrScheduleReconnect(session, isFailure = true, errorMsg = friendlyMsg)
+                        handleDisconnectionOrScheduleReconnect(
+                            session = session,
+                            isFailure = true,
+                            errorMsg = friendlyMsg,
+                            allowReconnect = !isProtocolMismatch,
+                        )
                     }
                 },
             )
@@ -296,6 +352,7 @@ class MobileConnectClient(
         session: DeviceSession,
         isFailure: Boolean,
         errorMsg: String?,
+        allowReconnect: Boolean,
     ) {
         val targetDevice = session.targetDevice
         if (session.isManualDisconnect) {
@@ -310,7 +367,7 @@ class MobileConnectClient(
         }
 
         val hasPairedBefore = storageManager.isDevicePaired(targetDevice.id)
-        if (session.wasPairedSuccessfully && hasPairedBefore && session.reconnectAttempt < maxReconnectAttempts) {
+        if (allowReconnect && session.wasPairedSuccessfully && hasPairedBefore && session.reconnectAttempt < maxReconnectAttempts) {
             session.reconnectAttempt++
             val currentAttempt = session.reconnectAttempt
             session.connectionState =
@@ -808,5 +865,6 @@ class MobileConnectClient(
 
     companion object {
         private const val TAG = "MobileConnectClient"
+        private const val PROTOCOL_MISMATCH_COOLDOWN_MS = 5 * 60 * 1000L
     }
 }
