@@ -22,8 +22,16 @@ class UsbAudioSink(
     private val context: Context,
     private val config: UsbAudioSinkConfig = UsbAudioSinkConfig(),
 ) : ForwardingAudioSink(delegate) {
+    private val pipelineLock = Any()
+
+    @Volatile
     private var usbAudioStream: UsbAudioStream? = null
+
+    @Volatile
     private var usbStreamingThread: UsbStreamingThread? = null
+    private var volumeObserver: android.database.ContentObserver? = null
+    private val detachedListener: () -> Unit = { tearDownUsbPipeline() }
+    private val volumeControlListener: (Boolean) -> Unit = { updateUsbVolume() }
     private val silentHeartbeat = SilentAudioTrackHeartbeat(context)
     private val downmixEngine = AntiClippingSurroundDownmixer.SpatialDownmixEngine()
 
@@ -49,14 +57,10 @@ class UsbAudioSink(
     }
 
     init {
-        usbAudioDevice.onDeviceDetachedListener = {
-            tearDownUsbPipeline()
-        }
-        org.melodist.data.AppSettingsManager.onUsbVolumeControlChangedListener = {
-            updateUsbVolume()
-        }
+        usbAudioDevice.onDeviceDetachedListener = detachedListener
+        org.melodist.data.AppSettingsManager.onUsbVolumeControlChangedListener = volumeControlListener
         try {
-            val volumeObserver =
+            val observer =
                 object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
                     override fun onChange(selfChange: Boolean) {
                         super.onChange(selfChange)
@@ -66,8 +70,9 @@ class UsbAudioSink(
             context.contentResolver.registerContentObserver(
                 android.provider.Settings.System.CONTENT_URI,
                 true,
-                volumeObserver,
+                observer,
             )
+            volumeObserver = observer
         } catch (e: Exception) {
             Log.w(TAG, "Failed to register volume ContentObserver", e)
         }
@@ -170,19 +175,21 @@ class UsbAudioSink(
             return
         }
 
-        usbAudioStream = stream
-        currentSampleRate = sampleRate
-        currentChannels = 2
-        inputChannels = channelCount
-        currentEncoding = pcmEncoding
-        currentSourceBitDepth = sourceBitDepth
-        handleBufferCallCount = 0L
-        downmixEngine.configure(sampleRate)
+        synchronized(pipelineLock) {
+            usbAudioStream = stream
+            currentSampleRate = sampleRate
+            currentChannels = 2
+            inputChannels = channelCount
+            currentEncoding = pcmEncoding
+            currentSourceBitDepth = sourceBitDepth
+            handleBufferCallCount = 0L
+            downmixEngine.configure(sampleRate)
 
-        usbStreamingThread =
-            UsbStreamingThread(stream, initiallyPaused = !isPlaying).also {
-                it.start()
-            }
+            usbStreamingThread =
+                UsbStreamingThread(stream, initiallyPaused = !isPlaying).also {
+                    it.start()
+                }
+        }
         silentHeartbeat.start()
         if (isPlaying) {
             silentHeartbeat.resume()
@@ -205,8 +212,12 @@ class UsbAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
-        val thread = usbStreamingThread
-        val stream = usbAudioStream
+        val thread: UsbStreamingThread?
+        val stream: UsbAudioStream?
+        synchronized(pipelineLock) {
+            thread = usbStreamingThread
+            stream = usbAudioStream
+        }
         if (thread == null || stream == null) {
             if (isMutedOnDetached) {
                 buffer.position(buffer.limit())
@@ -366,24 +377,54 @@ class UsbAudioSink(
         tearDownUsbPipeline()
     }
 
-    private fun tearDownUsbPipeline() {
-        val hadUsbPipeline = usbAudioStream != null
-        isPlaying = false
-        basePresentationTimeUs = C.TIME_UNSET
-        startFramesWritten = 0L
-        silentHeartbeat.stop()
-        usbStreamingThread?.stop()
+    override fun release() {
+        volumeObserver?.let { observer ->
+            try {
+                context.contentResolver.unregisterContentObserver(observer)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to unregister volume ContentObserver", e)
+            }
+            volumeObserver = null
+        }
+        if (usbAudioDevice.onDeviceDetachedListener === detachedListener) {
+            usbAudioDevice.onDeviceDetachedListener = null
+        }
+        if (org.melodist.data.AppSettingsManager.onUsbVolumeControlChangedListener === volumeControlListener) {
+            org.melodist.data.AppSettingsManager.onUsbVolumeControlChangedListener = null
+        }
+        tearDownUsbPipeline(isReleasing = true)
+        super.release()
+    }
 
-        usbAudioStream?.let { stream ->
-            stream.stop()
+    private fun tearDownUsbPipeline(isReleasing: Boolean = false) {
+        val threadToStop: UsbStreamingThread?
+        val streamToRelease: UsbAudioStream?
+        val hadUsbPipeline: Boolean
+        synchronized(pipelineLock) {
+            hadUsbPipeline = usbAudioStream != null
+            threadToStop = usbStreamingThread
+            streamToRelease = usbAudioStream
+            usbStreamingThread = null
+            usbAudioStream = null
+            isPlaying = false
+            basePresentationTimeUs = C.TIME_UNSET
+            startFramesWritten = 0L
+            currentSampleRate = 0
+            currentChannels = 0
+            currentEncoding = 0
+            handleBufferCallCount = 0L
+        }
+
+        silentHeartbeat.stop()
+        streamToRelease?.stop()
+        threadToStop?.stop()
+        streamToRelease?.let { stream ->
             stream.drainUrbs()
             stream.release()
         }
-        usbAudioStream = null
-        currentSampleRate = 0
-        currentChannels = 0
-        currentEncoding = 0
-        handleBufferCallCount = 0L
+
+        if (isReleasing) return
+
         clearDelegateDevice()
         delegate.flush()
         if (hadUsbPipeline) {

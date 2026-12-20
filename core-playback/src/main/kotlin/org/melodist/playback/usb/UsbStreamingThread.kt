@@ -45,10 +45,21 @@ class UsbStreamingThread(
             Thread({
                 while (running) {
                     if (paused) {
-                        Thread.sleep(50)
+                        try {
+                            Thread.sleep(50)
+                        } catch (_: InterruptedException) {
+                            if (!running) break
+                        }
                         continue
                     }
-                    when (val buf = audioQueue.poll(POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS)) {
+                    val buf =
+                        try {
+                            audioQueue.poll(POLL_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        } catch (_: InterruptedException) {
+                            if (!running) break
+                            continue
+                        }
+                    when (buf) {
                         is AudioBuffer.FloatBuffer -> {
                             isWriting = true
                             try {
@@ -122,7 +133,17 @@ class UsbStreamingThread(
     fun stop() {
         running = false
         audioQueue.clear()
-        thread?.join(2000)
+        usbStream.stop()
+        val worker = thread ?: return
+        worker.interrupt()
+        worker.join(2000)
+        if (worker.isAlive) {
+            Log.w(TAG, "UsbStreamingThread did not terminate within 2000ms; retrying join")
+            worker.join(2000)
+            if (worker.isAlive) {
+                Log.e(TAG, "UsbStreamingThread still alive after 4000ms")
+            }
+        }
         thread = null
     }
 }

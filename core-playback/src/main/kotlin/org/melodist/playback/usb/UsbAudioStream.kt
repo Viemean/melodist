@@ -1,6 +1,9 @@
 package org.melodist.playback.usb
 
 import android.util.Log
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 
 class UsbAudioStream(
     fd: Int,
@@ -12,6 +15,9 @@ class UsbAudioStream(
     bitDepth: Int,
     maxPacketSize: Int,
 ) {
+    private val handleLock = ReentrantReadWriteLock()
+
+    @Volatile
     var nativeHandle: Long = 0L
         private set
 
@@ -36,66 +42,86 @@ class UsbAudioStream(
         get() = nativeHandle != 0L
 
     val isAlive: Boolean
-        get() = nativeHandle != 0L && nativeIsRunning(nativeHandle)
+        get() = handleLock.read { nativeHandle != 0L && nativeIsRunning(nativeHandle) }
 
     val framesWritten: Long
-        get() = if (nativeHandle != 0L) nativeGetFramesWritten(nativeHandle) else 0L
+        get() = handleLock.read { if (nativeHandle != 0L) nativeGetFramesWritten(nativeHandle) else 0L }
 
-    fun setAltSetting(altSetting: Int): Boolean {
-        if (nativeHandle == 0L) return false
-        return nativeUsbAudioSetAltSetting(nativeHandle, altSetting)
-    }
+    fun setAltSetting(altSetting: Int): Boolean =
+        handleLock.read {
+            if (nativeHandle == 0L) return@read false
+            nativeUsbAudioSetAltSetting(nativeHandle, altSetting)
+        }
 
     fun setSampleRate(
         sampleRateHz: Int,
         clockSourceId: Int = 0,
-    ): Boolean {
-        if (nativeHandle == 0L) return false
-        return nativeUsbAudioSetSampleRate(nativeHandle, sampleRateHz, clockSourceId)
-    }
+    ): Boolean =
+        handleLock.read {
+            if (nativeHandle == 0L) return@read false
+            nativeUsbAudioSetSampleRate(nativeHandle, sampleRateHz, clockSourceId)
+        }
 
-    fun start(): Boolean {
-        if (nativeHandle == 0L) return false
-        return nativeUsbAudioStart(nativeHandle)
-    }
+    fun start(): Boolean =
+        handleLock.read {
+            if (nativeHandle == 0L) return@read false
+            nativeUsbAudioStart(nativeHandle)
+        }
 
     fun write(pcmBuffer: FloatArray) {
-        if (nativeHandle == 0L) return
-        nativeUsbAudioWrite(nativeHandle, pcmBuffer)
+        handleLock.read {
+            if (nativeHandle == 0L) return@read
+            nativeUsbAudioWrite(nativeHandle, pcmBuffer)
+        }
     }
 
     fun writeRaw(
         pcmBuffer: ByteArray,
         inputBitDepth: Int,
     ) {
-        if (nativeHandle == 0L) return
-        nativeUsbAudioWriteRaw(nativeHandle, pcmBuffer, inputBitDepth)
+        handleLock.read {
+            if (nativeHandle == 0L) return@read
+            nativeUsbAudioWriteRaw(nativeHandle, pcmBuffer, inputBitDepth)
+        }
     }
 
     fun setVolume(volume: Float) {
-        if (nativeHandle == 0L) return
-        nativeSetVolume(nativeHandle, volume)
+        handleLock.read {
+            if (nativeHandle == 0L) return@read
+            nativeSetVolume(nativeHandle, volume)
+        }
     }
 
     fun stop() {
-        if (nativeHandle == 0L) return
-        nativeUsbAudioStop(nativeHandle)
+        val handle = nativeHandle
+        if (handle == 0L) return
+        nativeUsbAudioStop(handle)
     }
 
     fun flush() {
-        if (nativeHandle == 0L) return
-        nativeFlush(nativeHandle)
+        handleLock.read {
+            if (nativeHandle == 0L) return@read
+            nativeFlush(nativeHandle)
+        }
     }
 
-    fun drainUrbs(): Int {
-        if (nativeHandle == 0L) return 0
-        return nativeDrainUrbs(nativeHandle)
-    }
+    fun drainUrbs(): Int =
+        handleLock.read {
+            if (nativeHandle == 0L) return@read 0
+            nativeDrainUrbs(nativeHandle)
+        }
 
     fun release() {
-        if (nativeHandle == 0L) return
-        nativeUsbAudioDestroy(nativeHandle)
-        nativeHandle = 0L
+        stop()
+        val handleToDestroy =
+            handleLock.write {
+                val h = nativeHandle
+                nativeHandle = 0L
+                h
+            }
+        if (handleToDestroy != 0L) {
+            nativeUsbAudioDestroy(handleToDestroy)
+        }
     }
 
     private external fun nativeUsbAudioCreate(

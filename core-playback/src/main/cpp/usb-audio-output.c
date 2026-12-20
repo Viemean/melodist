@@ -331,12 +331,16 @@ static int submitRingUrb(UsbAudioContext *ctx, const int *pktSizes,
  * @param timeoutMs  Maximum wait in milliseconds
  * @return 0 = success (audio URB reaped), -1 = error, -2 = timeout
  */
-static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs) {
+static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs,
+                         bool stopWhenNotRunning) {
   struct usbdevfs_urb *c = NULL;
 
   // Poll with 125µs interval matching USB high-speed microframe timing.
   int iterations = timeoutMs * 8; // 8 iterations per ms (125µs each)
   for (int i = 0; i < iterations; i++) {
+    if (stopWhenNotRunning && !atomic_load(&ctx->running)) {
+      return -2;
+    }
     int ret = ioctl(ctx->fd, USBDEVFS_REAPURBNDELAY, &c);
     if (ret == 0 && c != NULL) {
       // Check if this is a feedback URB (not an audio URB)
@@ -385,7 +389,7 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
 
   // Phase 1: try to reap naturally (URBs that completed normally)
   while (ctx->urbsInFlight > 0) {
-    int result = reapOldestUrb(ctx, 500);
+    int result = reapOldestUrb(ctx, 500, false);
     if (result == 0) {
       drained++;
     } else {
@@ -496,11 +500,14 @@ void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData,
   if (ctx->residualBytes > 0 && totalBytes > 0) {
     dataLen = ctx->residualBytes + totalBytes;
     mergedBuf = (uint8_t *)malloc(dataLen);
-    if (mergedBuf) {
-      memcpy(mergedBuf, ctx->residualBuffer, ctx->residualBytes);
-      memcpy(mergedBuf + ctx->residualBytes, pcmData, totalBytes);
-      data = mergedBuf;
+    if (!mergedBuf) {
+      LOGE("submitPcmToUrbs: OOM merging %d residual + %d bytes",
+           ctx->residualBytes, totalBytes);
+      return;
     }
+    memcpy(mergedBuf, ctx->residualBuffer, ctx->residualBytes);
+    memcpy(mergedBuf + ctx->residualBytes, pcmData, totalBytes);
+    data = mergedBuf;
     ctx->residualBytes = 0;
   }
 
@@ -543,9 +550,12 @@ void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData,
     // Instead, save leftover data for the next write() call.
     if (numPackets < USB_AUDIO_PACKETS_PER_URB) {
       int leftover = dataLen - offset;
-      if (leftover > 0 && leftover < (int)sizeof(ctx->residualBuffer)) {
+      if (leftover > 0 && leftover <= (int)sizeof(ctx->residualBuffer)) {
         memcpy(ctx->residualBuffer, data + offset, leftover);
         ctx->residualBytes = leftover;
+      } else if (leftover > (int)sizeof(ctx->residualBuffer)) {
+        LOGW("submitPcmToUrbs: leftover %d exceeds residualBuffer %zu", leftover,
+             sizeof(ctx->residualBuffer));
       }
       break;
     }
@@ -553,7 +563,7 @@ void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData,
     ctx->frameAccumulator = localAcc;
 
     if (ctx->urbsInFlight >= USB_AUDIO_NUM_URBS) {
-      int result = reapOldestUrb(ctx, 200);
+      int result = reapOldestUrb(ctx, 200, true);
       if (result == -2) {
         LOGE("submitPcmToUrbs: reap timeout, inflight=%d", ctx->urbsInFlight);
         drainAllUrbs(ctx);
@@ -582,10 +592,14 @@ void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData,
   // Save any leftover bytes for the next call.
   // This catches sub-frame leftovers (the short-URB case is handled above).
   int leftover = dataLen - offset;
-  if (leftover > 0 && leftover < (int)sizeof(ctx->residualBuffer) &&
+  if (leftover > 0 && leftover <= (int)sizeof(ctx->residualBuffer) &&
       ctx->residualBytes == 0) {
     memcpy(ctx->residualBuffer, data + offset, leftover);
     ctx->residualBytes = leftover;
+  } else if (leftover > (int)sizeof(ctx->residualBuffer) &&
+             ctx->residualBytes == 0) {
+    LOGW("submitPcmToUrbs: trailing leftover %d exceeds residualBuffer %zu",
+         leftover, sizeof(ctx->residualBuffer));
   }
 
   free(mergedBuf);
@@ -747,7 +761,15 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWrite(
   // Resize transfer buffer if needed
   if (!ctx->transferBuffer || ctx->transferBufferCapacity < totalBytes) {
     free(ctx->transferBuffer);
-    ctx->transferBuffer = (uint8_t *)malloc(totalBytes);
+    uint8_t *newBuf = (uint8_t *)malloc(totalBytes);
+    if (!newBuf) {
+      ctx->transferBuffer = NULL;
+      ctx->transferBufferCapacity = 0;
+      LOGE("nativeUsbAudioWrite: OOM allocating transferBuffer (%d bytes)",
+           totalBytes);
+      return;
+    }
+    ctx->transferBuffer = newBuf;
     ctx->transferBufferCapacity = totalBytes;
   }
 
@@ -958,6 +980,10 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
     return;
 
   int inputBps = inputBitDepth / 8;
+  if (inputBps <= 0) {
+    LOGE("WriteRaw: invalid inputBitDepth=%d", inputBitDepth);
+    return;
+  }
   int totalSamples = inputBytes / inputBps;
   int totalFrames = totalSamples / ctx->channelCount;
   int outputBytes = totalSamples * ctx->bytesPerSample;
@@ -965,7 +991,15 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
   // Resize transfer buffer if needed
   if (!ctx->transferBuffer || ctx->transferBufferCapacity < outputBytes) {
     free(ctx->transferBuffer);
-    ctx->transferBuffer = (uint8_t *)malloc(outputBytes);
+    uint8_t *newBuf = (uint8_t *)malloc(outputBytes);
+    if (!newBuf) {
+      ctx->transferBuffer = NULL;
+      ctx->transferBufferCapacity = 0;
+      LOGE("nativeUsbAudioWriteRaw: OOM allocating transferBuffer (%d bytes)",
+           outputBytes);
+      return;
+    }
+    ctx->transferBuffer = newBuf;
     ctx->transferBufferCapacity = outputBytes;
   }
 

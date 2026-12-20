@@ -579,9 +579,9 @@ class UsbAudioDevice private constructor(
     fun onDeviceDetached(device: UsbDevice) {
         val curr = currentDevice
         if (curr != null && (curr.deviceId == device.deviceId || curr.deviceName == device.deviceName)) {
-            Log.i(TAG, "Current USB audio device detached: ${device.productName}, closing connection")
-            closeDevice()
+            Log.i(TAG, "Current USB audio device detached: ${device.productName}, stopping stream before closing")
             onDeviceDetachedListener?.invoke()
+            closeDevice()
         }
     }
 
