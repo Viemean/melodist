@@ -100,9 +100,32 @@ object LocalMusicManager {
     private var appContext: Context? = null
     private var coversDir: File? = null
     private val json = org.melodist.model.MelodistJson.default
+    private val configLock = Any()
+
+    @Volatile
     private var inMemoryConfig = LocalMusicConfig()
     private val _scannedSongsFlow = MutableStateFlow<List<Song>>(emptyList())
     val scannedSongsFlow: StateFlow<List<Song>> = _scannedSongsFlow.asStateFlow()
+
+    private inline fun updateConfig(
+        persist: Boolean = true,
+        transform: (LocalMusicConfig) -> LocalMusicConfig,
+    ): Boolean {
+        val snapshot: LocalMusicConfig
+        synchronized(configLock) {
+            val current = inMemoryConfig
+            val updated = transform(current)
+            if (updated === current) return false
+            inMemoryConfig = updated
+            snapshot = updated
+        }
+        if (persist) {
+            saveConfig(snapshot)
+        } else {
+            _scannedSongsFlow.value = snapshot.scannedSongs.map { it.toSong() }
+        }
+        return true
+    }
 
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
@@ -224,14 +247,18 @@ object LocalMusicManager {
             val rawFile = RawCoverHelper.extractRawCoverFromAudio(path, folder, baseName)
             if (rawFile != null && rawFile.exists() && rawFile.length() > 512L) {
                 val rawUrl = "file://${rawFile.absolutePath}"
-                val updatedSongs =
-                    inMemoryConfig.scannedSongs.map { s ->
-                        if (s.path == path) s.copy(rawCoverPath = rawFile.absolutePath) else s
-                    }
-                if (updatedSongs != inMemoryConfig.scannedSongs) {
-                    inMemoryConfig = inMemoryConfig.copy(scannedSongs = updatedSongs)
-                    saveConfig()
-                    _scannedSongsFlow.value = getScannedSongs()
+                updateConfig { cfg ->
+                    var changed = false
+                    val updatedSongs =
+                        cfg.scannedSongs.map { s ->
+                            if (s.path == path && s.rawCoverPath != rawFile.absolutePath) {
+                                changed = true
+                                s.copy(rawCoverPath = rawFile.absolutePath)
+                            } else {
+                                s
+                            }
+                        }
+                    if (changed) cfg.copy(scannedSongs = updatedSongs) else cfg
                 }
                 rawUrl
             } else {
@@ -240,17 +267,19 @@ object LocalMusicManager {
         }
 
     fun onCacheCleared() {
-        val updatedSongs =
-            inMemoryConfig.scannedSongs.map { song ->
-                if (song.coverPath.isNotBlank() && !File(song.coverPath).exists()) {
-                    song.copy(coverPath = "")
-                } else {
-                    song
+        updateConfig { cfg ->
+            var changed = false
+            val updatedSongs =
+                cfg.scannedSongs.map { song ->
+                    if (song.coverPath.isNotBlank() && !File(song.coverPath).exists()) {
+                        changed = true
+                        song.copy(coverPath = "")
+                    } else {
+                        song
+                    }
                 }
-            }
-        inMemoryConfig = inMemoryConfig.copy(scannedSongs = updatedSongs)
-        saveConfig()
-        _scannedSongsFlow.value = getScannedSongs()
+            if (changed) cfg.copy(scannedSongs = updatedSongs) else cfg
+        }
     }
 
     fun healMissingCovers() {
@@ -296,36 +325,48 @@ object LocalMusicManager {
             }
 
             if (healedMap.isNotEmpty()) {
-                val updated =
-                    inMemoryConfig.scannedSongs.map { s ->
-                        val newCover = healedMap[s.path]
-                        if (newCover != null) s.copy(coverPath = newCover) else s
-                    }
-                inMemoryConfig = inMemoryConfig.copy(scannedSongs = updated)
-                saveConfig()
-                _scannedSongsFlow.value = getScannedSongs()
+                updateConfig { cfg ->
+                    var changed = false
+                    val updated =
+                        cfg.scannedSongs.map { s ->
+                            val newCover = healedMap[s.path]
+                            if (newCover != null && s.coverPath != newCover) {
+                                changed = true
+                                s.copy(coverPath = newCover)
+                            } else {
+                                s
+                            }
+                        }
+                    if (changed) cfg.copy(scannedSongs = updated) else cfg
+                }
             }
         }
     }
 
     private fun loadConfig() {
         val raw = prefs?.getString(KEY_CONFIG, null)
-        if (!raw.isNullOrBlank()) {
-            try {
-                inMemoryConfig = json.decodeFromString(raw)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to decode local music config", e)
-                inMemoryConfig = LocalMusicConfig()
+        val loaded =
+            if (!raw.isNullOrBlank()) {
+                try {
+                    json.decodeFromString<LocalMusicConfig>(raw)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to decode local music config", e)
+                    LocalMusicConfig()
+                }
+            } else {
+                LocalMusicConfig()
             }
+        synchronized(configLock) {
+            inMemoryConfig = loaded
         }
-        _scannedSongsFlow.value = getScannedSongs()
+        _scannedSongsFlow.value = loaded.scannedSongs.map { it.toSong() }
     }
 
-    private fun saveConfig() {
+    private fun saveConfig(config: LocalMusicConfig = inMemoryConfig) {
         try {
-            val raw = json.encodeToString(inMemoryConfig)
+            val raw = json.encodeToString(config)
             prefs?.edit()?.putString(KEY_CONFIG, raw)?.apply()
-            _scannedSongsFlow.value = getScannedSongs()
+            _scannedSongsFlow.value = config.scannedSongs.map { it.toSong() }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to save local music config", e)
         }
@@ -333,18 +374,11 @@ object LocalMusicManager {
 
     fun getScannedSongs(): List<Song> = inMemoryConfig.scannedSongs.map { it.toSong() }
 
-    fun removeSongByPath(path: String): Boolean {
-        val before = inMemoryConfig.scannedSongs.size
-        inMemoryConfig =
-            inMemoryConfig.copy(
-                scannedSongs = inMemoryConfig.scannedSongs.filterNot { it.path == path },
-            )
-        val removed = inMemoryConfig.scannedSongs.size < before
-        if (removed) {
-            saveConfig()
+    fun removeSongByPath(path: String): Boolean =
+        updateConfig { cfg ->
+            val filtered = cfg.scannedSongs.filterNot { it.path == path }
+            if (filtered.size < cfg.scannedSongs.size) cfg.copy(scannedSongs = filtered) else cfg
         }
-        return removed
-    }
 
     /**
      * 从本地文件系统与扫描曲库中物理删除指定的一组歌曲，同时联动清理关联歌词与下载记录。
@@ -384,11 +418,11 @@ object LocalMusicManager {
             }
         }
         if (removedPaths.isNotEmpty()) {
-            inMemoryConfig =
-                inMemoryConfig.copy(
-                    scannedSongs = inMemoryConfig.scannedSongs.filterNot { removedPaths.contains(it.path) },
+            updateConfig { cfg ->
+                cfg.copy(
+                    scannedSongs = cfg.scannedSongs.filterNot { removedPaths.contains(it.path) },
                 )
-            saveConfig()
+            }
         }
         if (paths.isNotEmpty()) {
             try {
@@ -417,8 +451,9 @@ object LocalMusicManager {
     }
 
     fun setLastDirectory(path: String) {
-        inMemoryConfig = inMemoryConfig.copy(lastDirectory = path)
-        saveConfig()
+        updateConfig { cfg ->
+            if (cfg.lastDirectory != path) cfg.copy(lastDirectory = path) else cfg
+        }
     }
 
     fun getSortOrder(): org.melodist.model.SongSortOrder =
@@ -430,15 +465,13 @@ object LocalMusicManager {
         }
 
     fun setSortOrder(order: org.melodist.model.SongSortOrder) {
-        if (inMemoryConfig.sortOrder != order.name) {
-            inMemoryConfig = inMemoryConfig.copy(sortOrder = order.name)
-            saveConfig()
+        updateConfig { cfg ->
+            if (cfg.sortOrder != order.name) cfg.copy(sortOrder = order.name) else cfg
         }
     }
 
     fun clearLibrary() {
-        inMemoryConfig = inMemoryConfig.copy(scannedSongs = emptyList(), lastScanTimeMs = 0L)
-        saveConfig()
+        updateConfig { it.copy(scannedSongs = emptyList(), lastScanTimeMs = 0L) }
         try {
             getSafeCoversDir().listFiles()?.forEach { file ->
                 if (file.isFile) file.delete()
@@ -716,14 +749,13 @@ object LocalMusicManager {
                         }.awaitAll()
                 }
 
-            inMemoryConfig =
-                inMemoryConfig.copy(
+            updateConfig { cfg ->
+                cfg.copy(
                     scannedSongs = newCaches,
                     lastDirectory = targetDir,
                     lastScanTimeMs = System.currentTimeMillis(),
                 )
-            saveConfig()
-            _scannedSongsFlow.value = getScannedSongs()
+            }
 
             newCaches.map { it.toSong() }
         }
@@ -1017,25 +1049,23 @@ object LocalMusicManager {
                         }.awaitAll()
                 }
 
-            // 与现有库合并去重
-            val mergedMap = LinkedHashMap<String, LocalSongCache>()
-            for (item in inMemoryConfig.scannedSongs) {
-                if (File(item.path).exists()) {
+            var finalList: List<LocalSongCache> = emptyList()
+            updateConfig { cfg ->
+                val mergedMap = LinkedHashMap<String, LocalSongCache>()
+                for (item in cfg.scannedSongs) {
+                    if (File(item.path).exists()) {
+                        mergedMap[item.path] = item
+                    }
+                }
+                for (item in newCaches) {
                     mergedMap[item.path] = item
                 }
-            }
-            for (item in newCaches) {
-                mergedMap[item.path] = item
-            }
-
-            val finalList = mergedMap.values.toList()
-            inMemoryConfig =
-                inMemoryConfig.copy(
+                finalList = mergedMap.values.toList()
+                cfg.copy(
                     scannedSongs = finalList,
                     lastScanTimeMs = System.currentTimeMillis(),
                 )
-            saveConfig()
-            _scannedSongsFlow.value = getScannedSongs()
+            }
 
             finalList.map { it.toSong() }
         }

@@ -17,6 +17,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -55,6 +57,7 @@ object MediaCacheManager : MediaCacheExporter {
 
     private val playCountMap = ConcurrentHashMap<String, Int>()
     private val cachedSongTiers = ConcurrentHashMap<String, org.melodist.model.AudioQualityTier>()
+    private val statsWriteMutex = Mutex()
     private var statsFile: File? = null
     private var tiersFile: File? = null
 
@@ -177,22 +180,45 @@ object MediaCacheManager : MediaCacheExporter {
         val sFile = statsFile
         val tFile = tiersFile
         scope.launch {
-            if (sFile != null) {
-                try {
-                    val snapshot = playCountMap.toMap()
-                    sFile.writeText(json.encodeToString(snapshot))
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to persist play stats to disk", e)
+            statsWriteMutex.withLock {
+                if (sFile != null) {
+                    try {
+                        val snapshot = playCountMap.toMap()
+                        writeFileAtomically(sFile, json.encodeToString(snapshot))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to persist play stats to disk", e)
+                    }
+                }
+                if (tFile != null) {
+                    try {
+                        val snapshot = cachedSongTiers.mapValues { it.value.name }
+                        writeFileAtomically(tFile, json.encodeToString(snapshot))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to persist cached tiers to disk", e)
+                    }
                 }
             }
-            if (tFile != null) {
-                try {
-                    val snapshot = cachedSongTiers.mapValues { it.value.name }
-                    tFile.writeText(json.encodeToString(snapshot))
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to persist cached tiers to disk", e)
-                }
+        }
+    }
+
+    private fun writeFileAtomically(
+        target: File,
+        content: String,
+    ) {
+        val parent = target.parentFile
+        if (parent != null && !parent.exists()) {
+            parent.mkdirs()
+        }
+        val tmpFile = File(parent, "${target.name}.tmp")
+        try {
+            tmpFile.writeText(content)
+            if (!tmpFile.renameTo(target)) {
+                tmpFile.copyTo(target, overwrite = true)
+                tmpFile.delete()
             }
+        } catch (e: Exception) {
+            tmpFile.delete()
+            throw e
         }
     }
 
