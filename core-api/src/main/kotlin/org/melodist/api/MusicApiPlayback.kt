@@ -345,12 +345,10 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                         expectedPrefixes = listOf("RS02"),
                     )[0]
                 if (trialEntry != null) {
-                    return@withContext QualityResult(
-                        url = trialEntry.primaryUrl,
+                    return@withContext toQualityResult(
+                        songMid = songMid,
+                        entry = trialEntry,
                         tier = AudioQualityTier.Standard,
-                        badge = AudioQualityTier.getBadge(AudioQualityTier.Standard),
-                        fallbackUrls = trialEntry.fallbackUrls,
-                        expiresAtMs = trialEntry.expiresAtMs,
                     )
                 }
             } catch (e: Exception) {
@@ -492,12 +490,10 @@ private suspend fun MusicApiService.getPlayUrlInternal(
 
             // 优先检查 preferredTier
             availableMap[preferredTier]?.let { entry ->
-                return@withContext QualityResult(
-                    url = entry.primaryUrl,
+                return@withContext toQualityResult(
+                    songMid = songMid,
+                    entry = entry,
                     tier = preferredTier,
-                    badge = AudioQualityTier.getBadge(preferredTier),
-                    fallbackUrls = entry.fallbackUrls,
-                    expiresAtMs = entry.expiresAtMs,
                 )
             }
 
@@ -546,12 +542,10 @@ private suspend fun MusicApiService.getPlayUrlInternal(
 
             for (tier in fallbackCandidates) {
                 availableMap[tier]?.let { entry ->
-                    return@withContext QualityResult(
-                        url = entry.primaryUrl,
+                    return@withContext toQualityResult(
+                        songMid = songMid,
+                        entry = entry,
                         tier = tier,
-                        badge = AudioQualityTier.getBadge(tier),
-                        fallbackUrls = entry.fallbackUrls,
-                        expiresAtMs = entry.expiresAtMs,
                     )
                 }
             }
@@ -571,12 +565,10 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                 )
             for (tier in ultimateFallback) {
                 availableMap[tier]?.let { entry ->
-                    return@withContext QualityResult(
-                        url = entry.primaryUrl,
+                    return@withContext toQualityResult(
+                        songMid = songMid,
+                        entry = entry,
                         tier = tier,
-                        badge = AudioQualityTier.getBadge(tier),
-                        fallbackUrls = entry.fallbackUrls,
-                        expiresAtMs = entry.expiresAtMs,
                     )
                 }
             }
@@ -588,6 +580,21 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             QualityResult(null, AudioQualityTier.Standard, "解析失败")
         }
     }
+
+private fun MusicApiService.toQualityResult(
+    songMid: String,
+    entry: VkeyUrlEntry,
+    tier: AudioQualityTier,
+): QualityResult {
+    rememberPlayReportVkey(songMid, entry.primaryUrl, entry.expiresAtMs)
+    return QualityResult(
+        url = entry.primaryUrl,
+        tier = tier,
+        badge = AudioQualityTier.getBadge(tier),
+        fallbackUrls = entry.fallbackUrls,
+        expiresAtMs = entry.expiresAtMs,
+    )
+}
 
 /**
  * 构建当前设备支持的音质探测请求列表，并将杜比档位按端侧解码偏好展开为多前缀候选

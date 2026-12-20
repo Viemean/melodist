@@ -10,11 +10,81 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import java.io.IOException
+import java.net.URI
+import java.net.URLDecoder
 import java.util.concurrent.TimeUnit
+
+internal data class CachedPlayReportVkey(
+    val vkey: String,
+    val expiresAtMs: Long,
+)
 
 class MusicApiService(
     internal val client: OkHttpClient = defaultClient,
 ) {
+    private val playReportVkeyLock = Any()
+    private val playReportVkeyCache =
+        object : LinkedHashMap<String, CachedPlayReportVkey>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedPlayReportVkey>?): Boolean = size > MAX_PLAY_REPORT_VKEY_CACHE_SIZE
+        }
+
+    @Volatile
+    private var lastPlayReportVkey: CachedPlayReportVkey? = null
+
+    /**
+     * 缓存播放直链中携带的真实 `vkey`，供 `imusic_tj` 流水上报回填。
+     */
+    internal fun rememberPlayReportVkey(
+        songMid: String,
+        url: String,
+        expiresAtMs: Long = 0L,
+        nowMs: Long = System.currentTimeMillis(),
+    ) {
+        val trimmedMid = songMid.trim()
+        if (trimmedMid.isEmpty()) return
+        val vkey = extractVkeyFromUrl(url) ?: return
+        val effectiveExpiresAtMs =
+            if (expiresAtMs > nowMs) {
+                expiresAtMs
+            } else {
+                nowMs + DEFAULT_PLAY_REPORT_VKEY_TTL_MS
+            }
+        val entry = CachedPlayReportVkey(vkey = vkey, expiresAtMs = effectiveExpiresAtMs)
+        synchronized(playReportVkeyLock) {
+            playReportVkeyCache[trimmedMid] = entry
+            lastPlayReportVkey = entry
+        }
+    }
+
+    /**
+     * 读取指定曲目当前未过期的真实 `vkey`，未命中时回退至最近有效的全局 `vkey`。
+     */
+    internal fun resolvePlayReportVkey(
+        songMid: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val trimmedMid = songMid.trim()
+        synchronized(playReportVkeyLock) {
+            if (trimmedMid.isNotEmpty()) {
+                val cached = playReportVkeyCache[trimmedMid]
+                if (cached != null) {
+                    if (cached.expiresAtMs > nowMs) {
+                        return cached.vkey
+                    }
+                    playReportVkeyCache.remove(trimmedMid)
+                }
+            }
+            val fallback = lastPlayReportVkey
+            if (fallback != null && fallback.expiresAtMs > nowMs) {
+                return fallback.vkey
+            }
+            if (fallback != null) {
+                lastPlayReportVkey = null
+            }
+            return ""
+        }
+    }
+
     internal val loginApiService: LoginApiService by lazy {
         LoginApiService(
             client
@@ -43,6 +113,35 @@ class MusicApiService(
 
         // action.switch 的 bit 27 置位表示曲目已下架或全端不可播放
         private const val ACTION_SWITCH_TAKEN_DOWN_BIT = 0x08000000L
+        private const val MAX_PLAY_REPORT_VKEY_CACHE_SIZE = 512
+        private const val DEFAULT_PLAY_REPORT_VKEY_TTL_MS = 15 * 60 * 1000L
+        private const val MAX_VKEY_LENGTH = 4096
+
+        internal fun extractVkeyFromUrl(url: String): String? {
+            if (url.isBlank()) return null
+            val rawQuery =
+                try {
+                    URI(url).rawQuery
+                } catch (_: Exception) {
+                    url.substringAfter('?', "").substringBefore('#').ifEmpty { null }
+                } ?: return null
+            for (pair in rawQuery.split('&')) {
+                val sep = pair.indexOf('=')
+                if (sep <= 0) continue
+                val key = pair.substring(0, sep)
+                if (key == "vkey") {
+                    val rawValue = pair.substring(sep + 1)
+                    val decoded =
+                        try {
+                            URLDecoder.decode(rawValue, Charsets.UTF_8.name())
+                        } catch (_: Exception) {
+                            rawValue
+                        }
+                    return decoded.takeIf { it.isNotEmpty() && it.length <= MAX_VKEY_LENGTH }
+                }
+            }
+            return null
+        }
 
         /**
          * 构建客户端 App 渠道的通用 comm 协议体

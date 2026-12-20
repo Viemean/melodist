@@ -1,16 +1,19 @@
 package org.melodist.playback
 
 import android.content.Context
+import android.os.PowerManager
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
+import org.melodist.api.PlayReportScene
 import org.melodist.api.RecentHistoryType
 import org.melodist.api.UserSession
 import org.melodist.api.reportPlayStream
 import org.melodist.api.reportRecentHistory
+import org.melodist.data.AppLifecycleManager
 import org.melodist.data.ListeningStatsManager
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.PlaybackSourceContext
@@ -62,17 +65,24 @@ class PlaybackAnalyticsReporter(
         if (!UserSession.isLoggedIn) {
             return
         }
-        val playedSec = playedDurationMs / 1000L
-        if (playedSec < 5L) {
+        val durationMs = song.durationSeconds.toLong().coerceAtLeast(0L) * 1000L
+        val rawPlayMs = playedDurationMs.coerceAtLeast(0L)
+        val effectivePlayMs = if (durationMs > 0L) minOf(rawPlayMs, durationMs) else rawPlayMs
+        if (effectivePlayMs < 5_000L) {
             return
         }
-        val durationSec = song.durationSeconds.toLong()
-        val effectivePlaySec = if (durationSec > 0L) minOf(playedSec, durationSec) else playedSec
-        if (effectivePlaySec < 5L) {
-            return
-        }
+        val effectivePlaySec = (effectivePlayMs + 500L) / 1000L
         val context = getContext()
         val deviceInfo = DeviceReportHelper.getDeviceInfo(context)
+        val screenOn = (context?.getSystemService(Context.POWER_SERVICE) as? PowerManager)?.isInteractive ?: true
+        val appIn = AppLifecycleManager.isForeground.value
+        val scene =
+            PlayReportScene(
+                screenOn = screenOn,
+                appIn = appIn,
+                appTimeSec = if (appIn) effectivePlaySec else 0L,
+                playPageTimeSec = 0L,
+            )
 
         ListeningStatsManager.recordPlaybackDelta(song, effectivePlaySec)
 
@@ -87,7 +97,11 @@ class PlaybackAnalyticsReporter(
                 0
             }
         val singerId = song.singerList.firstOrNull { it.id > 0L }?.id ?: 0L
-        val coSingerIds = song.singerList.map { it.id }.filter { it > 0L && it != singerId }
+        val coSingers =
+            song.singerList
+                .map { it.name.trim() }
+                .filter { it.isNotEmpty() }
+                .ifEmpty { listOfNotNull(song.singer.trim().takeIf { it.isNotEmpty() }) }
         val playMode =
             when (getLoopMode()) {
                 PlaybackLoopMode.ListRepeat -> 1
@@ -102,16 +116,18 @@ class PlaybackAnalyticsReporter(
             try {
                 apiService.reportPlayStream(
                     songId = song.songId,
-                    durationSec = durationSec,
-                    playTimeSec = effectivePlaySec,
+                    durationMs = durationMs,
+                    playTimeMs = effectivePlayMs,
                     deviceInfo = deviceInfo,
+                    songMid = song.songMid,
                     singerId = singerId,
-                    coSingerIds = coSingerIds,
+                    coSingers = coSingers,
                     playMode = playMode,
                     repeatTimes = repeatTimes,
                     playSpeed = playSpeed,
                     listenTogether = listenTogether,
                     qualityTier = qualityTier,
+                    scene = scene,
                 )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
