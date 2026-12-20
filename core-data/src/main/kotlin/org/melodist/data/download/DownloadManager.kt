@@ -355,80 +355,86 @@ object DownloadManager {
             }
             val firstCall = httpClient.newCall(reqBuilder.build())
             activeCalls[task.id] = firstCall
-            var response = firstCall.execute()
+            var response: okhttp3.Response? = null
+            try {
+                response = firstCall.execute()
 
-            if (response.code == 416) {
-                response.close()
-                if (tempFile.exists()) tempFile.delete()
-                val fullRequest = Request.Builder().url(downloadUrl).build()
-                val retryCall = httpClient.newCall(fullRequest)
-                activeCalls[task.id] = retryCall
-                response = retryCall.execute()
-            }
-
-            check(response.isSuccessful) { "HTTP 错误: ${response.code}" }
-
-            val isPartial = response.code == 206
-            val body = response.body
-            val contentLength = body.contentLength()
-            val totalBytes =
-                if (isPartial) {
-                    existingBytes + contentLength
-                } else if (contentLength > 0L) {
-                    contentLength
-                } else {
-                    -1L
+                if (response.code == 416) {
+                    response.close()
+                    response = null
+                    if (tempFile.exists()) tempFile.delete()
+                    val fullRequest = Request.Builder().url(downloadUrl).build()
+                    val retryCall = httpClient.newCall(fullRequest)
+                    activeCalls[task.id] = retryCall
+                    response = retryCall.execute()
                 }
 
-            val appendMode = isPartial && existingBytes > 0L
-            var downloaded = if (appendMode) existingBytes else 0L
+                check(response.isSuccessful) { "HTTP 错误: ${response.code}" }
 
-            if (!appendMode && tempFile.exists()) {
-                tempFile.delete()
-            }
+                val isPartial = response.code == 206
+                val body = response.body
+                val contentLength = body.contentLength()
+                val totalBytes =
+                    if (isPartial) {
+                        existingBytes + contentLength
+                    } else if (contentLength > 0L) {
+                        contentLength
+                    } else {
+                        -1L
+                    }
 
-            updateActiveTask(task.id) {
-                it.copy(
-                    totalBytes = if (totalBytes > 0L) totalBytes else it.totalBytes,
-                    downloadedBytes = downloaded,
-                    progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f,
-                )
-            }
+                val appendMode = isPartial && existingBytes > 0L
+                var downloaded = if (appendMode) existingBytes else 0L
 
-            var lastUpdateMs = System.currentTimeMillis()
-            var bytesSinceLastUpdate = 0L
-            var currentSpeed = 0L
+                if (!appendMode && tempFile.exists()) {
+                    tempFile.delete()
+                }
 
-            body.byteStream().use { input ->
-                FileOutputStream(tempFile, appendMode).use { output ->
-                    val buffer = ByteArray(32 * 1024)
-                    var read: Int
-                    while (input.read(buffer).also { read = it } != -1) {
-                        ensureDownloading(task.id, "during stream read")
+                updateActiveTask(task.id) {
+                    it.copy(
+                        totalBytes = if (totalBytes > 0L) totalBytes else it.totalBytes,
+                        downloadedBytes = downloaded,
+                        progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f,
+                    )
+                }
 
-                        output.write(buffer, 0, read)
-                        downloaded += read
-                        bytesSinceLastUpdate += read
+                var lastUpdateMs = System.currentTimeMillis()
+                var bytesSinceLastUpdate = 0L
+                var currentSpeed = 0L
 
-                        val now = System.currentTimeMillis()
-                        val diff = now - lastUpdateMs
-                        if (diff >= 500) {
-                            currentSpeed = (bytesSinceLastUpdate * 1000L) / diff
-                            lastUpdateMs = now
-                            bytesSinceLastUpdate = 0L
+                body.byteStream().use { input ->
+                    FileOutputStream(tempFile, appendMode).use { output ->
+                        val buffer = ByteArray(32 * 1024)
+                        var read: Int
+                        while (input.read(buffer).also { read = it } != -1) {
+                            ensureDownloading(task.id, "during stream read")
 
-                            val progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
-                            updateActiveTask(task.id) {
-                                it.copy(
-                                    downloadedBytes = downloaded,
-                                    totalBytes = if (totalBytes > 0L) totalBytes else it.totalBytes,
-                                    speedBytesPerSec = currentSpeed,
-                                    progress = progress,
-                                )
+                            output.write(buffer, 0, read)
+                            downloaded += read
+                            bytesSinceLastUpdate += read
+
+                            val now = System.currentTimeMillis()
+                            val diff = now - lastUpdateMs
+                            if (diff >= 500) {
+                                currentSpeed = (bytesSinceLastUpdate * 1000L) / diff
+                                lastUpdateMs = now
+                                bytesSinceLastUpdate = 0L
+
+                                val progress = if (totalBytes > 0L) (downloaded.toFloat() / totalBytes).coerceIn(0f, 1f) else 0f
+                                updateActiveTask(task.id) {
+                                    it.copy(
+                                        downloadedBytes = downloaded,
+                                        totalBytes = if (totalBytes > 0L) totalBytes else it.totalBytes,
+                                        speedBytesPerSec = currentSpeed,
+                                        progress = progress,
+                                    )
+                                }
                             }
                         }
                     }
                 }
+            } finally {
+                response?.close()
             }
 
             ensureDownloading(task.id, "before finalize")

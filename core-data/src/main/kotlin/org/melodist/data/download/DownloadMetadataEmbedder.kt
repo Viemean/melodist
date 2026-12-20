@@ -118,11 +118,12 @@ internal object DownloadMetadataEmbedder {
                 val coverReq = Request.Builder().url(candidateUrl).build()
                 val coverCall = httpClient.newCall(coverReq)
                 activeCalls[taskId] = coverCall
-                val coverResp = coverCall.execute()
-                if (coverResp.isSuccessful) {
-                    val bodyBytes = coverResp.body.bytes()
-                    if (bodyBytes.isNotEmpty()) {
-                        return sanitizeCoverArt(bodyBytes)
+                coverCall.execute().use { coverResp ->
+                    if (coverResp.isSuccessful) {
+                        val bodyBytes = coverResp.body.bytes()
+                        if (bodyBytes.isNotEmpty()) {
+                            return sanitizeCoverArt(bodyBytes)
+                        }
                     }
                 }
             } catch (e: Exception) {

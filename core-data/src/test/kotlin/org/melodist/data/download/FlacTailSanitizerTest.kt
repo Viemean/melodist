@@ -7,6 +7,26 @@ import org.junit.jupiter.api.Test
 import java.io.File
 
 class FlacTailSanitizerTest {
+    private fun computeFlacCrc8(
+        data: ByteArray,
+        start: Int,
+        len: Int,
+    ): Int {
+        var crc = 0
+        for (i in start until start + len) {
+            crc = crc xor (data[i].toInt() and 0xFF)
+            repeat(8) {
+                crc =
+                    if ((crc and 0x80) != 0) {
+                        ((crc shl 1) xor 0x07) and 0xFF
+                    } else {
+                        (crc shl 1) and 0xFF
+                    }
+            }
+        }
+        return crc
+    }
+
     private fun computeFlacCrc16(
         data: ByteArray,
         start: Int,
@@ -27,41 +47,66 @@ class FlacTailSanitizerTest {
         return crc
     }
 
+    private fun buildStreamInfoHeader(
+        sampleRate: Int = 44100,
+        channels: Int = 2,
+        bitsPerSample: Int = 16,
+    ): ByteArray {
+        val header = ByteArray(4 + 4 + 34)
+        header[0] = 'f'.code.toByte()
+        header[1] = 'L'.code.toByte()
+        header[2] = 'a'.code.toByte()
+        header[3] = 'C'.code.toByte()
+        // Last metadata block flag (0x80) | STREAMINFO type (0)
+        header[4] = 0x80.toByte()
+        header[5] = 0
+        header[6] = 0
+        header[7] = 34
+        val infoStart = 8
+        // min/max block size = 4096
+        header[infoStart] = 0x10
+        header[infoStart + 1] = 0x00
+        header[infoStart + 2] = 0x10
+        header[infoStart + 3] = 0x00
+        // sampleRate (20 bits), channels-1 (3 bits), bps-1 (5 bits)
+        header[infoStart + 10] = ((sampleRate ushr 12) and 0xFF).toByte()
+        header[infoStart + 11] = ((sampleRate ushr 4) and 0xFF).toByte()
+        header[infoStart + 12] = (((sampleRate and 0x0F) shl 4) or (((channels - 1) and 0x07) shl 1) or (((bitsPerSample - 1) ushr 4) and 0x01)).toByte()
+        header[infoStart + 13] = (((bitsPerSample - 1) and 0x0F) shl 4).toByte()
+        return header
+    }
+
+    private fun buildValidFrame(
+        frameNumber: Int = 1,
+        payloadLen: Int = 192,
+    ): ByteArray {
+        val headerWithoutCrc =
+            byteArrayOf(
+                0xFF.toByte(),
+                0xF8.toByte(), // fixed block size
+                0xC9.toByte(), // blockSizeCode=12 (4096), sampleRateCode=9 (44100 Hz)
+                0x18.toByte(), // stereo (2ch), 16-bit (code=4), reserved=0
+                (frameNumber and 0x7F).toByte(), // 1-byte UTF-8 coded frame number
+            )
+        val crc8 = computeFlacCrc8(headerWithoutCrc, 0, headerWithoutCrc.size).toByte()
+        val payload = ByteArray(payloadLen) { ((it + frameNumber) and 0x7F).toByte() }
+        val withoutCrc16 = headerWithoutCrc + byteArrayOf(crc8) + payload
+        val crc16 = computeFlacCrc16(withoutCrc16, 0, withoutCrc16.size)
+        return withoutCrc16 + byteArrayOf(((crc16 ushr 8) and 0xFF).toByte(), (crc16 and 0xFF).toByte())
+    }
+
     @Test
     fun `truncates trailing garbage bytes after valid frame crc`() {
         val tempFile = File.createTempFile("test_flac_tail", ".flac")
         tempFile.deleteOnExit()
 
-        val validSize = 5000
-        val data = ByteArray(validSize)
-        // "fLaC" 标志
-        data[0] = 'f'.code.toByte()
-        data[1] = 'L'.code.toByte()
-        data[2] = 'a'.code.toByte()
-        data[3] = 'C'.code.toByte()
-
-        // 在偏移 4800 处布置最后一帧 (长度 200 字节)
-        val frameStart = 4800
-        val frameDataLen = 198 // 198 字节载荷 + 2 字节 CRC-16
-        data[frameStart] = 0xFF.toByte()
-        data[frameStart + 1] = 0xF8.toByte()
-        for (i in frameStart + 2 until frameStart + frameDataLen) {
-            data[i] = (i and 0x7F).toByte()
-        }
-
-        val crc = computeFlacCrc16(data, frameStart, frameDataLen)
-        data[frameStart + frameDataLen] = ((crc ushr 8) and 0xFF).toByte()
-        data[frameStart + frameDataLen + 1] = (crc and 0xFF).toByte()
-
-        val expectedValidLength = frameStart + frameDataLen + 2
-
-        // 追加 15 字节非音频垃圾填充数据
+        val validFlac = buildStreamInfoHeader() + buildValidFrame(frameNumber = 0, payloadLen = 256) + buildValidFrame(frameNumber = 1, payloadLen = 192)
         val trailingGarbage =
             byteArrayOf(
                 0xF0.toByte(),
                 0x00,
                 0xFF.toByte(),
-                0x0F,
+                0xF8.toByte(), // fake sync bytes inside trailing garbage must not break detection
                 0x44,
                 0x44,
                 0x40,
@@ -74,14 +119,13 @@ class FlacTailSanitizerTest {
                 0xFF.toByte(),
                 0xF0.toByte(),
             )
-        val fullData = data.copyOf(expectedValidLength) + trailingGarbage
-        tempFile.writeBytes(fullData)
+        tempFile.writeBytes(validFlac + trailingGarbage)
 
-        assertEquals(expectedValidLength + 15, tempFile.length().toInt())
+        assertEquals(validFlac.size + trailingGarbage.size, tempFile.length().toInt())
 
         val sanitized = FlacTailSanitizer.sanitize(tempFile)
         assertTrue(sanitized)
-        assertEquals(expectedValidLength.toLong(), tempFile.length())
+        assertEquals(validFlac.size.toLong(), tempFile.length())
     }
 
     @Test
@@ -89,27 +133,52 @@ class FlacTailSanitizerTest {
         val tempFile = File.createTempFile("test_flac_valid", ".flac")
         tempFile.deleteOnExit()
 
-        val frameStart = 4800
-        val frameDataLen = 198
-        val validLength = frameStart + frameDataLen + 2
-        val data = ByteArray(validLength)
-        data[0] = 'f'.code.toByte()
-        data[1] = 'L'.code.toByte()
-        data[2] = 'a'.code.toByte()
-        data[3] = 'C'.code.toByte()
-
-        data[frameStart] = 0xFF.toByte()
-        data[frameStart + 1] = 0xF8.toByte()
-
-        val crc = computeFlacCrc16(data, frameStart, frameDataLen)
-        data[frameStart + frameDataLen] = ((crc ushr 8) and 0xFF).toByte()
-        data[frameStart + frameDataLen + 1] = (crc and 0xFF).toByte()
-
-        tempFile.writeBytes(data)
+        val validFlac = buildStreamInfoHeader() + buildValidFrame(frameNumber = 0, payloadLen = 192)
+        tempFile.writeBytes(validFlac)
 
         val sanitized = FlacTailSanitizer.sanitize(tempFile)
         assertFalse(sanitized)
-        assertEquals(validLength.toLong(), tempFile.length())
+        assertEquals(validFlac.size.toLong(), tempFile.length())
+    }
+
+    @Test
+    fun `does not truncate on fake sync header with colliding crc16`() {
+        val tempFile = File.createTempFile("test_flac_fake_sync", ".flac")
+        tempFile.deleteOnExit()
+
+        val fakeFrame = ByteArray(100) { (it and 0x7F).toByte() }
+        fakeFrame[0] = 0xFF.toByte()
+        fakeFrame[1] = 0xF8.toByte()
+        fakeFrame[2] = 0xC9.toByte()
+        fakeFrame[3] = 0x18.toByte()
+        fakeFrame[4] = 0x01
+        // Corrupt CRC-8 intentionally
+        fakeFrame[5] = (computeFlacCrc8(fakeFrame, 0, 5) xor 0xFF).toByte()
+        val crc16 = computeFlacCrc16(fakeFrame, 0, 98)
+        fakeFrame[98] = ((crc16 ushr 8) and 0xFF).toByte()
+        fakeFrame[99] = (crc16 and 0xFF).toByte()
+
+        val content = buildStreamInfoHeader() + fakeFrame + byteArrayOf(1, 2, 3, 4, 5)
+        tempFile.writeBytes(content)
+
+        val sanitized = FlacTailSanitizer.sanitize(tempFile)
+        assertFalse(sanitized)
+        assertEquals(content.size.toLong(), tempFile.length())
+    }
+
+    @Test
+    fun `does not roll back to previous frame when final valid frame is truncated`() {
+        val tempFile = File.createTempFile("test_flac_truncated_last", ".flac")
+        tempFile.deleteOnExit()
+
+        val firstFrame = buildValidFrame(frameNumber = 0, payloadLen = 128)
+        val truncatedLast = buildValidFrame(frameNumber = 1, payloadLen = 128).copyOf(64)
+        val content = buildStreamInfoHeader() + firstFrame + truncatedLast
+        tempFile.writeBytes(content)
+
+        val sanitized = FlacTailSanitizer.sanitize(tempFile)
+        assertFalse(sanitized)
+        assertEquals(content.size.toLong(), tempFile.length())
     }
 
     @Test

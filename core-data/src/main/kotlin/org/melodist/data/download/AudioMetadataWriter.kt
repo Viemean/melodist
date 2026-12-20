@@ -224,10 +224,9 @@ object AudioMetadataWriter {
 
             if (tempFile.exists() && tempFile.length() > 0L) {
                 FlacTailSanitizer.sanitize(tempFile)
-                if (file.delete()) {
-                    return tempFile.renameTo(file)
-                }
+                return replaceFileAtomically(file, tempFile)
             }
+            if (tempFile.exists()) tempFile.delete()
             return false
         } catch (e: Exception) {
             Log.w(TAG, "Error writing FLAC tags", e)
@@ -376,10 +375,9 @@ object AudioMetadataWriter {
             }
 
             if (tempFile.exists() && tempFile.length() > 0L) {
-                if (file.delete()) {
-                    return tempFile.renameTo(file)
-                }
+                return replaceFileAtomically(file, tempFile)
             }
+            if (tempFile.exists()) tempFile.delete()
             return false
         } catch (e: Exception) {
             Log.w(TAG, "Error writing MP3 tags", e)
@@ -554,16 +552,74 @@ object AudioMetadataWriter {
                 }
             }
 
-            if (audioFile.delete()) {
-                return tempFile.renameTo(audioFile)
-            }
-            return false
+            return replaceFileAtomically(audioFile, tempFile)
         } catch (e: Exception) {
             Log.w(TAG, "Error writing MP4 tags", e)
             if (tempFile.exists()) tempFile.delete()
             return false
         } finally {
             if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    private fun replaceFileAtomically(
+        original: File,
+        temp: File,
+    ): Boolean {
+        if (!temp.exists() || temp.length() <= 0L) {
+            if (temp.exists()) temp.delete()
+            return false
+        }
+        // POSIX/Android 同目录 renameTo 支持原子覆盖，优先直接替换避免先删原文件
+        if (temp.renameTo(original)) {
+            return true
+        }
+        val backup = File(original.parentFile, "${original.name}.meta_bak")
+        if (backup.exists()) backup.delete()
+        if (!original.renameTo(backup)) {
+            Log.w(TAG, "Failed to move original file to backup before replacement: ${original.name}")
+            temp.delete()
+            return false
+        }
+        return try {
+            val replaced =
+                temp.renameTo(original) ||
+                    run {
+                        temp.copyTo(original, overwrite = true)
+                        original.exists() && original.length() == temp.length()
+                    }
+            if (replaced) {
+                if (temp.exists()) temp.delete()
+                backup.delete()
+                true
+            } else {
+                restoreBackup(backup, original)
+                temp.delete()
+                false
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to replace file with temp metadata file: ${original.name}", e)
+            restoreBackup(backup, original)
+            temp.delete()
+            false
+        }
+    }
+
+    private fun restoreBackup(
+        backup: File,
+        original: File,
+    ) {
+        if (!backup.exists()) return
+        if (original.exists() && !original.delete()) {
+            Log.w(TAG, "Failed to remove partial file before restoring backup: ${original.name}")
+        }
+        if (!backup.renameTo(original)) {
+            try {
+                backup.copyTo(original, overwrite = true)
+                backup.delete()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to restore backup file: ${backup.name}", e)
+            }
         }
     }
 
