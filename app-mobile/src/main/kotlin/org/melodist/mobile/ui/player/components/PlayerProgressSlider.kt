@@ -20,10 +20,12 @@ import androidx.compose.material3.SliderState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -32,9 +34,40 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import org.melodist.playback.PlaybackManager
+
+/**
+ * 仅在组件宿主处于 STARTED 及以上生命周期时收集当前播放进度，避免退后台后触发无效重组与无障碍语义树遍历。
+ */
+@Composable
+internal fun rememberStartedPositionMs(bucketMs: Long = 0L): State<Long> {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val initialPos =
+        if (bucketMs > 0L) {
+            val raw = PlaybackManager.currentPositionMs.value
+            if (raw <= 0L) 0L else (raw / bucketMs) * bucketMs
+        } else {
+            PlaybackManager.currentPositionMs.value
+        }
+    return produceState(initialValue = initialPos, key1 = lifecycleOwner, key2 = bucketMs) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            val sourceFlow =
+                if (bucketMs > 0L) {
+                    PlaybackManager.currentPositionMs
+                        .map { pos -> if (pos <= 0L) 0L else (pos / bucketMs) * bucketMs }
+                        .distinctUntilChanged()
+                } else {
+                    PlaybackManager.currentPositionMs
+                }
+            sourceFlow.collect { value = it }
+        }
+    }
+}
 
 /**
  * 播放器进度滑块与时间显示组件。
@@ -58,18 +91,21 @@ fun PlayerProgressSlider(
     val initialPosMs = PlaybackManager.currentPositionMs.value.coerceIn(0L, durationSafe)
     val initialFraction = (initialPosMs.toFloat() / durationSafe).coerceIn(0f, 1f)
     val sliderState = remember { SliderState(initialFraction) }
-    LaunchedEffect(durationSafe) {
-        PlaybackManager.currentPositionMs
-            .map { pos -> if (pos <= 0L) 0L else (pos / 250L) * 250L }
-            .distinctUntilChanged()
-            .collect { posMs ->
-                if (!isDraggingSlider) {
-                    val target = (posMs.coerceIn(0L, durationSafe).toFloat() / durationSafe).coerceIn(0f, 1f)
-                    if (sliderState.value != target) {
-                        sliderState.value = target
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(durationSafe, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            PlaybackManager.currentPositionMs
+                .map { pos -> if (pos <= 0L) 0L else (pos / 250L) * 250L }
+                .distinctUntilChanged()
+                .collect { posMs ->
+                    if (!isDraggingSlider) {
+                        val target = (posMs.coerceIn(0L, durationSafe).toFloat() / durationSafe).coerceIn(0f, 1f)
+                        if (sliderState.value != target) {
+                            sliderState.value = target
+                        }
                     }
                 }
-            }
+        }
     }
     // 磁盘缓存比例
     val actualCacheFraction = if (isFromCache) 1f else fileCacheFraction.coerceIn(0f, 1f)
@@ -186,17 +222,13 @@ private fun PlayerProgressTimeRow(
     draggingSliderValue: Float,
     textColor: Color,
 ) {
-    val positionSeconds by remember {
-        PlaybackManager.currentPositionMs
-            .map { (it / 1000L).coerceAtLeast(0L) }
-            .distinctUntilChanged()
-    }.collectAsState(initial = (PlaybackManager.currentPositionMs.value / 1000L).coerceAtLeast(0L))
+    val positionMs by rememberStartedPositionMs(bucketMs = 1000L)
 
     val currentPosSafe =
         if (isDraggingSlider) {
             (draggingSliderValue * durationSafe).toLong().coerceIn(0L, durationSafe)
         } else {
-            (positionSeconds * 1000L).coerceIn(0L, durationSafe)
+            positionMs.coerceIn(0L, durationSafe)
         }
 
     Row(
@@ -220,5 +252,7 @@ fun formatPlayerTime(timeMs: Long): String {
     val totalSeconds = (timeMs / 1000).coerceAtLeast(0L)
     val minutes = totalSeconds / 60
     val seconds = totalSeconds % 60
-    return "%02d:%02d".format(minutes, seconds)
+    val minPrefix = if (minutes < 10) "0" else ""
+    val secPrefix = if (seconds < 10) "0" else ""
+    return "$minPrefix$minutes:$secPrefix$seconds"
 }

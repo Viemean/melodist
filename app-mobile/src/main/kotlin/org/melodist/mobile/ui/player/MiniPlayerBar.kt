@@ -68,14 +68,13 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.melodist.connect.client.MobileConnectionState
 import org.melodist.connect.model.DeviceType
 import org.melodist.connect.model.RemoteControlMode
 import org.melodist.mobile.connect.MobileConnectManager
 import org.melodist.mobile.ui.components.AlbumArtImage
+import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 
@@ -633,11 +632,7 @@ fun MiniPlayerBar(
 @Composable
 private fun MiniPlayerProgressBar(modifier: Modifier = Modifier) {
     val durationMs by PlaybackManager.durationMs.collectAsState()
-    val throttledPositionMs by remember {
-        PlaybackManager.currentPositionMs
-            .map { pos -> if (pos <= 0L) 0L else (pos / 500L) * 500L }
-            .distinctUntilChanged()
-    }.collectAsState(initial = PlaybackManager.currentPositionMs.value)
+    val throttledPositionMs by rememberStartedPositionMs(bucketMs = 500L)
 
     val progressFraction =
         if (durationMs > 0L) {

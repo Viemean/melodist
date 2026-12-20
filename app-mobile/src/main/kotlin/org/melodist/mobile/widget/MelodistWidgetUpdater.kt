@@ -349,7 +349,7 @@ object MelodistWidgetUpdater {
                         return@combine
                     }
                 }
-                val expandedIds = findWidgetIdsByLayout(appContext, R.layout.widget_melodist_player_expanded)
+                val expandedIds = findWidgetIdsByLayout(manager, allWidgetIds, R.layout.widget_melodist_player_expanded)
                 val idsToUpdate = LinkedHashSet<Int>()
 
                 if (expandedIds.isNotEmpty() || hasOriginWidget) {
@@ -401,13 +401,12 @@ object MelodistWidgetUpdater {
     }
 
     private fun findWidgetIdsByLayout(
-        context: Context,
+        manager: AppWidgetManager,
+        widgetIds: IntArray,
         targetLayoutId: Int,
     ): IntArray {
-        val manager = AppWidgetManager.getInstance(context)
-        val provider = ComponentName(context, MelodistWidgetProvider::class.java)
-        return manager
-            .getAppWidgetIds(provider)
+        if (widgetIds.isEmpty()) return IntArray(0)
+        return widgetIds
             .filter { id ->
                 resolveLayoutId(manager.getAppWidgetOptions(id)) == targetLayoutId
             }.toIntArray()

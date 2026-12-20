@@ -40,6 +40,7 @@ import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
 import org.melodist.mobile.ui.player.components.PlayerProgressSlider
 import org.melodist.mobile.ui.player.components.PlayerSongInfoSection
+import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
@@ -191,7 +192,7 @@ internal fun FullPlayerPortraitLayout(
                                         )
                                     },
                         ) {
-                            val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+                            val lyricPositionMs by rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,

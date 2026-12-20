@@ -16,6 +16,27 @@ object ColorOsLyricHelper {
     const val KEY_OPLUS_LYRIC_INFO = "lyricInfo"
     const val VALUE_MEDIA_CONFIG = "1"
 
+    private class CachedLrcEntry(
+        val lyricsRef: List<LyricLine>,
+        val lyricsSize: Int,
+        val translationOnly: Boolean,
+        val lrcText: String,
+    )
+
+    private class CachedLyricInfoEntry(
+        val songMid: String,
+        val songName: String,
+        val singer: String,
+        val lrcText: String,
+        val json: String,
+    )
+
+    @Volatile
+    private var cachedLrc: CachedLrcEntry? = null
+
+    @Volatile
+    private var cachedLyricInfo: CachedLyricInfoEntry? = null
+
     /**
      * 将解析后的歌词序列化为 ColorOS 支持的标准单行 LRC 文本。
      *
@@ -27,33 +48,54 @@ object ColorOsLyricHelper {
         lyrics: List<LyricLine>,
         translationOnly: Boolean = isTranslationOnlyEnabled(),
     ): String {
-        if (lyrics.isEmpty() || lyrics.none { it.isTimed }) return ""
-        val sb = StringBuilder(lyrics.size * 32)
-        val firstLine = lyrics.firstOrNull()
-        if (firstLine != null && firstLine.timestampMs > 1000L) {
-            sb.append("[00:00.00]前奏\n")
+        if (lyrics.isEmpty()) return ""
+        val cached = cachedLrc
+        if (cached != null &&
+            cached.lyricsRef === lyrics &&
+            cached.lyricsSize == lyrics.size &&
+            cached.translationOnly == translationOnly
+        ) {
+            return cached.lrcText
         }
-        for (line in lyrics) {
-            val totalSeconds = line.timestampMs / 1000
-            val minutes = totalSeconds / 60
-            val seconds = totalSeconds % 60
-            val millis = (line.timestampMs % 1000) / 10
-            val rawText =
-                if (translationOnly && line.hasTranslation) {
-                    line.transText
-                } else {
-                    line.text
+        val result =
+            if (lyrics.none { it.isTimed }) {
+                ""
+            } else {
+                val sb = StringBuilder(lyrics.size * 32)
+                val firstLine = lyrics.firstOrNull()
+                if (firstLine != null && firstLine.timestampMs > 1000L) {
+                    sb.append("[00:00.00]前奏\n")
                 }
-            val cleanedText =
-                rawText
-                    .replace('\r', ' ')
-                    .replace('\n', ' ')
-                    .trim()
-            sb.append(String.format(Locale.US, "[%02d:%02d.%02d]", minutes, seconds, millis))
-            sb.append(cleanedText)
-            sb.append('\n')
-        }
-        return sb.toString()
+                for (line in lyrics) {
+                    val totalSeconds = line.timestampMs / 1000
+                    val minutes = totalSeconds / 60
+                    val seconds = totalSeconds % 60
+                    val millis = (line.timestampMs % 1000) / 10
+                    val rawText =
+                        if (translationOnly && line.hasTranslation) {
+                            line.transText
+                        } else {
+                            line.text
+                        }
+                    val cleanedText =
+                        rawText
+                            .replace('\r', ' ')
+                            .replace('\n', ' ')
+                            .trim()
+                    sb.append(String.format(Locale.US, "[%02d:%02d.%02d]", minutes, seconds, millis))
+                    sb.append(cleanedText)
+                    sb.append('\n')
+                }
+                sb.toString()
+            }
+        cachedLrc =
+            CachedLrcEntry(
+                lyricsRef = lyrics,
+                lyricsSize = lyrics.size,
+                translationOnly = translationOnly,
+                lrcText = result,
+            )
+        return result
     }
 
     private fun isTranslationOnlyEnabled(): Boolean =
@@ -72,13 +114,33 @@ object ColorOsLyricHelper {
     fun buildLyricInfoJson(
         song: Song,
         lrcText: String,
-    ): String =
-        buildJsonObject {
-            put("songName", song.name)
-            put("artist", song.singer)
-            put("songId", song.songMid)
-            put("lyric", lrcText)
-        }.toString()
+    ): String {
+        val cached = cachedLyricInfo
+        if (cached != null &&
+            cached.songMid == song.songMid &&
+            cached.songName == song.name &&
+            cached.singer == song.singer &&
+            cached.lrcText === lrcText
+        ) {
+            return cached.json
+        }
+        val json =
+            buildJsonObject {
+                put("songName", song.name)
+                put("artist", song.singer)
+                put("songId", song.songMid)
+                put("lyric", lrcText)
+            }.toString()
+        cachedLyricInfo =
+            CachedLyricInfoEntry(
+                songMid = song.songMid,
+                songName = song.name,
+                singer = song.singer,
+                lrcText = lrcText,
+                json = json,
+            )
+        return json
+    }
 
     /**
      * 构建包含 ColorOS 私有媒体扩展字段的 Bundle。

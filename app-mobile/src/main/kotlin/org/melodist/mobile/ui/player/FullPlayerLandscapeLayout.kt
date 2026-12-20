@@ -82,6 +82,7 @@ import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
 import org.melodist.mobile.ui.player.components.PlayerMonetColors
 import org.melodist.mobile.ui.player.components.PlayerProgressSlider
+import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
@@ -281,7 +282,7 @@ internal fun FullPlayerLandscapeLayout(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+                            val lyricPositionMs by rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,
@@ -448,7 +449,7 @@ internal fun FullPlayerLandscapeLayout(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
                         ) {
-                            val lyricPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+                            val lyricPositionMs by rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
                                 currentPositionMs = lyricPositionMs,
