@@ -57,6 +57,8 @@ object TvDlnaRendererManager : DlnaDmrHandler {
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
 
     private val genaRegistry = DlnaGenaRegistry()
+    private val serviceLock = Any()
+    private var serviceGeneration: Long = 0L
     private var httpServer: DlnaDmrHttpServer? = null
     private var ssdpServer: DlnaSsdpServer? = null
     private var udn: String = ""
@@ -207,44 +209,82 @@ object TvDlnaRendererManager : DlnaDmrHandler {
 
     private fun startService() {
         val ctx = appContext ?: return
-        if (_isServiceRunning.value) return
-
-        acquireMulticastLock(ctx)
-        val server =
-            DlnaDmrHttpServer(
-                udn = udn,
-                friendlyNameProvider = { _deviceName.value },
-                handler = this,
-                genaRegistry = genaRegistry,
-                preferredPort = PREFERRED_PORT,
-                sinkProtocolInfoProvider = { AudioCodecDetector.supportedDlnaProtocolInfo() },
-                iconBytesProvider = { cachedIconPngBytes },
-            )
-        httpServer = server
+        val generation: Long
+        val server: DlnaDmrHttpServer
+        synchronized(serviceLock) {
+            if (_isServiceRunning.value || httpServer != null) return
+            generation = ++serviceGeneration
+            acquireMulticastLock(ctx)
+            server =
+                DlnaDmrHttpServer(
+                    udn = udn,
+                    friendlyNameProvider = { _deviceName.value },
+                    handler = this,
+                    genaRegistry = genaRegistry,
+                    preferredPort = PREFERRED_PORT,
+                    sinkProtocolInfoProvider = { AudioCodecDetector.supportedDlnaProtocolInfo() },
+                    iconBytesProvider = { cachedIconPngBytes },
+                )
+            httpServer = server
+        }
 
         scope.launch(Dispatchers.IO) {
             try {
                 server.start()
-                _dlnaPort.value = server.actualPort
                 val ssdp = DlnaSsdpServer(udn = udn, httpPortProvider = { server.actualPort })
-                ssdpServer = ssdp
-                ssdp.start()
-                _isServiceRunning.value = true
-                Log.i(TAG, "DLNA DMR started on port ${server.actualPort} as '${_deviceName.value}'")
+                val attached =
+                    synchronized(serviceLock) {
+                        if (serviceGeneration != generation) {
+                            false
+                        } else {
+                            ssdpServer = ssdp
+                            _dlnaPort.value = server.actualPort
+                            _isServiceRunning.value = true
+                            true
+                        }
+                    }
+                if (attached) {
+                    ssdp.start()
+                    Log.i(TAG, "DLNA DMR started on port ${server.actualPort} as '${_deviceName.value}'")
+                } else {
+                    ssdp.stop()
+                    server.stop()
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start DLNA DMR", e)
-                releaseMulticastLock()
+                val shouldRelease =
+                    synchronized(serviceLock) {
+                        if (serviceGeneration == generation) {
+                            httpServer = null
+                            ssdpServer = null
+                            _isServiceRunning.value = false
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                if (shouldRelease) {
+                    server.stop()
+                    releaseMulticastLock()
+                }
             }
         }
     }
 
     private fun stopService() {
-        if (!_isServiceRunning.value && httpServer == null && ssdpServer == null) return
-        _isServiceRunning.value = false
-        ssdpServer?.stop()
-        ssdpServer = null
-        httpServer?.stop()
-        httpServer = null
+        val oldSsdp: DlnaSsdpServer?
+        val oldHttp: DlnaDmrHttpServer?
+        synchronized(serviceLock) {
+            if (!_isServiceRunning.value && httpServer == null && ssdpServer == null) return
+            serviceGeneration++
+            _isServiceRunning.value = false
+            oldSsdp = ssdpServer
+            oldHttp = httpServer
+            ssdpServer = null
+            httpServer = null
+        }
+        oldSsdp?.stop()
+        oldHttp?.stop()
         releaseMulticastLock()
         Log.i(TAG, "DLNA DMR stopped")
     }
@@ -563,15 +603,27 @@ object TvDlnaRendererManager : DlnaDmrHandler {
         val cb =
             object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
-                    if (AppSettingsManager.settings.value.enableTvDlnaRenderer) {
-                        ssdpServer?.stop()
-                        httpServer?.let { srv ->
-                            if (srv.isRunning()) {
-                                val nextSsdp = DlnaSsdpServer(udn = udn, httpPortProvider = { srv.actualPort })
-                                ssdpServer = nextSsdp
-                                nextSsdp.start()
-                            }
+                    if (!AppSettingsManager.settings.value.enableTvDlnaRenderer) return
+                    val oldSsdp: DlnaSsdpServer?
+                    val nextSsdp: DlnaSsdpServer
+                    val activeGeneration: Long
+                    synchronized(serviceLock) {
+                        val srv = httpServer
+                        if (!_isServiceRunning.value || srv == null || !srv.isRunning()) return
+                        activeGeneration = serviceGeneration
+                        oldSsdp = ssdpServer
+                        nextSsdp = DlnaSsdpServer(udn = udn, httpPortProvider = { srv.actualPort })
+                        ssdpServer = nextSsdp
+                    }
+                    oldSsdp?.stop()
+                    val shouldStart =
+                        synchronized(serviceLock) {
+                            serviceGeneration == activeGeneration && ssdpServer === nextSsdp
                         }
+                    if (shouldStart) {
+                        nextSsdp.start()
+                    } else {
+                        nextSsdp.stop()
                     }
                 }
             }

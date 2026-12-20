@@ -165,20 +165,24 @@ object MonetColorExtractor {
 
                 if (cleanUrl.startsWith("http://") || cleanUrl.startsWith("https://")) {
                     val conn = URL(cleanUrl).openConnection() as? HttpURLConnection ?: return@withContext null
-                    conn.connectTimeout = 3000
-                    conn.readTimeout = 3000
-                    conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-                    conn.setRequestProperty("Referer", "https://y.qq.com/")
-                    conn.instanceFollowRedirects = true
-                    conn.connect()
-                    val inputStream = conn.inputStream
-                    val options =
-                        BitmapFactory.Options().apply {
-                            inSampleSize = 8
+                    val bitmap =
+                        try {
+                            conn.connectTimeout = 3000
+                            conn.readTimeout = 3000
+                            conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
+                            conn.setRequestProperty("Referer", "https://y.qq.com/")
+                            conn.instanceFollowRedirects = true
+                            conn.connect()
+                            val options =
+                                BitmapFactory.Options().apply {
+                                    inSampleSize = 8
+                                }
+                            conn.inputStream.use { inputStream ->
+                                BitmapFactory.decodeStream(inputStream, null, options)
+                            }
+                        } finally {
+                            conn.disconnect()
                         }
-                    val bitmap = BitmapFactory.decodeStream(inputStream, null, options)
-                    inputStream.close()
-                    conn.disconnect()
 
                     if (bitmap != null) {
                         val seed = MonetSeedExtractor.extractFromBitmap(bitmap)
@@ -189,7 +193,8 @@ object MonetColorExtractor {
                 }
 
                 null
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 null
             }
         }

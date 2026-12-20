@@ -422,6 +422,7 @@ class McpHttpServer(
                     session.output.flush()
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 activeSseSessions.remove(sessionId)
                 safeLogW("Failed to push message to SSE stream for sessionId=$sessionId", e)
                 writeResponse(output, 410, "Gone", "text/plain", "SSE session disconnected\n")
