@@ -62,6 +62,12 @@ class PlaybackProgressTracker(
                 var saveCounter = 0
                 var prefetchCounter = 0
                 var lastTrackedSongMid: String? = null
+                var lastCacheCheckedSongMid: String? = null
+                var lastCacheCheckedTier: AudioQualityTier? = null
+                var lastCacheCheckElapsedMs = 0L
+                var lastFileCacheFraction = 0f
+                var lastRetentionConfirmedSongMid: String? = null
+                var lastRetentionConfirmedTier: AudioQualityTier? = null
                 var lastTickTime = android.os.SystemClock.elapsedRealtime()
                 var hasReportedCurrentSong = false
 
@@ -117,13 +123,26 @@ class PlaybackProgressTracker(
                             } else {
                                 val dur = player.duration.takeIf { it > 0L } ?: getDurationMs()
                                 val streamBufFraction = if (dur > 0L) (currentBuf.toFloat() / dur).coerceIn(0f, 1f) else 0f
-                                val fileProgress = MediaCacheManager.getSongFileCacheProgress(mid, curTier)
-                                val combinedFraction = maxOf(fileProgress.fraction, streamBufFraction)
-                                onFileCacheFractionUpdated(combinedFraction)
-                                if (fileProgress.isFullyCached) {
-                                    onFileCacheFractionUpdated(1f)
-                                    onTrackFromCacheConfirmed()
-                                    MediaCacheManager.confirmCacheRetention(mid, curTier)
+                                val shouldCheckDiskCache =
+                                    mid != lastCacheCheckedSongMid ||
+                                        curTier != lastCacheCheckedTier ||
+                                        (now - lastCacheCheckElapsedMs) >= 1000L
+                                if (shouldCheckDiskCache) {
+                                    lastCacheCheckedSongMid = mid
+                                    lastCacheCheckedTier = curTier
+                                    lastCacheCheckElapsedMs = now
+                                    val fileProgress = MediaCacheManager.getSongFileCacheProgress(mid, curTier)
+                                    lastFileCacheFraction = fileProgress.fraction
+                                    if (fileProgress.isFullyCached) {
+                                        lastFileCacheFraction = 1f
+                                        onFileCacheFractionUpdated(1f)
+                                        onTrackFromCacheConfirmed()
+                                        MediaCacheManager.confirmCacheRetention(mid, curTier)
+                                    } else {
+                                        onFileCacheFractionUpdated(maxOf(lastFileCacheFraction, streamBufFraction))
+                                    }
+                                } else {
+                                    onFileCacheFractionUpdated(maxOf(lastFileCacheFraction, streamBufFraction))
                                 }
                             }
                         }
@@ -150,12 +169,12 @@ class PlaybackProgressTracker(
                                         val isFav = isSongFavorite(mid)
                                         if (MediaCacheManager.shouldCacheSong(mid, isFav, curTier)) {
                                             val thresholdMs = MediaCacheManager.currentProfile.getTrialThresholdMs(dur)
-                                            if (pos >= thresholdMs) {
+                                            if (pos >= thresholdMs &&
+                                                (mid != lastRetentionConfirmedSongMid || curTier != lastRetentionConfirmedTier)
+                                            ) {
+                                                lastRetentionConfirmedSongMid = mid
+                                                lastRetentionConfirmedTier = curTier
                                                 MediaCacheManager.confirmCacheRetention(mid, curTier)
-                                                if (MediaCacheManager.isSongTierFullyCached(mid, curTier)) {
-                                                    onTrackFromCacheConfirmed()
-                                                    onFileCacheFractionUpdated(1f)
-                                                }
                                             }
                                         }
                                     }

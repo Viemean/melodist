@@ -327,7 +327,12 @@ object MediaCacheManager : MediaCacheExporter {
             val contentLength = ContentMetadata.getContentLength(metadata)
             if (contentLength > 0L) {
                 val cachedBytes = cache.getCachedBytes(key, 0L, contentLength)
-                val isFullyCached = isKeyFullyCached(key)
+                val isFullyCached =
+                    cache.isCached(key, 0L, contentLength) ||
+                        (
+                            cache.isCached(key, 0L, cachedBytes) &&
+                                ((contentLength - cachedBytes) in 1..65536L || (cachedBytes.toFloat() / contentLength >= 0.995f))
+                        )
                 val fraction = if (isFullyCached) 1f else (cachedBytes.toFloat() / contentLength).coerceIn(0f, 1f)
                 FileCacheProgress(cachedBytes, contentLength, fraction, isFullyCached)
             } else {
