@@ -198,7 +198,7 @@ private fun LyricLineItem(
     // 歌词行切换动画 (graphicsLayer 内读取状态)
     val animatedScale =
         animateFloatAsState(
-            targetValue = if (isCurrent) 1.08f else 1.0f,
+            targetValue = if (isCurrent) 1.04f else 1.0f,
             animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
             label = "LyricScale",
         )
@@ -247,7 +247,7 @@ private fun LyricLineItem(
                 text = line.text,
                 color = color,
                 fontSize = fontSp,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 textAlign = TextAlign.Center,
                 lineHeight = lineHeightSp,
             )
@@ -272,7 +272,7 @@ private fun LyricLineItem(
                 text = line.transText,
                 color = transColor,
                 fontSize = (baseFontSize * 0.70f).sp,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 lineHeight = (baseFontSize * 1.0f).sp,
             )

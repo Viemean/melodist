@@ -265,19 +265,19 @@ fun LyricsMobileView(
                             isCurrent -> 1.0f
                             else -> (0.76f - distance * 0.05f).coerceIn(0.50f, 0.76f)
                         },
-                    animationSpec = tween(300),
+                    animationSpec = tween(380, easing = FastOutSlowInEasing),
                     label = "lyric_alpha",
                 )
                 val scale by animateFloatAsState(
                     targetValue =
                         if (isCurrent) {
-                            1.05f
+                            1.02f
                         } else if (isUntimed) {
                             1.0f
                         } else {
-                            0.96f
+                            0.98f
                         },
-                    animationSpec = tween(300),
+                    animationSpec = tween(380, easing = FastOutSlowInEasing),
                     label = "lyric_scale",
                 )
 
@@ -347,7 +347,7 @@ private fun LyricLineItem(
 
     val animatedTransColor by animateColorAsState(
         targetValue = if (isCurrent) naturalTransHighlightColor else defaultTransColor,
-        animationSpec = tween(250),
+        animationSpec = tween(320, easing = FastOutSlowInEasing),
         label = "trans_color",
     )
 
@@ -375,14 +375,14 @@ private fun LyricLineItem(
         } else {
             val textColor by animateColorAsState(
                 targetValue = if (isCurrent) highlightColor else defaultTextColor,
-                animationSpec = tween(250),
+                animationSpec = tween(320, easing = FastOutSlowInEasing),
                 label = "line_color",
             )
             SmartWrappedLyricText(
                 text = line.text,
                 color = textColor,
                 fontSize = fontSize,
-                fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                fontWeight = FontWeight.Bold,
                 lineHeight = lineHeight,
                 textAlign = TextAlign.Center,
             )
@@ -408,7 +408,7 @@ private fun LyricLineItem(
                 color = animatedTransColor,
                 fontSize = transFontSize,
                 lineHeight = transLineHeight,
-                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                fontWeight = FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
