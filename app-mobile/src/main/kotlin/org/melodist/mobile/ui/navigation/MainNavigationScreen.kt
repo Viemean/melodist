@@ -1135,12 +1135,14 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                 },
                             ),
                     )
-                    if (isReturningToMessageCenter && pageBackAnimatable.value < 1f) {
+                    if (isReturningToMessageCenter) {
                         Box(
                             modifier =
                                 Modifier
                                     .fillMaxSize()
-                                    .background(Color.Black.copy(alpha = 0.22f * (1f - pageBackAnimatable.value))),
+                                    .graphicsLayer {
+                                        alpha = (0.22f * (1f - pageBackAnimatable.value)).coerceIn(0f, 0.22f)
+                                    }.background(Color.Black),
                         )
                     }
                 }

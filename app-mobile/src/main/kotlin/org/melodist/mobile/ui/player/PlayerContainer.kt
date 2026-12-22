@@ -45,7 +45,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.mobile.ui.player.components.PlayerMonetCacheManager
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
@@ -172,7 +174,9 @@ fun PlayerContainer(
                 setExpanded(false)
                 activeDirection = SheetExpandDirection.BottomToTop
             } catch (_: CancellationException) {
-                sheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                withContext(NonCancellable) {
+                    sheetOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioLowBouncy))
+                }
             }
         }
 

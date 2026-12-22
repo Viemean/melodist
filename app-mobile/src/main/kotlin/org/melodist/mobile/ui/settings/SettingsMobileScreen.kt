@@ -52,6 +52,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
@@ -158,7 +159,9 @@ fun SettingsMobileScreen(
             onShowMessageCenterChange(false)
         } catch (_: CancellationException) {
             isMessageCenterPredictiveBackCommit = false
-            messageCenterBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            withContext(NonCancellable) {
+                messageCenterBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            }
         }
     }
 

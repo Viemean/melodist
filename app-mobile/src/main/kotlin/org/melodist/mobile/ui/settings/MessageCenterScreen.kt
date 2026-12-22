@@ -105,8 +105,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
 import org.melodist.api.UserSession
@@ -239,7 +241,9 @@ fun MessageCenterScreen(
             closeSession()
         } catch (_: CancellationException) {
             isSessionPredictiveBackCommit = false
-            sessionBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            withContext(NonCancellable) {
+                sessionBackAnimatable.animateTo(0f, tween(180, easing = FastOutSlowInEasing))
+            }
         }
     }
 
