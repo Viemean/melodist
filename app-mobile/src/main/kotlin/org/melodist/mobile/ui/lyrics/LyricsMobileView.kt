@@ -59,6 +59,7 @@ import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.ui.lyrics.ContinuousKaraokeText
+import org.melodist.ui.lyrics.SmartWrappedLyricText
 import kotlin.math.abs
 
 @Composable
@@ -377,15 +378,13 @@ private fun LyricLineItem(
                 animationSpec = tween(250),
                 label = "line_color",
             )
-            Text(
+            SmartWrappedLyricText(
                 text = line.text,
                 color = textColor,
-                style = MaterialTheme.typography.titleLarge,
                 fontSize = fontSize,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 lineHeight = lineHeight,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
 

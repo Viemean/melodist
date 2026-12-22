@@ -56,6 +56,7 @@ import org.melodist.tv.ui.theme.MonetColorExtractor
 import org.melodist.tv.ui.theme.resolveTvHighlightColor
 import org.melodist.tv.ui.theme.resolveTvMonetColors
 import org.melodist.ui.lyrics.ContinuousKaraokeText
+import org.melodist.ui.lyrics.SmartWrappedLyricText
 import org.melodist.ui.monet.MonetSeed
 import java.text.SimpleDateFormat
 import java.util.*
@@ -717,14 +718,13 @@ fun ScreenSaverOverlay(
                                                 fontWeight = FontWeight.Bold,
                                             )
                                         } else {
-                                            Text(
+                                            SmartWrappedLyricText(
                                                 text = currentActiveLine.text,
                                                 color = animatedLyricHighlightColor,
                                                 fontSize = fontSp,
                                                 fontWeight = FontWeight.Bold,
                                                 textAlign = TextAlign.Center,
                                                 lineHeight = lineHeightSp,
-                                                modifier = Modifier.fillMaxWidth(),
                                             )
                                         }
 

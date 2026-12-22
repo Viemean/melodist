@@ -243,15 +243,13 @@ private fun LyricLineItem(
             )
         } else {
             val color = if (isCurrent) highlightColor else Color.White
-            Text(
+            org.melodist.ui.lyrics.SmartWrappedLyricText(
                 text = line.text,
                 color = color,
-                style = MaterialTheme.typography.titleLarge,
                 fontSize = fontSp,
                 fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
                 textAlign = TextAlign.Center,
                 lineHeight = lineHeightSp,
-                modifier = Modifier.fillMaxWidth(),
             )
         }
 
