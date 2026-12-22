@@ -419,6 +419,106 @@ suspend fun MusicApiService.getMillionRecommendSongs(): List<Song> = getMillionR
  * @param excludeSongIds 需要从推荐结果中排除的歌曲 ID 集合（如已红心歌曲或种子本身）
  * @return 推荐歌曲列表；请求失败时返回已成功收集的部分结果或空列表
  */
+private val TRAILING_BRACKET_SUFFIX_REGEX = Regex("""\s*[\(\[（【][^\)\]）】]*[\)\]）】]\s*$""")
+private val TRAILING_DASH_VERSION_REGEX =
+    Regex("""\s*-\s*(?:live|remix|instrumental|acoustic|cover|伴奏|纯音乐)\b.*$""", RegexOption.IGNORE_CASE)
+private val COLLAPSE_WHITESPACE_REGEX = Regex("""\s+""")
+
+private fun extractPrimarySinger(singer: String): String =
+    singer
+        .split('/', ',', '&', '、')
+        .firstOrNull()
+        ?.trim()
+        .orEmpty()
+
+/**
+ * 生成同歌多版本去重键（规范化歌名 + 主歌手）。
+ * 若规范化后歌名或主歌手为空，返回空字符串以跳过标题去重。
+ */
+internal fun normalizeTrackDedupKey(song: Song): String {
+    val primarySinger = extractPrimarySinger(song.singer)
+    if (primarySinger.isEmpty()) return ""
+    val rawTitle = song.name.trim()
+    if (rawTitle.isEmpty()) return ""
+
+    var cleaned = rawTitle
+    while (true) {
+        val next =
+            cleaned
+                .replace(TRAILING_BRACKET_SUFFIX_REGEX, "")
+                .replace(TRAILING_DASH_VERSION_REGEX, "")
+                .trim()
+        if (next == cleaned || next.isEmpty()) {
+            cleaned = next
+            break
+        }
+        cleaned = next
+    }
+    val normalizedTitle =
+        cleaned
+            .ifEmpty { rawTitle }
+            .replace(COLLAPSE_WHITESPACE_REGEX, " ")
+            .lowercase(Locale.ROOT)
+    return "$normalizedTitle|${primarySinger.lowercase(Locale.ROOT)}"
+}
+
+private suspend fun MusicApiService.fetchRadioTracks(
+    uin: String,
+    authst: String,
+    num: Int,
+    scene: Int,
+    seedSongIds: List<Long>,
+): List<Song> =
+    try {
+        val payload =
+            buildJsonObject {
+                put(
+                    "comm",
+                    buildJsonObject {
+                        put("uin", uin)
+                        put("format", "json")
+                        put("ct", 19)
+                        put("cv", 1)
+                        put("authst", authst)
+                    },
+                )
+                put(
+                    "radio",
+                    buildJsonObject {
+                        put("module", "music.radioProxy.MbTrackRadioSvr")
+                        put("method", "get_radio_track")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("id", 99)
+                                put("num", num)
+                                put("from", 0)
+                                put("scene", scene)
+                                putJsonArray("song_ids") {
+                                    seedSongIds.forEach { add(it) }
+                                }
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        val respJson = postGateway(payload)
+        val root = Json.parseToJsonElement(respJson).jsonObject
+        val tracks =
+            root["radio"]
+                ?.jsonObject
+                ?.get("data")
+                ?.jsonObject
+                ?.get("tracks")
+                ?.jsonArray ?: return emptyList()
+        tracks.mapNotNull { MusicApiService.parseSongFromElement(it) }
+    } catch (e: Exception) {
+        if (e is CancellationException) throw e
+        ApiLogger.w("MusicApiRecommend", "fetchRadioTracks failed: scene=$scene, seeds=$seedSongIds", e)
+        emptyList()
+    }
+
 suspend fun MusicApiService.getGuessRecommendSongs(
     count: Int = 30,
     seedSongIds: List<Long> = emptyList(),
@@ -437,47 +537,43 @@ suspend fun MusicApiService.getGuessRecommendSongs(
 
         if (cleanSeeds.isNotEmpty()) {
             val songsPerSeed = (targetCount / cleanSeeds.size + 3).coerceIn(6, 15)
-            val seedResults =
+            val (seedResults, nativeTracks) =
                 coroutineScope {
-                    cleanSeeds
-                        .map { seedId ->
+                    val seedDeferreds =
+                        cleanSeeds.map { seedId ->
                             async {
-                                try {
-                                    val payload =
-                                        """
-                                        {
-                                          "comm": { "uin": "$uin", "format": "json", "ct": 19, "cv": 1, "authst": "$authst" },
-                                          "radar": {
-                                            "module": "music.radioProxy.MbTrackRadioSvr",
-                                            "method": "get_radio_track",
-                                            "param": { "id": 99, "num": $songsPerSeed, "from": 0, "scene": 1, "song_ids": [$seedId] }
-                                          }
-                                        }
-                                        """.trimIndent()
-
-                                    val respJson = postGateway(payload)
-                                    val root = Json.parseToJsonElement(respJson).jsonObject
-                                    val tracks =
-                                        root["radar"]
-                                            ?.jsonObject
-                                            ?.get("data")
-                                            ?.jsonObject
-                                            ?.get("tracks")
-                                            ?.jsonArray ?: return@async emptyList()
-
-                                    tracks.mapNotNull { MusicApiService.parseSongFromElement(it) }
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    ApiLogger.w("MusicApiRecommend", "radar seed $seedId failed", e)
-                                    emptyList()
-                                }
+                                fetchRadioTracks(
+                                    uin = uin,
+                                    authst = authst,
+                                    num = songsPerSeed,
+                                    scene = 1,
+                                    seedSongIds = listOf(seedId),
+                                )
                             }
-                        }.awaitAll()
+                        }
+                    val nativeDeferred =
+                        async {
+                            fetchRadioTracks(
+                                uin = uin,
+                                authst = authst,
+                                num = songsPerSeed,
+                                scene = 0,
+                                seedSongIds = emptyList(),
+                            )
+                        }
+                    seedDeferreds.awaitAll() to nativeDeferred.await()
+                }
+
+            val combinedResults =
+                if (nativeTracks.isNotEmpty()) {
+                    seedResults + listOf(nativeTracks)
+                } else {
+                    seedResults
                 }
 
             val interleaved =
                 interleaveAndFilterRecommendations(
-                    seedResults = seedResults,
+                    seedResults = combinedResults,
                     targetCount = targetCount,
                     excludeSongIds = excludeSongIds + cleanSeeds,
                 )
@@ -489,52 +585,36 @@ suspend fun MusicApiService.getGuessRecommendSongs(
         // 兜底分支：无种子或种子雷达未返回曲目时的官方原生猜你喜欢 (scene=0)
         val result = mutableListOf<Song>()
         val seenMids = mutableSetOf<String>()
+        val seenTrackKeys = mutableSetOf<String>()
         val excludeIdSet = excludeSongIds + cleanSeeds
 
-        try {
-            val maxBatches = (targetCount / 15 + 1).coerceIn(1, 4)
-            for (batch in 0 until maxBatches) {
-                if (result.size >= targetCount) break
-                val payload =
-                    """
-                    {
-                      "comm": { "uin": "$uin", "format": "json", "ct": 19, "cv": 1, "authst": "$authst" },
-                      "guess": {
-                        "module": "music.radioProxy.MbTrackRadioSvr",
-                        "method": "get_radio_track",
-                        "param": { "id": 99, "num": 15, "from": 0, "scene": 0, "song_ids": [] }
-                      }
-                    }
-                    """.trimIndent()
+        val maxBatches = (targetCount / 15 + 1).coerceIn(1, 4)
+        for (batch in 0 until maxBatches) {
+            if (result.size >= targetCount) break
+            val tracks =
+                fetchRadioTracks(
+                    uin = uin,
+                    authst = authst,
+                    num = 15,
+                    scene = 0,
+                    seedSongIds = emptyList(),
+                )
+            if (tracks.isEmpty()) break
 
-                val respJson = postGateway(payload)
-                val root = Json.parseToJsonElement(respJson).jsonObject
-                val tracks =
-                    root["guess"]
-                        ?.jsonObject
-                        ?.get("data")
-                        ?.jsonObject
-                        ?.get("tracks")
-                        ?.jsonArray ?: break
-
-                var addedInBatch = 0
-                for (item in tracks) {
-                    val song = MusicApiService.parseSongFromElement(item)
-                    if (song != null && song.songMid.isNotBlank() &&
-                        !excludeIdSet.contains(song.songId) &&
-                        seenMids.add(song.songMid)
-                    ) {
-                        result.add(song)
-                        addedInBatch++
-                    }
+            var addedInBatch = 0
+            for (song in tracks) {
+                if (song.songMid.isBlank() || excludeIdSet.contains(song.songId)) continue
+                val trackKey = normalizeTrackDedupKey(song)
+                if (trackKey.isNotEmpty() && seenTrackKeys.contains(trackKey)) continue
+                if (seenMids.add(song.songMid)) {
+                    if (trackKey.isNotEmpty()) seenTrackKeys.add(trackKey)
+                    result.add(song)
+                    addedInBatch++
                 }
-                if (addedInBatch == 0 && batch >= 2) break
             }
-            result
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            result
+            if (addedInBatch == 0 && batch >= 2) break
         }
+        result
     }
 
 /**
@@ -548,6 +628,7 @@ internal fun interleaveAndFilterRecommendations(
     val result = mutableListOf<Song>()
     val seenIds = HashSet<Long>(excludeSongIds)
     val seenMids = mutableSetOf<String>()
+    val seenTrackKeys = mutableSetOf<String>()
     val singerCountMap = mutableMapOf<String, Int>()
 
     val queues = seedResults.map { it.toMutableList() }
@@ -563,17 +644,16 @@ internal fun interleaveAndFilterRecommendations(
                     iterator.remove()
                     continue
                 }
-                if (seenIds.contains(song.songId) || (song.songMid.isNotBlank() && seenMids.contains(song.songMid))) {
+                val trackKey = normalizeTrackDedupKey(song)
+                if (seenIds.contains(song.songId) ||
+                    (song.songMid.isNotBlank() && seenMids.contains(song.songMid)) ||
+                    (trackKey.isNotEmpty() && seenTrackKeys.contains(trackKey))
+                ) {
                     iterator.remove()
                     continue
                 }
 
-                val primarySinger =
-                    song.singer
-                        .split('/', ',', '&', '、')
-                        .firstOrNull()
-                        ?.trim()
-                        .orEmpty()
+                val primarySinger = extractPrimarySinger(song.singer)
                 val currentCount = if (primarySinger.isNotBlank()) singerCountMap.getOrDefault(primarySinger, 0) else 0
                 if (primarySinger.isNotBlank() && currentCount >= 2) {
                     continue
@@ -582,6 +662,7 @@ internal fun interleaveAndFilterRecommendations(
                 iterator.remove()
                 if (song.songId > 0L) seenIds.add(song.songId)
                 if (song.songMid.isNotBlank()) seenMids.add(song.songMid)
+                if (trackKey.isNotEmpty()) seenTrackKeys.add(trackKey)
                 if (primarySinger.isNotBlank()) singerCountMap[primarySinger] = currentCount + 1
                 result.add(song)
                 hasMore = true
@@ -596,11 +677,16 @@ internal fun interleaveAndFilterRecommendations(
             for (song in list) {
                 if (result.size >= targetCount) break
                 if (song.songId <= 0L && song.songMid.isBlank()) continue
-                if (seenIds.contains(song.songId) || (song.songMid.isNotBlank() && seenMids.contains(song.songMid))) {
+                val trackKey = normalizeTrackDedupKey(song)
+                if (seenIds.contains(song.songId) ||
+                    (song.songMid.isNotBlank() && seenMids.contains(song.songMid)) ||
+                    (trackKey.isNotEmpty() && seenTrackKeys.contains(trackKey))
+                ) {
                     continue
                 }
                 if (song.songId > 0L) seenIds.add(song.songId)
                 if (song.songMid.isNotBlank()) seenMids.add(song.songMid)
+                if (trackKey.isNotEmpty()) seenTrackKeys.add(trackKey)
                 result.add(song)
             }
         }

@@ -135,4 +135,36 @@ class GuessRecommendCacheManagerTest {
         assertTrue(!excludes.contains(130L))
         assertTrue(!excludes.contains(140L))
     }
+
+    @Test
+    fun selectDiverseSeeds_prefersRecentWindowOverOldHistory() {
+        val favSongs =
+            (1..4).map { i ->
+                Song(songId = i.toLong(), name = "Fav $i", singer = "FavSinger_$i")
+            }
+        val recentSongs =
+            (1..50).map { i ->
+                Song(songId = 100L + i, name = "Recent $i", singer = "RecentSinger_$i")
+            }
+
+        val recentWindowIds = (101L..130L).toSet()
+        repeat(10) {
+            val seeds =
+                GuessRecommendCacheManager.selectDiverseSeeds(
+                    favSongs = favSongs,
+                    recentSongs = recentSongs,
+                    maxSeeds = 6,
+                    favQuota = 4,
+                )
+            assertEquals(6, seeds.size)
+            val recentSeeds = seeds.filter { it.songId >= 100L }
+            assertEquals(2, recentSeeds.size)
+            for (seed in recentSeeds) {
+                assertTrue(
+                    recentWindowIds.contains(seed.songId),
+                    "Recent seed ${seed.songId} must come from the recent window (101..130)",
+                )
+            }
+        }
+    }
 }

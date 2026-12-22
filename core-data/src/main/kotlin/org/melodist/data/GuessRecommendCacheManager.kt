@@ -23,6 +23,7 @@ object GuessRecommendCacheManager {
     private const val REFRESH_INTERVAL_MS = 30 * 60 * 1000L // 30 分钟保鲜冷却
     private const val TARGET_BATCH_SIZE = 30
     private const val RECENT_COOLDOWN_COUNT = 30
+    private const val RECENT_SEED_WINDOW = 30
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val refreshMutex = Mutex()
@@ -36,6 +37,7 @@ object GuessRecommendCacheManager {
     private var loopJob: Job? = null
     private var isUserObserverStarted = false
     private var lastRefreshTimestamp = 0L
+    private var lastBatchSongIds: Set<Long> = emptySet()
 
     var isPlayingPredicate: (() -> Boolean)? = null
 
@@ -57,6 +59,7 @@ object GuessRecommendCacheManager {
                     if (currentUin != lastUin) {
                         lastUin = currentUin
                         _songsFlow.value = emptyList()
+                        lastBatchSongIds = emptySet()
                         refresh(MusicApiService(), forceRefresh = true)
                     }
                 }
@@ -119,13 +122,13 @@ object GuessRecommendCacheManager {
                 seedSongIds = seedIds,
                 excludeSongIds = excludeIds,
             )
-        if (songs.isNotEmpty() || excludeIds.size <= seedIds.size + extraExcludeSongIds.size) {
+        if (songs.isNotEmpty() || excludeIds.size <= seedIds.size) {
             return songs
         }
         return apiService.getGuessRecommendSongs(
             count = count,
             seedSongIds = seedIds,
-            excludeSongIds = seedIds.toSet() + extraExcludeSongIds,
+            excludeSongIds = seedIds.toSet(),
         )
     }
 
@@ -189,7 +192,7 @@ object GuessRecommendCacheManager {
         val recentQuota = (maxSeeds - favQuota).coerceAtLeast(0)
         if (recentQuota > 0 && diverse.size < maxSeeds) {
             val recentBySinger = LinkedHashMap<String, MutableList<Song>>()
-            for (song in validRecents) {
+            for (song in validRecents.take(RECENT_SEED_WINDOW)) {
                 val singer = extractPrimarySinger(song)
                 if (!selectedSingers.contains(singer)) {
                     recentBySinger.getOrPut(singer) { mutableListOf() }.add(song)
@@ -253,8 +256,9 @@ object GuessRecommendCacheManager {
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _songsFlow.value.isEmpty()
             try {
-                val songs = fetchRecommendBatch(apiService)
+                val songs = fetchRecommendBatch(apiService, extraExcludeSongIds = lastBatchSongIds)
                 if (songs.isNotEmpty()) {
+                    lastBatchSongIds = songs.mapNotNull { it.songId.takeIf { id -> id > 0L } }.toSet()
                     _songsFlow.value = songs
                 }
             } catch (e: Exception) {

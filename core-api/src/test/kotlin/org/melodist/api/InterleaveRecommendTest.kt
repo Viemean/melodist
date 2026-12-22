@@ -82,4 +82,29 @@ class InterleaveRecommendTest {
         assertTrue(result.any { it.singer == "Yorushika" })
         assertTrue(result.any { it.singer == "Mili" })
     }
+
+    @Test
+    fun `interleaveAndFilterRecommendations deduplicates same track versions by same primary singer`() {
+        val seed1 =
+            listOf(
+                Song(songId = 1L, songMid = "m1", name = "晴天", singer = "周杰伦"),
+                Song(songId = 2L, songMid = "m2", name = "晴天 (Live)", singer = "周杰伦"),
+                Song(songId = 3L, songMid = "m3", name = "晴天（伴奏）", singer = "周杰伦"),
+            )
+        val seed2 =
+            listOf(
+                Song(songId = 4L, songMid = "m4", name = "晴天 - Live", singer = "周杰伦"),
+                Song(songId = 5L, songMid = "m5", name = "晴天", singer = "其他歌手"),
+                Song(songId = 6L, songMid = "m6", name = "七里香", singer = "周杰伦"),
+            )
+
+        val result =
+            interleaveAndFilterRecommendations(
+                seedResults = listOf(seed1, seed2),
+                targetCount = 10,
+                excludeSongIds = emptySet(),
+            )
+
+        assertEquals(listOf(1L, 5L, 6L), result.map { it.songId })
+    }
 }
