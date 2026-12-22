@@ -28,7 +28,7 @@ object AppLifecycleManager : Application.ActivityLifecycleCallbacks, ComponentCa
 
     suspend fun awaitForeground() {
         if (_isForeground.value) return
-        _isForeground.first { it }
+        val _ = _isForeground.first { it }
     }
 
     override fun onActivityStarted(activity: Activity) {

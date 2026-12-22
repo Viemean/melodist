@@ -248,7 +248,7 @@ object GuessRecommendCacheManager {
         apiService: MusicApiService = MusicApiService(),
         forceRefresh: Boolean = false,
     ) {
-        refreshMutex.withLock {
+        refreshMutex.withLock<Unit> {
             if (isPlayingPredicate?.invoke() == true && !forceRefresh) return
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _songsFlow.value.isEmpty()

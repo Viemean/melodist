@@ -137,7 +137,7 @@ object RecommendFeedCacheManager {
             return
         }
 
-        refreshMutex.withLock {
+        refreshMutex.withLock<Unit> {
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _shelvesFlow.value.isEmpty()
             try {

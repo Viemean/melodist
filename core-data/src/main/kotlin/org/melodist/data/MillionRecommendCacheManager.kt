@@ -180,7 +180,7 @@ object MillionRecommendCacheManager {
             return
         }
 
-        refreshMutex.withLock {
+        refreshMutex.withLock<Unit> {
             if (!forceRefresh && isCacheValidInCycle(currentData, currentUin)) {
                 pickRandomDisplaySong()
                 return
