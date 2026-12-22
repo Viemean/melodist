@@ -5,9 +5,7 @@ import android.util.Log
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -20,7 +18,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -60,6 +57,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -615,6 +613,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
 
     val pageBackAnimatable = remember { Animatable(0f) }
     var isPredictiveBackCommit by remember { mutableStateOf(false) }
+    var transitionFromScreen by remember { mutableStateOf<AppScreen?>(null) }
     var backSwipeEdge by remember { mutableIntStateOf(BackEventCompat.EDGE_LEFT) }
     val settingsBackAnimatable = remember { Animatable(0f) }
     var isSettingsPredictiveBackCommit by remember { mutableStateOf(false) }
@@ -625,6 +624,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
     LaunchedEffect(pendingReturnToMessageCenter) {
         if (!pendingReturnToMessageCenter) return@LaunchedEffect
         try {
+            transitionFromScreen = null
             isPageBackActive = true
             isPredictiveBackCommit = true
             pageBackAnimatable.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
@@ -706,6 +706,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 (screenStack.isNotEmpty() || isSearching),
     ) { progressFlow ->
         try {
+            transitionFromScreen = null
             isPageBackActive = true
             progressFlow.collect { backEvent ->
                 val dragRatio = FastOutSlowInEasing.transform(backEvent.progress) * 0.60f
@@ -787,9 +788,32 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             }
         }
 
+    var lastSettledScreen by remember { mutableStateOf(activeScreen) }
+    var isForwardTransition by remember { mutableStateOf(true) }
+    val navTransitionAnimatable = remember { Animatable(1f) }
+
     LaunchedEffect(activeScreen) {
+        if (activeScreen == lastSettledScreen) return@LaunchedEffect
         if (isPredictiveBackCommit) {
             isPredictiveBackCommit = false
+            transitionFromScreen = null
+            navTransitionAnimatable.snapTo(1f)
+            lastSettledScreen = activeScreen
+            return@LaunchedEffect
+        }
+        val from = lastSettledScreen
+        val target = activeScreen
+        isForwardTransition = target.depth >= from.depth
+        transitionFromScreen = from
+        lastSettledScreen = target
+        navTransitionAnimatable.snapTo(0f)
+        try {
+            navTransitionAnimatable.animateTo(1f, AppMotion.pageSlideSpec())
+        } finally {
+            if (lastSettledScreen == target) {
+                transitionFromScreen = null
+                navTransitionAnimatable.snapTo(1f)
+            }
         }
     }
 
@@ -821,235 +845,185 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                 isBackHandlerEnabled = activeMvArgs == null,
             ) { innerPadding ->
                 Box(modifier = Modifier.fillMaxSize()) {
-                    // 预测返回手势底层预览（返回消息中心时直接透出底层存活的消息中心，不渲染主页）
-                    if (isPageBackActive && previousScreen != null && !isReturningToMessageCenter) {
-                        val progress = pageBackAnimatable.value
-                        Box(
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        translationX = -size.width * 0.28f * (1f - progress)
-                                        alpha = 1f
-                                    },
-                        ) {
-                            RenderAppScreen(
-                                screen = previousScreen,
-                                innerPadding = innerPadding,
-                                navController = navController,
-                                onSearchClick = {
-                                    searchScreenState.focusAndSelectOnEntry = true
-                                    isSearching = true
-                                },
-                                onBackFromSearch = {
-                                    isSearching = false
-                                    searchScreenState.reset()
-                                },
-                                searchState = searchScreenState,
-                                onOpenSettings = { showSettingsScreen = true },
-                                onOpenLogin = { showLoginDialog = true },
-                                onOpenPlayer = { isFullPlayerExpanded = true },
-                                acrUiState = acrUiState,
-                                acrSuccessData = acrSuccessData,
-                                onActivateAcr = { isAcrControllerActive = true },
-                                onCancelAcr = {
-                                    isAcrControllerActive = false
-                                    acrViewModel.reset()
-                                },
-                                onCloseAcr = {
-                                    acrSuccessData = null
-                                    showAcrResultCard = false
-                                    isAcrCardInteracting = false
-                                    acrViewModel.reset()
-                                },
-                                onExpandAcr = {
-                                    val data = acrSuccessData
-                                    if (data != null) {
-                                        val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
-                                        val prepLatencyMs = 850L
-                                        val seekMs =
-                                            ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
-                                                .coerceAtLeast(0L)
-                                        PlaybackManager.insertAndPlay(
-                                            song = data.song,
-                                            seekToMs = seekMs,
-                                        )
-                                        showAcrResultCard = false
-                                    }
-                                    isFullPlayerExpanded = true
-                                },
-                                onPlayAcrCard = {
-                                    val data = acrSuccessData
-                                    if (data != null) {
-                                        val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
-                                        val prepLatencyMs = 850L
-                                        val seekMs =
-                                            ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
-                                                .coerceAtLeast(0L)
-                                        PlaybackManager.insertAndPlay(
-                                            song = data.song,
-                                            seekToMs = seekMs,
-                                        )
-                                        showAcrResultCard = false
-                                    }
-                                },
-                                onCollapseAcrCard = { showAcrResultCard = false },
-                                onAcrCardInteractionChange = { isAcrCardInteracting = it },
-                                showAcrResultCard = showAcrResultCard,
-                                listenTogetherInvite = incomingListenTogetherInvite,
-                                showListenTogetherPill = showListenTogetherPill,
-                                showListenTogetherCard = showListenTogetherCard,
-                                onJoinListenTogether = joinListenTogetherInvite,
-                                onPrepareJoinListenTogether = prepareJoinListenTogetherInvite,
-                                onCloseListenTogether = closeListenTogetherInvite,
-                                onCollapseListenTogetherCard = { showListenTogetherCard = false },
-                                onListenTogetherCardInteractionChange = { isListenTogetherCardInteracting = it },
-                                pagerState = pagerState,
-                                chipScrollState = chipScrollState,
-                                coroutineScope = coroutineScope,
-                            )
-                            if (progress < 1f) {
-                                Box(
-                                    modifier =
-                                        Modifier
-                                            .fillMaxSize()
-                                            .background(Color.Black.copy(alpha = 0.22f * (1f - progress))),
-                                )
+                    val isPredictivePreviewVisible =
+                        isPageBackActive &&
+                            previousScreen != null &&
+                            !isReturningToMessageCenter &&
+                            previousScreen.saveableKey != activeScreen.saveableKey
+                    val pendingClickFrom =
+                        lastSettledScreen.takeIf { it != activeScreen && !isPredictiveBackCommit }
+                    val fromScreen = transitionFromScreen ?: pendingClickFrom
+                    val isPendingFirstFrame = transitionFromScreen == null && pendingClickFrom != null
+                    val effectiveIsForward =
+                        if (isPendingFirstFrame) {
+                            activeScreen.depth >= pendingClickFrom.depth
+                        } else {
+                            isForwardTransition
+                        }
+                    val isClickTransitionVisible =
+                        !isPageBackActive &&
+                            fromScreen != null &&
+                            fromScreen != activeScreen &&
+                            fromScreen.saveableKey != activeScreen.saveableKey
+
+                    val visibleScreens: List<AppScreen> =
+                        when {
+                            isPredictivePreviewVisible -> {
+                                listOf(previousScreen, activeScreen)
+                            }
+
+                            isClickTransitionVisible -> {
+                                if (effectiveIsForward) {
+                                    listOf(fromScreen, activeScreen)
+                                } else {
+                                    listOf(activeScreen, fromScreen)
+                                }
+                            }
+
+                            else -> {
+                                listOf(activeScreen)
                             }
                         }
-                    }
 
-                    // 顶层页面跟随手势向右视差滑开（返回消息中心时由外层 PlayerContainer 整体承载滑动）
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .graphicsLayer {
-                                    val progress = pageBackAnimatable.value
-                                    if (isPageBackActive && !isReturningToMessageCenter && progress > 0f) {
-                                        translationX = size.width * progress
-                                        val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
-                                        shape = RoundedCornerShape((cornerFactor * 24).dp)
-                                        clip = true
-                                        shadowElevation = (cornerFactor * 16).dp.toPx()
-                                    }
-                                }.background(MaterialTheme.colorScheme.background),
-                    ) {
-                        AnimatedContent(
-                            targetState = activeScreen,
-                            transitionSpec = {
-                                if (isPredictiveBackCommit) {
-                                    EnterTransition.None togetherWith ExitTransition.None
-                                } else {
-                                    val isForward = targetState.depth >= initialState.depth
-                                    if (isForward) {
-                                        (
-                                            slideInHorizontally(
-                                                initialOffsetX = { fullWidth -> fullWidth },
-                                                animationSpec = AppMotion.pageSlideSpec(),
-                                            ) + fadeIn(animationSpec = AppMotion.pageFadeInSpec())
-                                        ) togetherWith
-                                            (
-                                                slideOutHorizontally(
-                                                    targetOffsetX = { fullWidth -> -fullWidth / 3 },
-                                                    animationSpec = AppMotion.pageSlideSpec(),
-                                                ) + fadeOut(animationSpec = AppMotion.pageFadeOutSpec())
-                                            )
-                                    } else {
-                                        (
-                                            slideInHorizontally(
-                                                initialOffsetX = { fullWidth -> -fullWidth / 3 },
-                                                animationSpec = AppMotion.pageSlideSpec(),
-                                            ) + fadeIn(animationSpec = AppMotion.pageFadeInSpec())
-                                        ) togetherWith
-                                            (
-                                                slideOutHorizontally(
-                                                    targetOffsetX = { fullWidth -> fullWidth },
-                                                    animationSpec = AppMotion.pageSlideSpec(),
-                                                ) + fadeOut(animationSpec = AppMotion.pageFadeOutSpec())
-                                            )
-                                    }
+                    // 单一渲染循环 + key(saveableKey)：保证预测返回预览与主视图共享同一处 SaveableStateProvider 与状态哈希
+                    for (screen in visibleScreens) {
+                        key(screen.saveableKey) {
+                            val isBottomLayer = visibleScreens.size == 2 && screen == visibleScreens.first()
+                            val isTopLayer = visibleScreens.size == 2 && screen == visibleScreens.last()
+
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .fillMaxSize()
+                                        .graphicsLayer {
+                                            when {
+                                                isPredictivePreviewVisible && isBottomLayer -> {
+                                                    val predictiveProgress = pageBackAnimatable.value
+                                                    translationX = -size.width * 0.28f * (1f - predictiveProgress)
+                                                    alpha = 1f
+                                                }
+
+                                                isPredictivePreviewVisible && isTopLayer -> {
+                                                    val predictiveProgress = pageBackAnimatable.value
+                                                    if (predictiveProgress > 0f) {
+                                                        translationX = size.width * predictiveProgress
+                                                        val cornerFactor = (predictiveProgress / 0.60f).coerceIn(0f, 1f)
+                                                        shape = RoundedCornerShape((cornerFactor * 24).dp)
+                                                        clip = true
+                                                        shadowElevation = (cornerFactor * 16).dp.toPx()
+                                                    }
+                                                }
+
+                                                isClickTransitionVisible && isBottomLayer -> {
+                                                    val t = if (isPendingFirstFrame) 0f else navTransitionAnimatable.value
+                                                    if (effectiveIsForward) {
+                                                        translationX = -size.width / 3f * t
+                                                        alpha = (1f - t * 0.35f).coerceIn(0f, 1f)
+                                                    } else {
+                                                        translationX = -size.width / 3f * (1f - t)
+                                                        alpha = (0.65f + t * 0.35f).coerceIn(0f, 1f)
+                                                    }
+                                                }
+
+                                                isClickTransitionVisible && isTopLayer -> {
+                                                    val t = if (isPendingFirstFrame) 0f else navTransitionAnimatable.value
+                                                    translationX =
+                                                        if (effectiveIsForward) {
+                                                            size.width * (1f - t)
+                                                        } else {
+                                                            size.width * t
+                                                        }
+                                                }
+                                            }
+                                        }.background(MaterialTheme.colorScheme.background),
+                            ) {
+                                saveableStateHolder.SaveableStateProvider(key = screen.saveableKey) {
+                                    RenderAppScreen(
+                                        screen = screen,
+                                        innerPadding = innerPadding,
+                                        navController = navController,
+                                        onSearchClick = {
+                                            searchScreenState.focusAndSelectOnEntry = true
+                                            isSearching = true
+                                        },
+                                        onBackFromSearch = {
+                                            isSearching = false
+                                            searchScreenState.reset()
+                                        },
+                                        searchState = searchScreenState,
+                                        onOpenSettings = { showSettingsScreen = true },
+                                        onOpenLogin = { showLoginDialog = true },
+                                        onOpenPlayer = { isFullPlayerExpanded = true },
+                                        acrUiState = acrUiState,
+                                        acrSuccessData = acrSuccessData,
+                                        onActivateAcr = { isAcrControllerActive = true },
+                                        onCancelAcr = {
+                                            isAcrControllerActive = false
+                                            acrViewModel.reset()
+                                        },
+                                        onCloseAcr = {
+                                            acrSuccessData = null
+                                            showAcrResultCard = false
+                                            isAcrCardInteracting = false
+                                            acrViewModel.reset()
+                                        },
+                                        onExpandAcr = {
+                                            val data = acrSuccessData
+                                            if (data != null) {
+                                                val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
+                                                val prepLatencyMs = 850L
+                                                val seekMs =
+                                                    ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
+                                                        .coerceAtLeast(0L)
+                                                PlaybackManager.insertAndPlay(
+                                                    song = data.song,
+                                                    seekToMs = seekMs,
+                                                )
+                                                showAcrResultCard = false
+                                            }
+                                            isFullPlayerExpanded = true
+                                        },
+                                        onPlayAcrCard = {
+                                            val data = acrSuccessData
+                                            if (data != null) {
+                                                val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
+                                                val prepLatencyMs = 850L
+                                                val seekMs =
+                                                    ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
+                                                        .coerceAtLeast(0L)
+                                                PlaybackManager.insertAndPlay(
+                                                    song = data.song,
+                                                    seekToMs = seekMs,
+                                                )
+                                                showAcrResultCard = false
+                                            }
+                                        },
+                                        onCollapseAcrCard = { showAcrResultCard = false },
+                                        onAcrCardInteractionChange = { isAcrCardInteracting = it },
+                                        showAcrResultCard = showAcrResultCard,
+                                        listenTogetherInvite = incomingListenTogetherInvite,
+                                        showListenTogetherPill = showListenTogetherPill,
+                                        showListenTogetherCard = showListenTogetherCard,
+                                        onJoinListenTogether = joinListenTogetherInvite,
+                                        onPrepareJoinListenTogether = prepareJoinListenTogetherInvite,
+                                        onCloseListenTogether = closeListenTogetherInvite,
+                                        onCollapseListenTogetherCard = { showListenTogetherCard = false },
+                                        onListenTogetherCardInteractionChange = { isListenTogetherCardInteracting = it },
+                                        pagerState = pagerState,
+                                        chipScrollState = chipScrollState,
+                                        coroutineScope = coroutineScope,
+                                    )
                                 }
-                            },
-                            label = "main_screen_transition",
-                            modifier = Modifier.fillMaxSize(),
-                        ) { targetScreen ->
-                            saveableStateHolder.SaveableStateProvider(key = targetScreen.saveableKey) {
-                                RenderAppScreen(
-                                    screen = targetScreen,
-                                    innerPadding = innerPadding,
-                                    navController = navController,
-                                    onSearchClick = {
-                                        searchScreenState.focusAndSelectOnEntry = true
-                                        isSearching = true
-                                    },
-                                    onBackFromSearch = {
-                                        isSearching = false
-                                        searchScreenState.reset()
-                                    },
-                                    searchState = searchScreenState,
-                                    onOpenSettings = { showSettingsScreen = true },
-                                    onOpenLogin = { showLoginDialog = true },
-                                    onOpenPlayer = { isFullPlayerExpanded = true },
-                                    acrUiState = acrUiState,
-                                    acrSuccessData = acrSuccessData,
-                                    onActivateAcr = { isAcrControllerActive = true },
-                                    onCancelAcr = {
-                                        isAcrControllerActive = false
-                                        acrViewModel.reset()
-                                    },
-                                    onCloseAcr = {
-                                        acrSuccessData = null
-                                        showAcrResultCard = false
-                                        isAcrCardInteracting = false
-                                        acrViewModel.reset()
-                                    },
-                                    onExpandAcr = {
-                                        val data = acrSuccessData
-                                        if (data != null) {
-                                            val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
-                                            val prepLatencyMs = 850L
-                                            val seekMs =
-                                                ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
-                                                    .coerceAtLeast(0L)
-                                            PlaybackManager.insertAndPlay(
-                                                song = data.song,
-                                                seekToMs = seekMs,
-                                            )
-                                            showAcrResultCard = false
-                                        }
-                                        isFullPlayerExpanded = true
-                                    },
-                                    onPlayAcrCard = {
-                                        val data = acrSuccessData
-                                        if (data != null) {
-                                            val elapsedRealtimeMs = android.os.SystemClock.elapsedRealtime() - data.anchorRealtimeMs
-                                            val prepLatencyMs = 850L
-                                            val seekMs =
-                                                ((data.offsetSeconds * 1000).toLong() + elapsedRealtimeMs + prepLatencyMs)
-                                                    .coerceAtLeast(0L)
-                                            PlaybackManager.insertAndPlay(
-                                                song = data.song,
-                                                seekToMs = seekMs,
-                                            )
-                                            showAcrResultCard = false
-                                        }
-                                    },
-                                    onCollapseAcrCard = { showAcrResultCard = false },
-                                    onAcrCardInteractionChange = { isAcrCardInteracting = it },
-                                    showAcrResultCard = showAcrResultCard,
-                                    listenTogetherInvite = incomingListenTogetherInvite,
-                                    showListenTogetherPill = showListenTogetherPill,
-                                    showListenTogetherCard = showListenTogetherCard,
-                                    onJoinListenTogether = joinListenTogetherInvite,
-                                    onPrepareJoinListenTogether = prepareJoinListenTogetherInvite,
-                                    onCloseListenTogether = closeListenTogetherInvite,
-                                    onCollapseListenTogetherCard = { showListenTogetherCard = false },
-                                    onListenTogetherCardInteractionChange = { isListenTogetherCardInteracting = it },
-                                    pagerState = pagerState,
-                                    chipScrollState = chipScrollState,
-                                    coroutineScope = coroutineScope,
-                                )
+                                if (isPredictivePreviewVisible && isBottomLayer) {
+                                    Box(
+                                        modifier =
+                                            Modifier
+                                                .fillMaxSize()
+                                                .graphicsLayer {
+                                                    alpha = (0.22f * (1f - pageBackAnimatable.value)).coerceIn(0f, 0.22f)
+                                                }.background(Color.Black),
+                                    )
+                                }
                             }
                         }
                     }
