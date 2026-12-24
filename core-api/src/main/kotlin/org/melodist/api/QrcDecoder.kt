@@ -237,10 +237,11 @@ object QrcDecoder {
      * @return 解密并解压后的 UTF-8 歌词文本，失败返回空字符串
      */
     fun decodeQrc(hexData: String?): String {
-        if (hexData.isNullOrBlank() || hexData.length % 2 != 0) return ""
+        val trimmed = hexData?.trim() ?: return ""
+        if (trimmed.isEmpty() || trimmed.length % 2 != 0) return ""
         val encrypted =
             try {
-                hexStringToByteArray(hexData.trim())
+                hexStringToByteArray(trimmed)
             } catch (_: Exception) {
                 return ""
             }
@@ -280,7 +281,10 @@ object QrcDecoder {
         val data = ByteArray(len / 2)
         var i = 0
         while (i < len) {
-            data[i / 2] = ((Character.digit(s[i], 16) shl 4) + Character.digit(s[i + 1], 16)).toByte()
+            val hi = Character.digit(s[i], 16)
+            val lo = Character.digit(s[i + 1], 16)
+            require(hi >= 0 && lo >= 0) { "Invalid hex character at index $i" }
+            data[i / 2] = ((hi shl 4) + lo).toByte()
             i += 2
         }
         return data

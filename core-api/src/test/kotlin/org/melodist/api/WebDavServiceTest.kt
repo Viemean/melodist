@@ -32,4 +32,12 @@ class WebDavServiceTest {
         assertEquals("七里香", title)
         assertEquals("WebDAV 音频", artist)
     }
+
+    @Test
+    fun testBuildFullUriPreservesPlusSignAndSpace() {
+        val server = WebDavServer(url = "http://192.168.1.100:5005/dav", rootPath = "/dav")
+        val uri = WebDavService.buildFullUri(server, "/dav/Music/A+B Track.flac")
+        assertEquals("http://192.168.1.100:5005/dav/Music/A%2BB%20Track.flac", uri.toString())
+        assertEquals("/dav/Music/A+B Track.flac", WebDavService.decodeUriPath(uri.rawPath))
+    }
 }

@@ -48,8 +48,7 @@ internal object MqttProtocol {
         writeVariableByteInt(dos, props.size)
         dos.write(props)
 
-        dos.writeShort(clientId.length)
-        dos.write(clientId.toByteArray(Charsets.UTF_8))
+        writeUtf8String(dos, clientId)
 
         val variableAndPayload = payload.toByteArray()
         val packet = ByteArrayOutputStream()
@@ -81,8 +80,7 @@ internal object MqttProtocol {
         writeVariableByteInt(dos, props.size)
         dos.write(props)
 
-        dos.writeShort(topic.length)
-        dos.write(topic.toByteArray(Charsets.UTF_8))
+        writeUtf8String(dos, topic)
         dos.writeByte(0)
 
         val variableAndPayload = payload.toByteArray()
@@ -125,6 +123,7 @@ internal object MqttProtocol {
         val typeByte = (firstByte and 0xF0).toByte()
         val flags = firstByte and 0x0F
         val remainingLength = decodeVariableByteInt(buf)
+        if (remainingLength < 0) return null
         val packetEnd = minOf(buf.position() + remainingLength, buf.limit())
         buf.limit(packetEnd)
 
@@ -146,6 +145,7 @@ internal object MqttProtocol {
         if (!buf.hasRemaining()) return MqttMessage(CONNACK, reasonCode = reasonCode)
 
         val propsLen = decodeVariableByteInt(buf)
+        if (propsLen < 0) return MqttMessage(CONNACK, reasonCode = reasonCode)
         val propsEnd = minOf(buf.position() + propsLen, buf.limit())
         var serverRef: String? = null
         val userProps = mutableMapOf<String, String>()
@@ -195,6 +195,7 @@ internal object MqttProtocol {
                 null
             }
         val propsLen = if (buf.hasRemaining()) decodeVariableByteInt(buf) else 0
+        if (propsLen < 0) return MqttMessage(PUBLISH, null, emptyMap(), ByteArray(0), packetId = packetId)
         val propsEnd = minOf(buf.position() + propsLen, buf.limit())
         val userProps = mutableMapOf<String, String>()
 
@@ -251,8 +252,7 @@ internal object MqttProtocol {
 
             // Variable byte integer
             0x0B -> {
-                decodeVariableByteInt(buf)
-                true
+                decodeVariableByteInt(buf) >= 0
             }
 
             // UTF-8 string or binary data (2-byte length prefix)
@@ -285,17 +285,23 @@ internal object MqttProtocol {
         val dos = DataOutputStream(out)
         if (authMethod != null) {
             dos.writeByte(AUTH_METHOD.toInt())
-            dos.writeShort(authMethod.length)
-            dos.write(authMethod.toByteArray(Charsets.UTF_8))
+            writeUtf8String(dos, authMethod)
         }
         for ((key, value) in userProperties) {
             dos.writeByte(USER_PROPERTY.toInt())
-            dos.writeShort(key.length)
-            dos.write(key.toByteArray(Charsets.UTF_8))
-            dos.writeShort(value.length)
-            dos.write(value.toByteArray(Charsets.UTF_8))
+            writeUtf8String(dos, key)
+            writeUtf8String(dos, value)
         }
         return out.toByteArray()
+    }
+
+    private fun writeUtf8String(
+        dos: DataOutputStream,
+        value: String,
+    ) {
+        val bytes = value.toByteArray(Charsets.UTF_8)
+        dos.writeShort(bytes.size)
+        dos.write(bytes)
     }
 
     private fun writeVariableByteInt(
@@ -314,17 +320,28 @@ internal object MqttProtocol {
     private fun decodeVariableByteInt(buf: ByteBuffer): Int {
         var value = 0
         var multiplier = 1
+        var bytesRead = 0
         var byte: Int
         do {
+            if (!buf.hasRemaining() || bytesRead >= 4) return -1
             byte = buf.get().toInt() and 0xFF
             value += (byte and 0x7F) * multiplier
             multiplier *= 128
+            bytesRead++
         } while (byte and 0x80 != 0)
         return value
     }
 
     private fun readUtf8String(buf: ByteBuffer): String {
+        if (buf.remaining() < 2) {
+            buf.position(buf.limit())
+            return ""
+        }
         val len = buf.short.toInt() and 0xFFFF
+        if (buf.remaining() < len) {
+            buf.position(buf.limit())
+            return ""
+        }
         val bytes = ByteArray(len)
         buf.get(bytes)
         return String(bytes, Charsets.UTF_8)

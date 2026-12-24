@@ -13,10 +13,10 @@ import org.melodist.model.WebDavServer
 import org.melodist.model.WebDavSongCache
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.StringReader
 import java.net.URI
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.security.SecureRandom
 import java.security.cert.X509Certificate
@@ -32,7 +32,54 @@ import javax.xml.parsers.DocumentBuilderFactory
 class WebDavService {
     companion object {
         private val XML_MEDIA_TYPE = "application/xml; charset=utf-8".toMediaType()
+        private const val MAX_SCAN_DEPTH = 32
+        private const val MAX_SCAN_DIRECTORIES = 5000
         private val clientCache = ConcurrentHashMap<String, OkHttpClient>()
+
+        internal fun decodeUriPath(raw: String): String {
+            if (!raw.contains('%')) return raw
+            val out = ByteArrayOutputStream(raw.length)
+            var i = 0
+            while (i < raw.length) {
+                if (raw[i] == '%' && i + 2 < raw.length) {
+                    val hi = Character.digit(raw[i + 1], 16)
+                    val lo = Character.digit(raw[i + 2], 16)
+                    if (hi >= 0 && lo >= 0) {
+                        out.write((hi shl 4) or lo)
+                        i += 3
+                        continue
+                    }
+                }
+                val start = i
+                i++
+                while (i < raw.length && raw[i] != '%') {
+                    i++
+                }
+                out.write(raw.substring(start, i).toByteArray(Charsets.UTF_8))
+            }
+            return out.toString(Charsets.UTF_8.name())
+        }
+
+        private fun createSecureDocumentBuilderFactory(): DocumentBuilderFactory =
+            DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = true
+                isXIncludeAware = false
+                isExpandEntityReferences = false
+                val features =
+                    listOf(
+                        "http://apache.org/xml/features/disallow-doctype-decl" to true,
+                        "http://xml.org/sax/features/external-general-entities" to false,
+                        "http://xml.org/sax/features/external-parameter-entities" to false,
+                        "http://apache.org/xml/features/nonvalidating/load-external-dtd" to false,
+                    )
+                for ((feature, value) in features) {
+                    try {
+                        setFeature(feature, value)
+                    } catch (_: Exception) {
+                        // Ignore parser implementations that do not support a specific Xerces feature flag.
+                    }
+                }
+            }
 
         private fun getClient(server: WebDavServer): OkHttpClient {
             return clientCache.computeIfAbsent(server.id) {
@@ -68,9 +115,29 @@ class WebDavService {
                 }
 
                 if (server.username.isNotBlank() || server.password.isNotBlank()) {
+                    val originUri =
+                        try {
+                            buildFullUri(server, "/")
+                        } catch (_: Exception) {
+                            null
+                        }
+                    val originPort =
+                        if (originUri != null && originUri.port != -1) {
+                            originUri.port
+                        } else if (originUri?.scheme.equals("https", ignoreCase = true)) {
+                            443
+                        } else {
+                            80
+                        }
                     builder.authenticator { _, response ->
                         if (response.request.header("Authorization") != null) {
                             return@authenticator null // 拦截重复认证尝试
+                        }
+                        val reqUrl = response.request.url
+                        if (originUri != null &&
+                            (!reqUrl.host.equals(originUri.host, ignoreCase = true) || reqUrl.port != originPort)
+                        ) {
+                            return@authenticator null // 禁止向第三方重定向域泄露 WebDAV 凭据
                         }
                         val credential = Credentials.basic(server.username, server.password)
                         response.request
@@ -127,10 +194,10 @@ class WebDavService {
             }
 
             // 路径拼接
-            val decoded = URLDecoder.decode(relativeHref, "UTF-8")
+            val decoded = decodeUriPath(relativeHref)
             val path = if (decoded.startsWith('/')) decoded else "/$decoded"
 
-            val serverBasePath = URLDecoder.decode(serverUri.path ?: "", "UTF-8").trimEnd('/')
+            val serverBasePath = decodeUriPath(serverUri.rawPath ?: "").trimEnd('/')
 
             if (serverBasePath.isNotBlank() && serverBasePath != "/") {
                 if (path.equals(serverBasePath, ignoreCase = true) ||
@@ -283,13 +350,12 @@ class WebDavService {
 
                 if (responseBody.isBlank()) return@withContext emptyList()
 
-                val factory = DocumentBuilderFactory.newInstance()
-                factory.isNamespaceAware = true
+                val factory = createSecureDocumentBuilderFactory()
                 val builder = factory.newDocumentBuilder()
                 val doc = builder.parse(InputSource(StringReader(responseBody)))
 
                 val responseNodes = doc.getElementsByTagNameNS("*", "response")
-                val reqPath = URLDecoder.decode(uri.path ?: "", "UTF-8").trimEnd('/')
+                val reqPath = decodeUriPath(uri.rawPath ?: "").trimEnd('/')
 
                 val dateFormat = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US)
 
@@ -302,12 +368,17 @@ class WebDavService {
                     val itemUri =
                         try {
                             val abs = URI(rawHref)
-                            if (abs.isAbsolute) abs else uri.resolve(rawHref)
+                            if (abs.isAbsolute) abs else uri.resolve(abs)
                         } catch (_: Exception) {
-                            uri.resolve(rawHref)
+                            try {
+                                buildFullUri(server, rawHref)
+                            } catch (e: Exception) {
+                                ApiLogger.w("WebDavService", "Skipping malformed WebDAV href: $rawHref", e)
+                                continue
+                            }
                         }
 
-                    val itemPath = URLDecoder.decode(itemUri.path ?: "", "UTF-8").trimEnd('/')
+                    val itemPath = decodeUriPath(itemUri.rawPath ?: "").trimEnd('/')
 
                     // 排除请求目录本身
                     if (itemPath.equals(reqPath, ignoreCase = true)) {
@@ -359,7 +430,7 @@ class WebDavService {
                             null
                         }
 
-                    val storeHref = URLDecoder.decode(itemUri.path ?: "", "UTF-8")
+                    val storeHref = decodeUriPath(itemUri.rawPath ?: "")
                     val finalHref = if (isDir && !storeHref.endsWith('/')) "$storeHref/" else storeHref
 
                     if (isDir) {
@@ -408,20 +479,30 @@ class WebDavService {
     ): List<WebDavSongCache> =
         withContext(Dispatchers.IO) {
             val discoveredSongs = mutableListOf<WebDavSongCache>()
-            val queue = ArrayDeque<String>()
-            queue.add(folderHref)
+            val visited = HashSet<String>()
+            val queue = ArrayDeque<Pair<String, Int>>()
+            val startKey = decodeUriPath(folderHref).trimEnd('/').lowercase(Locale.ROOT)
+            visited.add(startKey)
+            queue.add(folderHref to 0)
+            var scannedDirs = 0
 
             onProgress?.invoke("正在深度检索 WebDAV 目录树...")
 
-            while (queue.isNotEmpty()) {
-                val current = queue.removeFirst()
+            while (queue.isNotEmpty() && scannedDirs < MAX_SCAN_DIRECTORIES) {
+                val (current, depth) = queue.removeFirst()
+                scannedDirs++
                 val list = listDirectory(server, current)
 
                 for (item in list) {
                     if (isIgnoredEntry(item.name)) continue
 
                     if (item.isDirectory) {
-                        queue.add(item.href)
+                        if (depth < MAX_SCAN_DEPTH) {
+                            val dirKey = decodeUriPath(item.href).trimEnd('/').lowercase(Locale.ROOT)
+                            if (visited.add(dirKey)) {
+                                queue.add(item.href to depth + 1)
+                            }
+                        }
                     } else {
                         val (title, artist) = inferTitleArtist(item.name)
                         discoveredSongs.add(

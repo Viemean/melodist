@@ -27,7 +27,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
 ): List<QualityOption> =
     withContext(Dispatchers.IO) {
         if (songMid.isBlank()) return@withContext emptyList()
-        if (!PlaybackCredentialsManager.hasCustomCredentials) {
+        if (!PlaybackCredentialsManager.hasCustomCredentials || PlaybackCredentialsManager.isCredentialInvalid()) {
             ensureMusicKeySafe()
         }
 
@@ -248,8 +248,8 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                 )
             }
 
-            val hasVipSource = resultList.any { it.tier > AudioQualityTier.HQ && it.sizeBytes > 0 }
-            val hasVipUrl = resultList.any { it.tier > AudioQualityTier.HQ && it.isAvailable }
+            val hasVipSource = resultList.any { isVipQualityTier(it.tier) && it.sizeBytes > 0 }
+            val hasVipUrl = resultList.any { isVipQualityTier(it.tier) && it.isAvailable }
             if (PlaybackCredentialsManager.hasCustomCredentials && hasVipSource && !hasVipUrl) {
                 if (canRetryWithRenew && PlaybackCredentialsManager.canRefreshCredentials()) {
                     val current = PlaybackCredentialsManager.currentCredentials
@@ -317,7 +317,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
     forceTrial: Boolean = false,
 ): QualityResult =
     withContext(Dispatchers.IO) {
-        if (!PlaybackCredentialsManager.hasCustomCredentials) {
+        if (!PlaybackCredentialsManager.hasCustomCredentials || PlaybackCredentialsManager.isCredentialInvalid()) {
             ensureMusicKeySafe()
         }
 
@@ -430,7 +430,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium) &&
                 availableMap[AudioQualityTier.Premium] == null &&
                 meta.usesGalaxyV3StereoFallback &&
-                (preferredTier == AudioQualityTier.Premium || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
+                (preferredTier == AudioQualityTier.Premium || availableMap[preferredTier] == null || availableMap.keys.none(::isVipQualityTier))
             ) {
                 val v3Mid = meta.galaxyV3MediaMid
                 if (v3Mid != null) {
@@ -448,15 +448,15 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                 }
             }
             if (dolbyCandidates.isNotEmpty() && dolbySize > 0L &&
-                (preferredTier == AudioQualityTier.Dolby || availableMap[preferredTier] == null || availableMap.keys.none { it > AudioQualityTier.HQ })
+                (preferredTier == AudioQualityTier.Dolby || availableMap[preferredTier] == null || availableMap.keys.none(::isVipQualityTier))
             ) {
                 resolveFirstReachableDolbyUrl(vkeyEntries, keyToIndex, dolbyCandidates, meta)?.let { (entry, _) ->
                     availableMap[AudioQualityTier.Dolby] = entry
                 }
             }
 
-            val hasVipSource = sizeMap.any { it.key > AudioQualityTier.HQ && it.value > 0L }
-            val hasVipUrl = availableMap.keys.any { it > AudioQualityTier.HQ }
+            val hasVipSource = sizeMap.any { isVipQualityTier(it.key) && it.value > 0L }
+            val hasVipUrl = availableMap.keys.any(::isVipQualityTier)
             if (PlaybackCredentialsManager.hasCustomCredentials && hasVipSource && !hasVipUrl) {
                 if (canRetryWithRenew && PlaybackCredentialsManager.canRefreshCredentials()) {
                     val current = PlaybackCredentialsManager.currentCredentials
@@ -579,6 +579,22 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             ApiLogger.w("MusicApiPlayback", "getPlayUrl failed: songMid=$songMid", e)
             QualityResult(null, AudioQualityTier.Standard, "解析失败")
         }
+    }
+
+internal fun isVipQualityTier(tier: AudioQualityTier): Boolean =
+    when (tier) {
+        AudioQualityTier.Master,
+        AudioQualityTier.Dolby,
+        AudioQualityTier.DtsX,
+        AudioQualityTier.Atmos,
+        AudioQualityTier.Premium,
+        AudioQualityTier.HiRes,
+        AudioQualityTier.SQ,
+        -> true
+
+        AudioQualityTier.HQ,
+        AudioQualityTier.Standard,
+        -> false
     }
 
 private fun MusicApiService.toQualityResult(

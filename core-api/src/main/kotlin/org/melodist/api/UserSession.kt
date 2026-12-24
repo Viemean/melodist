@@ -147,6 +147,9 @@ object UserSession {
             }
         val prev = _profileFlow.value
         val isSameAccount = resolvedUin.isNotBlank() && resolvedUin == prev.uin
+        if (!isSameAccount) {
+            LoginApiService.resetAutoRefreshCooldown()
+        }
         profile =
             if (isSameAccount) {
                 prev.copy(
@@ -214,6 +217,7 @@ object UserSession {
      * 重置并清空当前登录会话数据与收藏数量缓存。
      */
     fun clear() {
+        LoginApiService.resetAutoRefreshCooldown()
         profile = UserProfile()
         _favoriteSongCount.value = null
     }

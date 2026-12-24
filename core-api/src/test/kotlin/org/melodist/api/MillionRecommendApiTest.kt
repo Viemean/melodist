@@ -171,4 +171,16 @@ class MillionRecommendApiTest {
         assertTrue(emptyResult.coverUrl.isEmpty())
         assertTrue(emptyResult.songs.isEmpty())
     }
+
+    @Test
+    fun `recommend parsers safely handle JsonNull array fields without throwing`() {
+        val nullFeedJson = """{"feed":{"code":0,"data":{"v_shelf":null}}}"""
+        assertTrue(extractFeedShelves(nullFeedJson).isEmpty())
+
+        val nullRadioJson = """{"radio":{"code":0,"data":{"tracks":null}}}"""
+        assertTrue(parseRadioTracksResponse(nullRadioJson).isEmpty())
+
+        val nullSimilarJson = """{"similar":{"code":0,"data":{"vecSong":null,"vecSongList":null,"tracks":null}}}"""
+        assertTrue(parseSimilarSongsResponse(nullSimilarJson).isEmpty())
+    }
 }

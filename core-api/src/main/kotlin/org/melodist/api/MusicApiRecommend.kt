@@ -109,23 +109,24 @@ suspend fun MusicApiService.getDailyRecommendHistory(
             val data =
                 Json
                     .parseToJsonElement(respJson)
-                    .jsonObject["req_0"]
-                    ?.jsonObject
+                    .asJsonObjectOrNull
+                    ?.get("req_0")
+                    .asJsonObjectOrNull
                     ?.get("data")
-                    ?.jsonObject
+                    .asJsonObjectOrNull
                     ?: return@withContext DailyRecommendHistoryResult()
 
             val dates =
                 data["items"]
-                    ?.jsonArray
+                    .asJsonArrayOrNull
                     ?.mapNotNull { element ->
-                        val obj = element as? JsonObject ?: return@mapNotNull null
-                        val year = obj["year"]?.jsonPrimitive?.intOrNull ?: 0
-                        val month = obj["month"]?.jsonPrimitive?.intOrNull ?: 0
-                        val day = obj["day"]?.jsonPrimitive?.intOrNull ?: 0
+                        val obj = element.asJsonObjectOrNull ?: return@mapNotNull null
+                        val year = obj["year"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+                        val month = obj["month"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+                        val day = obj["day"].asJsonPrimitiveOrNull?.intOrNull ?: 0
                         if (year <= 0 || month <= 0 || day <= 0) return@mapNotNull null
-                        val isSet = obj["bSet"]?.jsonPrimitive?.booleanOrNull ?: false
-                        val opTime = obj["optime"]?.jsonPrimitive?.longOrNull ?: 0L
+                        val isSet = obj["bSet"].asJsonPrimitiveOrNull?.booleanOrNull ?: false
+                        val opTime = obj["optime"].asJsonPrimitiveOrNull?.longOrNull ?: 0L
                         DailyRecommendHistoryDate(
                             year = year,
                             month = month,
@@ -143,9 +144,9 @@ suspend fun MusicApiService.getDailyRecommendHistory(
 
             val songs =
                 data["songlist"]
-                    ?.jsonArray
+                    .asJsonArrayOrNull
                     ?.mapNotNull { element ->
-                        val obj = element as? JsonObject ?: return@mapNotNull null
+                        val obj = element.asJsonObjectOrNull ?: return@mapNotNull null
                         val track = obj["track"] ?: obj
                         MusicApiService.parseSongFromElement(track)
                     }
@@ -188,35 +189,26 @@ suspend fun MusicApiService.getDailyRecommendDetail(): DailyRecommendResult =
 
             var dailyDisstid = 0L
             val feedJson = postGateway(feedPayload)
-            val feedRoot = Json.parseToJsonElement(feedJson).jsonObject
-            val feedObj = (feedRoot["feed"] ?: feedRoot["req_0"])?.jsonObject
-            val shelves =
-                feedObj
-                    ?.get("data")
-                    ?.jsonObject
-                    ?.get("v_shelf")
-                    ?.jsonArray
+            val shelves = extractFeedShelves(feedJson)
 
-            if (shelves != null) {
-                shelfLoop@ for (shelf in shelves) {
-                    val niches = shelf.jsonObject["v_niche"]?.jsonArray ?: continue
-                    for (niche in niches) {
-                        val cards = niche.jsonObject["v_card"]?.jsonArray ?: continue
-                        for (card in cards) {
-                            val cardObj = card.jsonObject
-                            val title =
-                                cardObj["title"]
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull
-                                    .orEmpty()
-                            if (title.contains("30首") || title.contains("每日30") || title == "每日30首") {
-                                val miscellany = cardObj["miscellany"]?.jsonObject
-                                dailyDisstid =
-                                    cardObj["id"]?.jsonPrimitive?.longOrNull?.takeIf { it > 0L }
-                                        ?: miscellany?.get("dirid")?.jsonPrimitive?.longOrNull
-                                        ?: 202L
-                                if (dailyDisstid > 0L) break@shelfLoop
-                            }
+            shelfLoop@ for (shelf in shelves) {
+                val niches = shelf.asJsonObjectOrNull?.get("v_niche").asJsonArrayOrNull ?: continue
+                for (niche in niches) {
+                    val cards = niche.asJsonObjectOrNull?.get("v_card").asJsonArrayOrNull ?: continue
+                    for (card in cards) {
+                        val cardObj = card.asJsonObjectOrNull ?: continue
+                        val title =
+                            cardObj["title"]
+                                .asJsonPrimitiveOrNull
+                                ?.contentOrNull
+                                .orEmpty()
+                        if (title.contains("30首") || title.contains("每日30") || title == "每日30首") {
+                            val miscellany = cardObj["miscellany"].asJsonObjectOrNull
+                            dailyDisstid =
+                                cardObj["id"].asJsonPrimitiveOrNull?.longOrNull?.takeIf { it > 0L }
+                                    ?: miscellany?.get("dirid").asJsonPrimitiveOrNull?.longOrNull
+                                    ?: 202L
+                            if (dailyDisstid > 0L) break@shelfLoop
                         }
                     }
                 }
@@ -238,20 +230,25 @@ suspend fun MusicApiService.getDailyRecommendDetail(): DailyRecommendResult =
                 """.trimIndent()
 
             val dissJson = postGateway(dissPayload)
-            val dissRoot = Json.parseToJsonElement(dissJson).jsonObject
-            val reqDissData = dissRoot["req_diss"]?.jsonObject?.get("data")?.jsonObject
-            val dirinfo = reqDissData?.get("dirinfo")?.jsonObject
+            val dissRoot = Json.parseToJsonElement(dissJson).asJsonObjectOrNull
+            val reqDissData =
+                dissRoot
+                    ?.get("req_diss")
+                    .asJsonObjectOrNull
+                    ?.get("data")
+                    .asJsonObjectOrNull
+            val dirinfo = reqDissData?.get("dirinfo").asJsonObjectOrNull
             val description =
                 dirinfo
                     ?.get("desc")
-                    ?.jsonPrimitive
+                    .asJsonPrimitiveOrNull
                     ?.contentOrNull
                     .orEmpty()
 
             val songArray =
                 reqDissData
                     ?.get("songlist")
-                    ?.jsonArray ?: return@withContext DailyRecommendResult(description = description)
+                    .asJsonArrayOrNull ?: return@withContext DailyRecommendResult(description = description)
 
             val songs = songArray.mapNotNull { MusicApiService.parseSongFromElement(it) }
             DailyRecommendResult(description = description, songs = songs)
@@ -310,33 +307,24 @@ suspend fun MusicApiService.getMillionRecommendDetail(): MillionRecommendResult 
             var cardCoverUrl = ""
             var cardTitle = "百万收藏"
             val feedJson = postGateway(feedPayload)
-            val feedRoot = Json.parseToJsonElement(feedJson).jsonObject
-            val feedObj = (feedRoot["feed"] ?: feedRoot["req_0"])?.jsonObject
-            val shelves =
-                feedObj
-                    ?.get("data")
-                    ?.jsonObject
-                    ?.get("v_shelf")
-                    ?.jsonArray
+            val shelves = extractFeedShelves(feedJson)
 
-            if (shelves != null) {
-                shelfLoop@ for (shelf in shelves) {
-                    val niches = shelf.jsonObject["v_niche"]?.jsonArray ?: continue
-                    for (niche in niches) {
-                        val cards = niche.jsonObject["v_card"]?.jsonArray ?: continue
-                        for (card in cards) {
-                            val cardObj = card.jsonObject
-                            val title =
-                                cardObj["title"]
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull
-                                    .orEmpty()
-                            if (title.contains("百万") || title == "百万收藏") {
-                                millionDisstid = cardObj["id"]?.jsonPrimitive?.longOrNull ?: 211111L
-                                cardCoverUrl = cardObj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                                if (title.isNotBlank()) cardTitle = title
-                                break@shelfLoop
-                            }
+            shelfLoop@ for (shelf in shelves) {
+                val niches = shelf.asJsonObjectOrNull?.get("v_niche").asJsonArrayOrNull ?: continue
+                for (niche in niches) {
+                    val cards = niche.asJsonObjectOrNull?.get("v_card").asJsonArrayOrNull ?: continue
+                    for (card in cards) {
+                        val cardObj = card.asJsonObjectOrNull ?: continue
+                        val title =
+                            cardObj["title"]
+                                .asJsonPrimitiveOrNull
+                                ?.contentOrNull
+                                .orEmpty()
+                        if (title.contains("百万") || title == "百万收藏") {
+                            millionDisstid = cardObj["id"].asJsonPrimitiveOrNull?.longOrNull ?: 211111L
+                            cardCoverUrl = cardObj["cover"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                            if (title.isNotBlank()) cardTitle = title
+                            break@shelfLoop
                         }
                     }
                 }
@@ -360,20 +348,25 @@ suspend fun MusicApiService.getMillionRecommendDetail(): MillionRecommendResult 
                 """.trimIndent()
 
             val dissJson = postGateway(dissPayload)
-            val dissRoot = Json.parseToJsonElement(dissJson).jsonObject
-            val reqDissData = dissRoot["req_diss"]?.jsonObject?.get("data")?.jsonObject
-            val dirinfo = reqDissData?.get("dirinfo")?.jsonObject
+            val dissRoot = Json.parseToJsonElement(dissJson).asJsonObjectOrNull
+            val reqDissData =
+                dissRoot
+                    ?.get("req_diss")
+                    .asJsonObjectOrNull
+                    ?.get("data")
+                    .asJsonObjectOrNull
+            val dirinfo = reqDissData?.get("dirinfo").asJsonObjectOrNull
             val description =
                 dirinfo
                     ?.get("desc")
-                    ?.jsonPrimitive
+                    .asJsonPrimitiveOrNull
                     ?.contentOrNull
                     .orEmpty()
                     .ifBlank { "每一首歌曲都超过百万收藏 · 每日更新" }
             val coverUrl =
                 dirinfo
                     ?.get("picurl")
-                    ?.jsonPrimitive
+                    .asJsonPrimitiveOrNull
                     ?.contentOrNull
                     ?.takeIf { it.isNotBlank() }
                     ?: cardCoverUrl
@@ -381,12 +374,12 @@ suspend fun MusicApiService.getMillionRecommendDetail(): MillionRecommendResult 
             val totalSongNum =
                 reqDissData
                     ?.get("total_song_num")
-                    ?.jsonPrimitive
+                    .asJsonPrimitiveOrNull
                     ?.intOrNull
-                    ?: dirinfo?.get("songnum")?.jsonPrimitive?.intOrNull
+                    ?: dirinfo?.get("songnum").asJsonPrimitiveOrNull?.intOrNull
                     ?: 50
 
-            val songArray = reqDissData?.get("songlist")?.jsonArray
+            val songArray = reqDissData?.get("songlist").asJsonArrayOrNull
             val songs = songArray?.mapNotNull { MusicApiService.parseSongFromElement(it) }.orEmpty()
 
             MillionRecommendResult(
@@ -504,15 +497,7 @@ private suspend fun MusicApiService.fetchRadioTracks(
             }.toString()
 
         val respJson = postGateway(payload)
-        val root = Json.parseToJsonElement(respJson).jsonObject
-        val tracks =
-            root["radio"]
-                ?.jsonObject
-                ?.get("data")
-                ?.jsonObject
-                ?.get("tracks")
-                ?.jsonArray ?: return emptyList()
-        tracks.mapNotNull { MusicApiService.parseSongFromElement(it) }
+        parseRadioTracksResponse(respJson)
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         ApiLogger.w("MusicApiRecommend", "fetchRadioTracks failed: scene=$scene, seeds=$seedSongIds", e)
@@ -726,14 +711,15 @@ suspend fun MusicApiService.getTrackInfoBatch(songIds: List<Long>): List<Song> =
 
         try {
             val respJson = postGateway(payload)
-            val root = Json.parseToJsonElement(respJson).jsonObject
+            val root = Json.parseToJsonElement(respJson).asJsonObjectOrNull
             val tracks =
-                root["req_0"]
-                    ?.jsonObject
+                root
+                    ?.get("req_0")
+                    .asJsonObjectOrNull
                     ?.get("data")
-                    ?.jsonObject
+                    .asJsonObjectOrNull
                     ?.get("tracks")
-                    ?.jsonArray ?: return@withContext emptyList()
+                    .asJsonArrayOrNull ?: return@withContext emptyList()
 
             tracks.mapNotNull { MusicApiService.parseSongFromElement(it) }
         } catch (e: Exception) {
@@ -777,38 +763,32 @@ suspend fun MusicApiService.getRecommendFeed(
 
         try {
             val respJson = postGateway(payload)
-            val root = Json.parseToJsonElement(respJson).jsonObject
-            val shelvesArray =
-                root["feed"]
-                    ?.jsonObject
-                    ?.get("data")
-                    ?.jsonObject
-                    ?.get("v_shelf")
-                    ?.jsonArray ?: return@withContext emptyList()
+            val shelvesArray = extractFeedShelves(respJson)
+            if (shelvesArray.isEmpty()) return@withContext emptyList()
 
             val shelves = mutableListOf<RecommendShelf>()
             for (shelfElem in shelvesArray) {
-                val shelfObj = shelfElem.jsonObject
-                val rawTemplate = shelfObj["title_template"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val titleContent = shelfObj["title_content"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                val group = shelfObj["group"]?.jsonPrimitive?.intOrNull ?: 0
-                val style = shelfObj["style"]?.jsonPrimitive?.intOrNull ?: 0
+                val shelfObj = shelfElem.asJsonObjectOrNull ?: continue
+                val rawTemplate = shelfObj["title_template"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                val titleContent = shelfObj["title_content"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                val group = shelfObj["group"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+                val style = shelfObj["style"].asJsonPrimitiveOrNull?.intOrNull ?: 0
 
-                val moreObj = shelfObj["more"]?.jsonObject
+                val moreObj = shelfObj["more"].asJsonObjectOrNull
                 val moreTitle =
                     moreObj
                         ?.get("title")
-                        ?.jsonPrimitive
+                        .asJsonPrimitiveOrNull
                         ?.contentOrNull
                         .orEmpty()
                 val moreId =
                     moreObj
                         ?.get("id")
-                        ?.jsonPrimitive
+                        .asJsonPrimitiveOrNull
                         ?.contentOrNull
                         .orEmpty()
 
-                var title = shelfObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                var title = shelfObj["title"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
                 if (rawTemplate.isNotBlank()) {
                     title =
                         if (titleContent.isNotBlank()) {
@@ -838,18 +818,18 @@ suspend fun MusicApiService.getRecommendFeed(
                     continue
                 }
 
-                val niches = shelfObj["v_niche"]?.jsonArray ?: continue
+                val niches = shelfObj["v_niche"].asJsonArrayOrNull ?: continue
                 val cardSongsFallback = mutableListOf<Song>()
                 val songIds = mutableListOf<Long>()
 
                 for (niche in niches) {
-                    val cards = niche.jsonObject["v_card"]?.jsonArray ?: continue
+                    val cards = niche.asJsonObjectOrNull?.get("v_card").asJsonArrayOrNull ?: continue
                     for (cardElem in cards) {
-                        val cardObj = cardElem.jsonObject
-                        val id = cardObj["id"]?.jsonPrimitive?.longOrNull ?: 0L
-                        val cardTitle = cardObj["title"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val cardSubtitle = cardObj["subtitle"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                        val cardCover = cardObj["cover"]?.jsonPrimitive?.contentOrNull.orEmpty()
+                        val cardObj = cardElem.asJsonObjectOrNull ?: continue
+                        val id = cardObj["id"].asJsonPrimitiveOrNull?.longOrNull ?: 0L
+                        val cardTitle = cardObj["title"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                        val cardSubtitle = cardObj["subtitle"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                        val cardCover = cardObj["cover"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
 
                         if (id > 0L) {
                             songIds.add(id)
@@ -969,15 +949,16 @@ suspend fun MusicApiService.getSimilarSongs(
                     }
                     """.trimIndent()
                 val detailResp = postGateway(detailPayload)
-                val detailRoot = Json.parseToJsonElement(detailResp).jsonObject
+                val detailRoot = Json.parseToJsonElement(detailResp).asJsonObjectOrNull
                 val trackObj =
-                    detailRoot["songinfo"]
-                        ?.jsonObject
+                    detailRoot
+                        ?.get("songinfo")
+                        .asJsonObjectOrNull
                         ?.get("data")
-                        ?.jsonObject
+                        .asJsonObjectOrNull
                         ?.get("track_info")
-                        ?.jsonObject
-                targetSongId = trackObj?.get("id")?.jsonPrimitive?.longOrNull ?: 0L
+                        .asJsonObjectOrNull
+                targetSongId = trackObj?.get("id").asJsonPrimitiveOrNull?.longOrNull ?: 0L
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ApiLogger.w("MusicApiRecommend", "resolve songId from songMid failed: $songMid", e)
@@ -1013,18 +994,7 @@ suspend fun MusicApiService.getSimilarSongs(
                 """.trimIndent()
 
             val respJson = postGateway(payload)
-            val root = Json.parseToJsonElement(respJson).jsonObject
-            val dataObj = root["similar"]?.jsonObject?.get("data")?.jsonObject
-            val vecSongs =
-                dataObj?.get("vecSong")?.jsonArray
-                    ?: dataObj?.get("vecSongList")?.jsonArray
-                    ?: dataObj?.get("tracks")?.jsonArray
-                    ?: return@withContext emptyList()
-
-            val parsedSongs =
-                vecSongs.mapNotNull { item ->
-                    MusicApiService.parseSongFromElement(item)
-                }
+            val parsedSongs = parseSimilarSongsResponse(respJson)
             if (parsedSongs.isNotEmpty()) {
                 similarSongsMemoryCache[targetSongId] = Pair(System.currentTimeMillis(), parsedSongs)
             }
@@ -1035,3 +1005,32 @@ suspend fun MusicApiService.getSimilarSongs(
             emptyList()
         }
     }
+
+internal fun extractFeedShelves(feedJson: String): List<JsonElement> {
+    val feedRoot = Json.parseToJsonElement(feedJson).asJsonObjectOrNull ?: return emptyList()
+    val feedObj = (feedRoot["feed"] ?: feedRoot["req_0"]).asJsonObjectOrNull ?: return emptyList()
+    return feedObj["data"].asJsonObjectOrNull?.get("v_shelf").asJsonArrayOrNull ?: emptyList()
+}
+
+internal fun parseRadioTracksResponse(respJson: String): List<Song> {
+    val root = Json.parseToJsonElement(respJson).asJsonObjectOrNull ?: return emptyList()
+    val tracks =
+        root["radio"]
+            .asJsonObjectOrNull
+            ?.get("data")
+            .asJsonObjectOrNull
+            ?.get("tracks")
+            .asJsonArrayOrNull ?: return emptyList()
+    return tracks.mapNotNull { MusicApiService.parseSongFromElement(it) }
+}
+
+internal fun parseSimilarSongsResponse(respJson: String): List<Song> {
+    val root = Json.parseToJsonElement(respJson).asJsonObjectOrNull ?: return emptyList()
+    val dataObj = root["similar"].asJsonObjectOrNull?.get("data").asJsonObjectOrNull ?: return emptyList()
+    val vecSongs =
+        dataObj["vecSong"].asJsonArrayOrNull
+            ?: dataObj["vecSongList"].asJsonArrayOrNull
+            ?: dataObj["tracks"].asJsonArrayOrNull
+            ?: return emptyList()
+    return vecSongs.mapNotNull { item -> MusicApiService.parseSongFromElement(item) }
+}

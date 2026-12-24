@@ -469,7 +469,7 @@ suspend fun MusicApiService.getRecentSongs(updateTime: Long = 0L): RecentHistory
                         authst = getEffectiveAuthst(),
                     ),
                 )
-            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+            if (hasAuthExpiredCode(resp, "req_recent") && forceRefreshMusicKeySafe()) {
                 resp =
                     postGateway(
                         buildGetRecentHistoryPayload(
@@ -505,7 +505,7 @@ suspend fun MusicApiService.getRecentAlbums(updateTime: Long = 0L): RecentHistor
                         authst = getEffectiveAuthst(),
                     ),
                 )
-            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+            if (hasAuthExpiredCode(resp, "req_recent") && forceRefreshMusicKeySafe()) {
                 resp =
                     postGateway(
                         buildGetRecentHistoryPayload(
@@ -541,7 +541,7 @@ suspend fun MusicApiService.getRecentPlaylists(updateTime: Long = 0L): RecentHis
                         authst = getEffectiveAuthst(),
                     ),
                 )
-            if (hasAuthExpiredCode(resp, "recent_history") && forceRefreshMusicKeySafe()) {
+            if (hasAuthExpiredCode(resp, "req_recent") && forceRefreshMusicKeySafe()) {
                 resp =
                     postGateway(
                         buildGetRecentHistoryPayload(

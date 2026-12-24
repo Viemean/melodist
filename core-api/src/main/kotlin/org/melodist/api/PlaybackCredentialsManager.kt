@@ -136,33 +136,35 @@ object PlaybackCredentialsManager {
             "tmeLoginType",
         )
 
+    private fun activeValidCredentials(): PlaybackCredentials? = _credentialsFlow.value?.takeUnless { isCredentialInvalid(it) }
+
     /**
      * 获取当前生效的播放鉴权 UIN 标识。
      *
-     * @return 优先返回自定义凭证中的 UIN；不存在时返回用户登录会话 UIN，未登录返回 `"0"`
+     * @return 优先返回有效自定义凭证中的 UIN；不存在或已失效时返回用户登录会话 UIN，未登录返回 `"0"`
      */
     fun getActiveUin(): String {
-        val customUin = _credentialsFlow.value?.uin
+        val customUin = activeValidCredentials()?.uin
         return if (!customUin.isNullOrBlank()) customUin else UserSession.profile.uin.ifBlank { "0" }
     }
 
     /**
      * 获取当前生效的播放鉴权密钥 (musicKey)。
      *
-     * @return 优先返回自定义凭证中的 musicKey；不存在时回退使用用户当前会话密钥
+     * @return 优先返回有效自定义凭证中的 musicKey；不存在或已失效时回退使用用户当前会话密钥
      */
     fun getActiveAuthst(): String {
-        val customKey = _credentialsFlow.value?.musicKey
+        val customKey = activeValidCredentials()?.musicKey
         return if (!customKey.isNullOrBlank()) customKey else UserSession.profile.musicKey
     }
 
     /**
      * 获取当前生效的用于播放请求的 HTTP Cookie 头格式字符串。
      *
-     * @return 优先组装自定义凭证 Cookie；不存在时回退使用当前登录会话 Cookie 头
+     * @return 优先组装有效自定义凭证 Cookie；不存在或已失效时回退使用当前登录会话 Cookie 头
      */
     fun getActiveCookieHeader(): String {
-        val custom = _credentialsFlow.value
+        val custom = activeValidCredentials()
         return if (custom != null && custom.cookies.isNotEmpty()) {
             custom.cookies.entries.joinToString("; ") { "${it.key}=${it.value}" }
         } else {
@@ -441,8 +443,10 @@ object PlaybackCredentialsManager {
         password: String? = null,
     ): PlaybackCredentials {
         val bytes = decodeTokenBytes(tokenText)
-        require(bytes.size >= 3 + 12 + 16 && bytes[0] == MAGIC_HEADER) { "无效的播放凭证格式" }
+        require(bytes.size >= 3 && bytes[0] == MAGIC_HEADER) { "无效的播放凭证格式" }
         val isProtected = bytes[2] == FLAG_PASSWORD_PROTECTED
+        val minSize = 3 + (if (isProtected) 16 else 0) + 12 + 16
+        require(bytes.size >= minSize) { "无效的播放凭证格式" }
         val bb = ByteBuffer.wrap(bytes)
         bb.get()
         bb.get()
@@ -525,30 +529,41 @@ object PlaybackCredentialsManager {
 
     private fun compressDeflate(input: ByteArray): ByteArray {
         val deflater = Deflater(Deflater.BEST_COMPRESSION)
-        deflater.setInput(input)
-        deflater.finish()
-        val baos = ByteArrayOutputStream(input.size)
-        val buffer = ByteArray(512)
-        while (!deflater.finished()) {
-            val count = deflater.deflate(buffer)
-            baos.write(buffer, 0, count)
+        return try {
+            deflater.setInput(input)
+            deflater.finish()
+            val baos = ByteArrayOutputStream(input.size)
+            val buffer = ByteArray(512)
+            while (!deflater.finished()) {
+                val count = deflater.deflate(buffer)
+                baos.write(buffer, 0, count)
+            }
+            baos.toByteArray()
+        } finally {
+            deflater.end()
         }
-        deflater.end()
-        return baos.toByteArray()
     }
 
     private fun decompressDeflate(input: ByteArray): ByteArray {
         val inflater = Inflater()
-        inflater.setInput(input)
-        val baos = ByteArrayOutputStream(input.size * 2)
-        val buffer = ByteArray(512)
-        while (!inflater.finished()) {
-            val count = inflater.inflate(buffer)
-            if (count == 0 && inflater.needsInput()) break
-            baos.write(buffer, 0, count)
+        return try {
+            inflater.setInput(input)
+            val baos = ByteArrayOutputStream(input.size * 2)
+            val buffer = ByteArray(512)
+            while (!inflater.finished()) {
+                val count = inflater.inflate(buffer)
+                if (count == 0) {
+                    if (inflater.needsDictionary()) {
+                        throw IllegalArgumentException("凭据数据已损坏")
+                    }
+                    if (inflater.needsInput()) break
+                }
+                baos.write(buffer, 0, count)
+            }
+            baos.toByteArray()
+        } finally {
+            inflater.end()
         }
-        inflater.end()
-        return baos.toByteArray()
     }
 
     /**

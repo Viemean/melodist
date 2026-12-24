@@ -163,37 +163,41 @@ object AudioMetadataParser {
                 val limit = blockEnd.coerceAtMost(bytes.size)
                 if (blockStart + 4 <= limit) {
                     val vendorLen = readInt32LE(bytes, blockStart)
-                    var pos = blockStart + 4 + vendorLen
-                    if (pos + 4 <= limit) {
-                        val commentCount = readInt32LE(bytes, pos)
-                        pos += 4
-                        for (i in 0 until commentCount) {
-                            if (pos + 4 > limit) break
-                            val commentLen = readInt32LE(bytes, pos)
+                    if (vendorLen >= 0 && vendorLen <= limit - (blockStart + 4)) {
+                        var pos = blockStart + 4 + vendorLen
+                        if (pos + 4 <= limit) {
+                            val commentCount = readInt32LE(bytes, pos)
                             pos += 4
-                            if (pos + commentLen > limit) break
-                            val commentStr = String(bytes, pos, commentLen, Charsets.UTF_8)
-                            pos += commentLen
+                            if (commentCount > 0) {
+                                for (i in 0 until commentCount) {
+                                    if (pos + 4 > limit) break
+                                    val commentLen = readInt32LE(bytes, pos)
+                                    pos += 4
+                                    if (commentLen < 0 || commentLen > limit - pos) break
+                                    val commentStr = String(bytes, pos, commentLen, Charsets.UTF_8)
+                                    pos += commentLen
 
-                            val eqIdx = commentStr.indexOf('=')
-                            if (eqIdx > 0) {
-                                val key = commentStr.substring(0, eqIdx).trim().uppercase()
-                                val value = commentStr.substring(eqIdx + 1).trim()
-                                when (key) {
-                                    "TITLE" -> {
-                                        if (title.isNullOrBlank()) title = value
-                                    }
+                                    val eqIdx = commentStr.indexOf('=')
+                                    if (eqIdx > 0) {
+                                        val key = commentStr.substring(0, eqIdx).trim().uppercase()
+                                        val value = commentStr.substring(eqIdx + 1).trim()
+                                        when (key) {
+                                            "TITLE" -> {
+                                                if (title.isNullOrBlank()) title = value
+                                            }
 
-                                    "ARTIST" -> {
-                                        if (artist.isNullOrBlank()) artist = value
-                                    }
+                                            "ARTIST" -> {
+                                                if (artist.isNullOrBlank()) artist = value
+                                            }
 
-                                    "ALBUM" -> {
-                                        if (album.isNullOrBlank()) album = value
-                                    }
+                                            "ALBUM" -> {
+                                                if (album.isNullOrBlank()) album = value
+                                            }
 
-                                    "LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS" -> {
-                                        if (lyrics.isNullOrBlank()) lyrics = value
+                                            "LYRICS", "UNSYNCEDLYRICS", "SYNCEDLYRICS" -> {
+                                                if (lyrics.isNullOrBlank()) lyrics = value
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -206,18 +210,20 @@ object AudioMetadataParser {
                     pos += 4 // skip picture type
                     val mimeLen = readInt32BE(bytes, pos)
                     pos += 4
-                    if (pos + mimeLen + 4 <= bytes.size) {
+                    if (mimeLen >= 0 && mimeLen <= bytes.size - pos - 4) {
                         pos += mimeLen
                         val descLen = readInt32BE(bytes, pos)
                         pos += 4
-                        pos += descLen + 16 // skip description + width(4) + height(4) + depth(4) + colors(4)
-                        if (pos + 4 <= bytes.size) {
+                        if (descLen >= 0 && descLen <= bytes.size - pos - 20) {
+                            pos += descLen + 16 // skip description + width(4) + height(4) + depth(4) + colors(4)
                             val dataLen = readInt32BE(bytes, pos)
                             pos += 4
-                            picOffset = pos.toLong()
-                            picLen = dataLen.toLong()
-                            if (pos + dataLen <= bytes.size && dataLen > 0) {
-                                picBytes = bytes.copyOfRange(pos, pos + dataLen)
+                            if (dataLen > 0) {
+                                picOffset = pos.toLong()
+                                picLen = dataLen.toLong()
+                                if (dataLen <= bytes.size - pos) {
+                                    picBytes = bytes.copyOfRange(pos, pos + dataLen)
+                                }
                             }
                         }
                     }
@@ -282,7 +288,8 @@ object AudioMetadataParser {
             pos += 10
             if (frameSize <= 0) continue
 
-            val frameDataLimit = (pos + frameSize).coerceAtMost(bytes.size)
+            val safeFrameSize = frameSize.coerceAtMost(bytes.size - pos)
+            val frameDataLimit = pos + safeFrameSize
             if (pos < frameDataLimit) {
                 when (frameId) {
                     "TIT2" -> {
@@ -335,7 +342,7 @@ object AudioMetadataParser {
                                 val remainingInFile = frameSize - (cursor - pos)
                                 picOffset = cursor.toLong()
                                 picLen = remainingInFile.toLong()
-                                if (cursor + remainingInFile <= bytes.size && remainingInFile > 0) {
+                                if (remainingInFile > 0 && remainingInFile <= bytes.size - cursor) {
                                     picBytes = bytes.copyOfRange(cursor, cursor + remainingInFile)
                                 }
                             }
@@ -344,6 +351,7 @@ object AudioMetadataParser {
                 }
             }
 
+            if (frameSize > totalLimit - pos) break
             pos += frameSize
         }
 
@@ -516,7 +524,7 @@ object AudioMetadataParser {
             return ParsedAudioMetadata()
         }
 
-        val payloadStart = stsdIdx + 12
+        val payloadStart = stsdIdx + 8
         if (payloadStart + 4 > bytes.size) return ParsedAudioMetadata()
         val entryCount = readInt32(bytes, payloadStart)
         if (entryCount < 1) return ParsedAudioMetadata()

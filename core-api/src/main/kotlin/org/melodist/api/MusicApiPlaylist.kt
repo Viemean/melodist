@@ -462,6 +462,7 @@ suspend fun MusicApiService.getPlaylistDetail(
                         isFav = false,
                         picUrl = picUrl,
                         description = desc,
+                        ownerUin = ownerUin,
                     )
                 PlaylistDetailResult(playlist = playlist, songs = songs, totalSongNum = totalSongNum)
             } catch (e: Exception) {
@@ -556,6 +557,7 @@ suspend fun MusicApiService.getPlaylistDetail(
                         tags = tags,
                         playCount = playCount,
                         favCount = favCount,
+                        ownerUin = ownerUin,
                     )
 
                 PlaylistDetailResult(

@@ -32,6 +32,10 @@ class LoginApiService(
         @Volatile
         private var lastAutoRefreshFailureMs: Long = 0L
 
+        internal fun resetAutoRefreshCooldown() {
+            lastAutoRefreshFailureMs = 0L
+        }
+
         /**
          * 将登录或续期响应中的长效刷新凭据与生命周期时间戳写入 Cookie 集合。
          */

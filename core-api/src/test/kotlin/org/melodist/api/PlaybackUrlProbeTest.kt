@@ -365,4 +365,17 @@ class PlaybackUrlProbeTest {
         )
         assertEquals(now + (80400L - 60L) * 1000L, sq.expiresAtMs)
     }
+
+    @Test
+    fun `isVipQualityTier matches lossless and spatial tiers only`() {
+        assertTrue(isVipQualityTier(AudioQualityTier.Master))
+        assertTrue(isVipQualityTier(AudioQualityTier.Dolby))
+        assertTrue(isVipQualityTier(AudioQualityTier.DtsX))
+        assertTrue(isVipQualityTier(AudioQualityTier.Atmos))
+        assertTrue(isVipQualityTier(AudioQualityTier.Premium))
+        assertTrue(isVipQualityTier(AudioQualityTier.HiRes))
+        assertTrue(isVipQualityTier(AudioQualityTier.SQ))
+        assertFalse(isVipQualityTier(AudioQualityTier.HQ))
+        assertFalse(isVipQualityTier(AudioQualityTier.Standard))
+    }
 }

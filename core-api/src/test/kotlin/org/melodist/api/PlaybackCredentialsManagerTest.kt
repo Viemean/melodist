@@ -267,4 +267,54 @@ class PlaybackCredentialsManagerTest {
         }
         assertEquals(PlaybackVipTier.SVIP, PlaybackCredentialsManager.effectiveVipTierFlow.value)
     }
+
+    @Test
+    fun `test getActive helpers fall back to UserSession when custom credentials are revoked or expired`() {
+        UserSession.profile =
+            UserProfile(
+                uin = "77777",
+                musicKey = "SESSION_KEY",
+                cookies = mapOf("qm_keyst" to "SESSION_KEY"),
+            )
+        val creds =
+            PlaybackCredentials(
+                uin = "99999",
+                musicKey = "CUSTOM_KEY",
+                cookies = mapOf("qm_keyst" to "CUSTOM_KEY"),
+                isVip = true,
+                vipExpireAt = "2099-01-01",
+            )
+        PlaybackCredentialsManager.setCredentials(creds)
+        assertEquals("99999", PlaybackCredentialsManager.getActiveUin())
+        assertEquals("CUSTOM_KEY", PlaybackCredentialsManager.getActiveAuthst())
+        assertEquals("qm_keyst=CUSTOM_KEY", PlaybackCredentialsManager.getActiveCookieHeader())
+
+        PlaybackCredentialsManager.markCredentialsRevoked()
+        assertEquals("77777", PlaybackCredentialsManager.getActiveUin())
+        assertEquals("SESSION_KEY", PlaybackCredentialsManager.getActiveAuthst())
+        assertEquals("qm_keyst=SESSION_KEY", PlaybackCredentialsManager.getActiveCookieHeader())
+
+        PlaybackCredentialsManager.setCredentials(
+            creds.copy(isRevoked = false, vipExpireAt = "2020-01-01", expireTimestamp = 1577836800000L),
+        )
+        assertEquals("77777", PlaybackCredentialsManager.getActiveUin())
+        assertEquals("SESSION_KEY", PlaybackCredentialsManager.getActiveAuthst())
+        assertEquals("qm_keyst=SESSION_KEY", PlaybackCredentialsManager.getActiveCookieHeader())
+    }
+
+    @Test
+    fun `test truncated password-protected token throws IllegalArgumentException`() {
+        val raw = ByteArray(35)
+        raw[0] = 0x4D
+        raw[1] = 0x01
+        raw[2] = 0x01
+        val token =
+            java.util.Base64
+                .getUrlEncoder()
+                .withoutPadding()
+                .encodeToString(raw)
+        assertThrows<IllegalArgumentException> {
+            PlaybackCredentialsManager.importToken(token, password = "secret")
+        }
+    }
 }

@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -94,7 +96,8 @@ internal fun LoginApiService.pollOfficialAppQrStatusImpl(identifier: String): Po
     val current = session.resultRef.get()
     if (current.status == QrStatus.Success ||
         current.status == QrStatus.Expired ||
-        current.status == QrStatus.Canceled
+        current.status == QrStatus.Canceled ||
+        current.status == QrStatus.Error
     ) {
         officialAppSessions.remove(identifier)
         session.close()
@@ -189,6 +192,7 @@ private suspend fun LoginApiService.exchangeOfficialAppLogin(
                 true
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             ApiLogger.e("LoginApiService", "exchangeOfficialAppLogin exception", e)
             false
         }
@@ -494,12 +498,18 @@ internal class OfficialAppLoginSession(
     private val client: OkHttpClient,
     private val onExchange: suspend (String, String, String) -> Boolean,
 ) {
+    companion object {
+        private const val MAX_RECONNECT_ATTEMPTS = 5
+    }
+
     val resultRef = AtomicReference(PollResult(QrStatus.Waiting, "等待手机 QQ 音乐扫码..."))
+
+    private val stateLock = Any()
 
     @Volatile
     private var webSocket: WebSocket? = null
     private val isClosed = AtomicBoolean(false)
-    private val sessionScope = CoroutineScope(Dispatchers.IO)
+    private val sessionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     @Volatile
     private var pingJob: Job? = null
@@ -513,6 +523,11 @@ internal class OfficialAppLoginSession(
     @Volatile
     private var reconnectAttempts: Int = 0
 
+    private fun isActiveSocket(ws: WebSocket): Boolean =
+        synchronized(stateLock) {
+            !isClosed.get() && webSocket === ws
+        }
+
     fun start() {
         connect(null)
     }
@@ -521,9 +536,9 @@ internal class OfficialAppLoginSession(
         pingJob?.cancel()
         pingJob =
             sessionScope.launch {
-                while (isActive && !isClosed.get() && webSocket === activeSocket) {
+                while (isActive && isActiveSocket(activeSocket)) {
                     delay(25_000L)
-                    if (!isClosed.get() && webSocket === activeSocket) {
+                    if (isActiveSocket(activeSocket)) {
                         activeSocket.send(MqttProtocol.buildPingReqPacket().toByteString())
                     }
                 }
@@ -531,8 +546,17 @@ internal class OfficialAppLoginSession(
     }
 
     private fun scheduleReconnect() {
-        if (isClosed.get()) return
-        val attempt = reconnectAttempts++
+        val attempt =
+            synchronized(stateLock) {
+                if (isClosed.get()) return
+                reconnectAttempts++
+            }
+        if (attempt >= MAX_RECONNECT_ATTEMPTS) {
+            ApiLogger.w("LoginApiService", "OfficialApp WebSocket reconnect limit reached ($MAX_RECONNECT_ATTEMPTS), closing session")
+            resultRef.set(PollResult(QrStatus.Error, "连接已断开，请刷新二维码"))
+            close()
+            return
+        }
         val delayMs =
             when (attempt) {
                 0 -> 150L
@@ -551,8 +575,6 @@ internal class OfficialAppLoginSession(
     }
 
     private fun connect(serverReference: String?) {
-        if (isClosed.get()) return
-        lastServerReference = serverReference
         val path = if (serverReference.isNullOrBlank()) "" else "/$serverReference"
         val request =
             Request
@@ -566,109 +588,118 @@ internal class OfficialAppLoginSession(
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36",
                 ).build()
 
-        lateinit var currentSocket: WebSocket
-        currentSocket =
-            client.newWebSocket(
-                request,
-                object : WebSocketListener() {
-                    override fun onOpen(
-                        webSocket: WebSocket,
-                        response: Response,
-                    ) {
-                        if (isClosed.get() || this@OfficialAppLoginSession.webSocket !== webSocket) return
-                        val clientId = "${System.currentTimeMillis()}${Random.nextInt(1000, 9999)}"
-                        val connectPacket =
-                            MqttProtocol.buildConnectPacket(
-                                clientId = clientId,
-                                authMethod = "pass",
-                                userProperties =
-                                    listOf(
-                                        "tmeAppID" to "qqmusic",
-                                        "business" to "management",
-                                        "hashTag" to qrcodeId,
-                                        "clientTag" to "management.user",
-                                        "userID" to qrcodeId,
-                                    ),
-                            )
-                        webSocket.send(connectPacket.toByteString())
-                    }
+        val listener =
+            object : WebSocketListener() {
+                override fun onOpen(
+                    webSocket: WebSocket,
+                    response: Response,
+                ) {
+                    if (!isActiveSocket(webSocket)) return
+                    val clientId = "${System.currentTimeMillis()}${Random.nextInt(1000, 9999)}"
+                    val connectPacket =
+                        MqttProtocol.buildConnectPacket(
+                            clientId = clientId,
+                            authMethod = "pass",
+                            userProperties =
+                                listOf(
+                                    "tmeAppID" to "qqmusic",
+                                    "business" to "management",
+                                    "hashTag" to qrcodeId,
+                                    "clientTag" to "management.user",
+                                    "userID" to qrcodeId,
+                                ),
+                        )
+                    webSocket.send(connectPacket.toByteString())
+                }
 
-                    override fun onMessage(
-                        webSocket: WebSocket,
-                        bytes: ByteString,
-                    ) {
-                        if (isClosed.get() || this@OfficialAppLoginSession.webSocket !== webSocket) return
-                        val msg = MqttProtocol.parsePacket(bytes.toByteArray()) ?: return
-                        when {
-                            msg.serverReference != null -> {
-                                ApiLogger.i("LoginApiService", "OfficialApp MQTT redirect -> ${msg.serverReference}")
-                                webSocket.close(1000, "redirect")
-                                connect(msg.serverReference)
-                            }
+                override fun onMessage(
+                    webSocket: WebSocket,
+                    bytes: ByteString,
+                ) {
+                    if (!isActiveSocket(webSocket)) return
+                    val msg =
+                        try {
+                            MqttProtocol.parsePacket(bytes.toByteArray())
+                        } catch (e: Exception) {
+                            ApiLogger.w("LoginApiService", "OfficialApp MQTT packet parse failed", e)
+                            null
+                        } ?: return
+                    when {
+                        msg.serverReference != null -> {
+                            ApiLogger.i("LoginApiService", "OfficialApp MQTT redirect -> ${msg.serverReference}")
+                            connect(msg.serverReference)
+                        }
 
-                            msg.type == 0x20.toByte() -> {
-                                if (msg.reasonCode != 0) {
-                                    ApiLogger.w("LoginApiService", "OfficialApp MQTT CONNACK rejected: reason=${msg.reasonCode}")
-                                    scheduleReconnect()
-                                    return
-                                }
-                                reconnectAttempts = 0
-                                startPingLoop(webSocket)
-                                val subPacket =
-                                    MqttProtocol.buildSubscribePacket(
-                                        packetId = 1,
-                                        topic = "management.qrcode_login/$qrcodeId",
-                                        userProperties =
-                                            listOf(
-                                                "authorization" to "tmelogin",
-                                                "pubsub" to "unicast",
-                                            ),
-                                    )
-                                webSocket.send(subPacket.toByteString())
-                            }
-
-                            msg.type == (0x90).toByte() -> {
-                                resultRef.set(PollResult(QrStatus.Waiting, "请使用手机 QQ 音乐扫码"))
-                            }
-
-                            msg.type == (0xE0).toByte() -> {
-                                ApiLogger.w("LoginApiService", "OfficialApp MQTT DISCONNECT: reason=${msg.reasonCode}")
+                        msg.type == 0x20.toByte() -> {
+                            if (msg.reasonCode != 0) {
+                                ApiLogger.w("LoginApiService", "OfficialApp MQTT CONNACK rejected: reason=${msg.reasonCode}")
                                 scheduleReconnect()
+                                return
                             }
-
-                            msg.payload != null -> {
-                                msg.packetId?.let { pid ->
-                                    webSocket.send(MqttProtocol.buildPubAckPacket(pid).toByteString())
-                                }
-                                handleEvent(msg.userProperties["type"].orEmpty(), msg.payload)
-                            }
+                            reconnectAttempts = 0
+                            startPingLoop(webSocket)
+                            val subPacket =
+                                MqttProtocol.buildSubscribePacket(
+                                    packetId = 1,
+                                    topic = "management.qrcode_login/$qrcodeId",
+                                    userProperties =
+                                        listOf(
+                                            "authorization" to "tmelogin",
+                                            "pubsub" to "unicast",
+                                        ),
+                                )
+                            webSocket.send(subPacket.toByteString())
                         }
-                    }
 
-                    override fun onClosed(
-                        webSocket: WebSocket,
-                        code: Int,
-                        reason: String,
-                    ) {
-                        if (!isClosed.get() && this@OfficialAppLoginSession.webSocket === webSocket && reason != "redirect") {
-                            ApiLogger.w("LoginApiService", "OfficialApp WebSocket closed unexpectedly: code=$code reason=$reason")
+                        msg.type == (0x90).toByte() -> {
+                            resultRef.set(PollResult(QrStatus.Waiting, "请使用手机 QQ 音乐扫码"))
+                        }
+
+                        msg.type == (0xE0).toByte() -> {
+                            ApiLogger.w("LoginApiService", "OfficialApp MQTT DISCONNECT: reason=${msg.reasonCode}")
                             scheduleReconnect()
                         }
-                    }
 
-                    override fun onFailure(
-                        webSocket: WebSocket,
-                        t: Throwable,
-                        response: Response?,
-                    ) {
-                        if (!isClosed.get() && this@OfficialAppLoginSession.webSocket === webSocket) {
-                            ApiLogger.w("LoginApiService", "OfficialApp WebSocket failure, scheduling reconnect", t)
-                            scheduleReconnect()
+                        msg.payload != null -> {
+                            msg.packetId?.let { pid ->
+                                webSocket.send(MqttProtocol.buildPubAckPacket(pid).toByteString())
+                            }
+                            handleEvent(msg.userProperties["type"].orEmpty(), msg.payload)
                         }
                     }
-                },
-            )
-        webSocket = currentSocket
+                }
+
+                override fun onClosed(
+                    webSocket: WebSocket,
+                    code: Int,
+                    reason: String,
+                ) {
+                    if (isActiveSocket(webSocket) && reason != "redirect" && reason != "reconnect") {
+                        ApiLogger.w("LoginApiService", "OfficialApp WebSocket closed unexpectedly: code=$code reason=$reason")
+                        scheduleReconnect()
+                    }
+                }
+
+                override fun onFailure(
+                    webSocket: WebSocket,
+                    t: Throwable,
+                    response: Response?,
+                ) {
+                    if (isActiveSocket(webSocket)) {
+                        ApiLogger.w("LoginApiService", "OfficialApp WebSocket failure, scheduling reconnect", t)
+                        scheduleReconnect()
+                    }
+                }
+            }
+
+        var oldSocket: WebSocket? = null
+        synchronized(stateLock) {
+            if (isClosed.get()) return
+            lastServerReference = serverReference
+            oldSocket = webSocket
+            webSocket = client.newWebSocket(request, listener)
+        }
+        oldSocket?.close(1000, "reconnect")
     }
 
     private fun handleEvent(
@@ -749,16 +780,20 @@ internal class OfficialAppLoginSession(
             }.orEmpty()
 
     fun close() {
-        if (isClosed.compareAndSet(false, true)) {
-            pingJob?.cancel()
-            reconnectJob?.cancel()
-            try {
-                webSocket?.close(1000, "close")
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                ApiLogger.w("QrStatus", "Operation failed", e)
-            }
+        val socketToClose: WebSocket?
+        synchronized(stateLock) {
+            if (!isClosed.compareAndSet(false, true)) return
+            socketToClose = webSocket
             webSocket = null
+        }
+        pingJob?.cancel()
+        reconnectJob?.cancel()
+        sessionScope.cancel()
+        try {
+            socketToClose?.close(1000, "close")
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("QrStatus", "Operation failed", e)
         }
     }
 }
