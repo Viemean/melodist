@@ -26,6 +26,7 @@ private const val ROTATION_INTERVAL_MS = 20_000L
 
 @Composable
 fun GuessRecommendCard(
+    onOpenPlayer: () -> Unit = {},
     isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -67,7 +68,12 @@ fun GuessRecommendCard(
 
     val triggerPlay: () -> Unit = {
         if (isRadioMode && currentSong != null) {
-            PlaybackManager.togglePlayPause()
+            if (isPlaying) {
+                PlaybackManager.pause()
+            } else {
+                PlaybackManager.play()
+                onOpenPlayer()
+            }
         } else {
             val listToPlay = rotationState.shuffledQueue.ifEmpty { guessSongs }
             if (listToPlay.isNotEmpty()) {
@@ -82,12 +88,14 @@ fun GuessRecommendCard(
                         0
                     }
                 PlaybackManager.setPlaylist(songs = listToPlay, startIndex = startIndex, isRadio = true)
+                onOpenPlayer()
             } else {
                 scope.launch {
                     GuessRecommendCacheManager.refresh(forceRefresh = true)
                     val freshList = GuessRecommendCacheManager.songsFlow.value
                     if (freshList.isNotEmpty()) {
                         PlaybackManager.setPlaylist(songs = freshList, startIndex = 0, isRadio = true)
+                        onOpenPlayer()
                     }
                 }
             }
@@ -124,7 +132,13 @@ fun GuessRecommendCard(
             },
         playContentDescription = if (isCurrentRadioPlaying) "暂停" else "播放",
         onPlayClick = triggerPlay,
-        onCardClick = triggerPlay,
+        onCardClick = {
+            if (isCurrentRadioPlaying) {
+                onOpenPlayer()
+            } else {
+                triggerPlay()
+            }
+        },
         modifier = modifier,
     )
 }

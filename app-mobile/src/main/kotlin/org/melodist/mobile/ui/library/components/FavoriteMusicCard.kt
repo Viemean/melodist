@@ -29,6 +29,7 @@ private const val SONG_ROTATION_INTERVAL_MS = 20_000L
 fun FavoriteMusicCard(
     totalCount: Int,
     onCardClick: () -> Unit,
+    onOpenPlayer: () -> Unit = {},
     isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -74,6 +75,7 @@ fun FavoriteMusicCard(
                 startIndex = startIndex,
                 isRadio = false,
             )
+            onOpenPlayer()
         } else {
             onCardClick()
         }

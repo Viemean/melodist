@@ -508,6 +508,7 @@ internal fun AppHomeContent(
                     LibraryScreen(
                         contentPadding = innerPadding,
                         onOpenPlaylist = { playlist -> navController.navigateToPlaylist(playlist) },
+                        onOpenPlayer = onOpenPlayer,
                         isPageVisible = isPageVisible,
                     )
                 }

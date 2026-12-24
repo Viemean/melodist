@@ -170,6 +170,7 @@ fun DiscoverScreen(
                             secondKey = "hero_million_card",
                             firstCard = { cardModifier ->
                                 GuessRecommendCard(
+                                    onOpenPlayer = onOpenPlayer,
                                     isPageVisible = isPageVisible,
                                     modifier = cardModifier,
                                 )
@@ -177,6 +178,7 @@ fun DiscoverScreen(
                             secondCard = { cardModifier ->
                                 MillionRecommendCard(
                                     onRequireLogin = onRequireLogin,
+                                    onOpenPlayer = onOpenPlayer,
                                     isPageVisible = isPageVisible,
                                     modifier = cardModifier,
                                 )

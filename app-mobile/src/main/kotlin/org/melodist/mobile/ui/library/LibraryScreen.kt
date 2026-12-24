@@ -81,6 +81,7 @@ import org.melodist.core.ui.R as CoreUiR
 fun LibraryScreen(
     contentPadding: PaddingValues,
     onOpenPlaylist: (Playlist) -> Unit,
+    onOpenPlayer: () -> Unit = {},
     isPageVisible: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
@@ -178,6 +179,7 @@ fun LibraryScreen(
                     firstCard = { cardModifier ->
                         FavoriteMusicCard(
                             totalCount = effectiveFavCount,
+                            onOpenPlayer = onOpenPlayer,
                             onCardClick = {
                                 val favPlaylist =
                                     Playlist(
