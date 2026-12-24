@@ -108,7 +108,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         org.melodist.data.GuessRecommendCacheManager
-            .init()
+            .init(this)
         org.melodist.data.GuessRecommendCacheManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
         org.melodist.data.RecommendFeedCacheManager
             .init(this)

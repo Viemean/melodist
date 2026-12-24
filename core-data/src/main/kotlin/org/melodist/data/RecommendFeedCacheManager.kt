@@ -45,6 +45,7 @@ object RecommendFeedCacheManager {
     val isLoadingFlow: StateFlow<Boolean> = _isLoadingFlow.asStateFlow()
 
     private var cacheFile: File? = null
+    private var diskLoadJob: Job? = null
     private var loopJob: Job? = null
     private var isUserObserverStarted = false
 
@@ -67,14 +68,15 @@ object RecommendFeedCacheManager {
     }
 
     private fun loadFromDisk() {
-        scope.launch {
-            val data = JsonCacheFileHelper.read(cacheFile, RecommendFeedData.serializer(), TAG) ?: return@launch
-            val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
-            if (data.accountUin == currentUin && data.shelves.isNotEmpty()) {
-                _shelvesFlow.value = data.shelves
-                lastFetchTimestamp = data.fetchTimestamp
+        diskLoadJob =
+            scope.launch {
+                val data = JsonCacheFileHelper.read(cacheFile, RecommendFeedData.serializer(), TAG) ?: return@launch
+                val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                if (data.accountUin == currentUin && data.shelves.isNotEmpty() && _shelvesFlow.value.isEmpty()) {
+                    _shelvesFlow.value = data.shelves
+                    lastFetchTimestamp = data.fetchTimestamp
+                }
             }
-        }
     }
 
     private fun saveToDisk(data: RecommendFeedData) {
@@ -93,6 +95,7 @@ object RecommendFeedCacheManager {
                     if (lastUin == null) {
                         lastUin = currentUin
                         if (currentUin.isNotBlank()) {
+                            diskLoadJob?.join()
                             refresh(MusicApiService(), forceRefresh = _shelvesFlow.value.isEmpty())
                         }
                         return@collect
@@ -114,6 +117,7 @@ object RecommendFeedCacheManager {
             loopJob =
                 scope.launch {
                     val apiService = MusicApiService()
+                    diskLoadJob?.join()
                     while (isActive) {
                         AppLifecycleManager.awaitForeground()
                         val now = System.currentTimeMillis()
@@ -139,6 +143,10 @@ object RecommendFeedCacheManager {
         if (!UserSession.isLoggedIn) {
             _shelvesFlow.value = emptyList()
             return
+        }
+
+        if (!forceRefresh) {
+            diskLoadJob?.join()
         }
 
         val currentUin = UserSession.profile.uin

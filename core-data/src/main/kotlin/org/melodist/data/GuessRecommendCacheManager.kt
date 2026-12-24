@@ -1,5 +1,6 @@
 package org.melodist.data
 
+import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,13 +15,24 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
 import org.melodist.api.getGuessRecommendSongs
 import org.melodist.model.Song
+import java.io.File
+
+@Serializable
+data class GuessRecommendData(
+    val songs: List<Song> = emptyList(),
+    val fetchTimestamp: Long = 0L,
+    val accountUin: String = "",
+)
 
 object GuessRecommendCacheManager {
-    private const val REFRESH_INTERVAL_MS = 30 * 60 * 1000L // 30 分钟保鲜冷却
+    private const val TAG = "GuessRecommendCacheManager"
+    private const val CACHE_FILE_NAME = "guess_recommend_cache.json"
+    private const val REFRESH_INTERVAL_MS = 15 * 60 * 1000L // 15 分钟保鲜冷却
     private const val TARGET_BATCH_SIZE = 30
     private const val RECENT_COOLDOWN_COUNT = 30
     private const val RECENT_SEED_WINDOW = 30
@@ -34,15 +46,49 @@ object GuessRecommendCacheManager {
     private val _isLoadingFlow = MutableStateFlow(false)
     val isLoadingFlow: StateFlow<Boolean> = _isLoadingFlow.asStateFlow()
 
+    private var cacheFile: File? = null
+    private var diskLoadJob: Job? = null
     private var loopJob: Job? = null
     private var isUserObserverStarted = false
+
+    @Volatile
+    private var isInitialized = false
+
+    @Volatile
     private var lastRefreshTimestamp = 0L
     private var lastBatchSongIds: Set<Long> = emptySet()
 
     var isPlayingPredicate: (() -> Boolean)? = null
 
-    fun init() {
+    fun init(context: Context) {
+        if (isInitialized) return
+        synchronized(this) {
+            if (isInitialized) return
+            isInitialized = true
+            val appContext = context.applicationContext
+            cacheFile = File(appContext.cacheDir, CACHE_FILE_NAME)
+        }
+        loadFromDisk()
         startObserverAndLoop()
+    }
+
+    private fun loadFromDisk() {
+        diskLoadJob =
+            scope.launch {
+                val data = JsonCacheFileHelper.read(cacheFile, GuessRecommendData.serializer(), TAG) ?: return@launch
+                val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                if (data.accountUin == currentUin && data.songs.isNotEmpty() && _songsFlow.value.isEmpty()) {
+                    _songsFlow.value = data.songs
+                    lastBatchSongIds = data.songs.mapNotNull { it.songId.takeIf { id -> id > 0L } }.toSet()
+                    lastRefreshTimestamp = data.fetchTimestamp
+                }
+            }
+    }
+
+    private fun saveToDisk(data: GuessRecommendData) {
+        scope.launch {
+            JsonCacheFileHelper.write(cacheFile, GuessRecommendData.serializer(), data, TAG)
+        }
     }
 
     private fun startObserverAndLoop() {
@@ -60,6 +106,8 @@ object GuessRecommendCacheManager {
                         lastUin = currentUin
                         _songsFlow.value = emptyList()
                         lastBatchSongIds = emptySet()
+                        lastRefreshTimestamp = 0L
+                        cacheFile?.delete()
                         refresh(MusicApiService(), forceRefresh = true)
                     }
                 }
@@ -70,6 +118,7 @@ object GuessRecommendCacheManager {
             loopJob =
                 scope.launch {
                     val apiService = MusicApiService()
+                    diskLoadJob?.join()
                     while (isActive) {
                         AppLifecycleManager.awaitForeground()
                         val elapsed = System.currentTimeMillis() - lastRefreshTimestamp
@@ -251,6 +300,10 @@ object GuessRecommendCacheManager {
         apiService: MusicApiService = MusicApiService(),
         forceRefresh: Boolean = false,
     ) {
+        if (!forceRefresh) {
+            diskLoadJob?.join()
+        }
+        val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
         refreshMutex.withLock<Unit> {
             val lockedNow = System.currentTimeMillis()
             if (!forceRefresh && _songsFlow.value.isNotEmpty() && (lockedNow - lastRefreshTimestamp < REFRESH_INTERVAL_MS)) {
@@ -261,15 +314,24 @@ object GuessRecommendCacheManager {
             _isLoadingFlow.value = _songsFlow.value.isEmpty()
             try {
                 val songs = fetchRecommendBatch(apiService, extraExcludeSongIds = lastBatchSongIds)
+                val activeUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                if (activeUin != currentUin) return
                 if (songs.isNotEmpty()) {
                     lastBatchSongIds = songs.mapNotNull { it.songId.takeIf { id -> id > 0L } }.toSet()
                     _songsFlow.value = songs
+                    lastRefreshTimestamp = System.currentTimeMillis()
+                    saveToDisk(
+                        GuessRecommendData(
+                            songs = songs,
+                            fetchTimestamp = lastRefreshTimestamp,
+                            accountUin = activeUin,
+                        ),
+                    )
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
-                Log.w("GuessRecommendCacheManager", "Operation failed", e)
+                Log.w(TAG, "Operation failed", e)
             } finally {
-                lastRefreshTimestamp = System.currentTimeMillis()
                 _isLoadingFlow.value = false
             }
         }

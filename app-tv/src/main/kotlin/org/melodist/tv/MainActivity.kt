@@ -236,6 +236,8 @@ class MainActivity : ComponentActivity() {
             .init(this)
         org.melodist.data.RecommendFeedCacheManager
             .init(this)
+        org.melodist.data.GuessRecommendCacheManager
+            .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this)
         ScreenSaverManager.init()
