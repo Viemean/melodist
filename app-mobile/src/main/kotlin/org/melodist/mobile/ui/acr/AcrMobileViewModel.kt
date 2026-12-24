@@ -44,6 +44,9 @@ class AcrMobileViewModel(
     private val _uiState = MutableStateFlow<AcrMobileUiState>(AcrMobileUiState.Idle)
     val uiState: StateFlow<AcrMobileUiState> = _uiState.asStateFlow()
 
+    private val _elapsedSeconds = MutableStateFlow(0f)
+    val elapsedSeconds: StateFlow<Float> = _elapsedSeconds.asStateFlow()
+
     val audioEnergy: StateFlow<Float> = recordingManager.audioEnergy
 
     private var recognitionJob: Job? = null
@@ -75,6 +78,7 @@ class AcrMobileViewModel(
 
         // 记录录音启动单调时间戳，精确锚定 PCM 缓冲区的物理时间起点
         recordStartRealtimeMs = android.os.SystemClock.elapsedRealtime()
+        _elapsedSeconds.value = 0f
         _uiState.value = AcrMobileUiState.Listening(0f)
 
         recognitionJob?.cancel()
@@ -93,7 +97,7 @@ class AcrMobileViewModel(
                     val elapsedSeconds = elapsedMs / 1000f
 
                     if (_uiState.value is AcrMobileUiState.Listening) {
-                        _uiState.value = AcrMobileUiState.Listening(elapsedSeconds)
+                        _elapsedSeconds.value = elapsedSeconds
                     }
 
                     val canLaunchProbe =
@@ -175,6 +179,7 @@ class AcrMobileViewModel(
         recognitionJob = null
         recordingManager.stop()
         recordStartRealtimeMs = 0L
+        _elapsedSeconds.value = 0f
         _uiState.value = AcrMobileUiState.Idle
     }
 

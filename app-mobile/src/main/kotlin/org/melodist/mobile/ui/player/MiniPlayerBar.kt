@@ -68,6 +68,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.melodist.connect.client.MobileConnectionState
 import org.melodist.connect.model.DeviceType
@@ -118,6 +119,11 @@ fun MiniPlayerBar(
     val currentSongState by rememberUpdatedState(song)
     val currentOnPlayNext by rememberUpdatedState(onPlayNext)
     val currentOnPlayPrevious by rememberUpdatedState(onPlayPrevious)
+    val currentOnClick by rememberUpdatedState(onClick)
+    val currentOnDragStart by rememberUpdatedState(onDragStart)
+    val currentOnDragUp by rememberUpdatedState(onDragUp)
+    val currentOnDragUpEnd by rememberUpdatedState(onDragUpEnd)
+    val currentOnDragUpCancel by rememberUpdatedState(onDragUpCancel)
     val currentPrevSong by rememberUpdatedState(prevSong ?: PlaybackManager.getPreviousSong())
     val currentNextSong by rememberUpdatedState(nextSong ?: PlaybackManager.getNextSong())
 
@@ -150,6 +156,16 @@ fun MiniPlayerBar(
             }
         } else {
             syncSlotsToCurrent()
+        }
+    }
+
+    LaunchedEffect(pendingTargetSongMid) {
+        if (pendingTargetSongMid != null) {
+            delay(1500L)
+            pendingTargetSongMid = null
+            if (!isDraggingHorizontal && !isSettling) {
+                syncSlotsToCurrent()
+            }
         }
     }
 
@@ -224,7 +240,7 @@ fun MiniPlayerBar(
                                         dragNextSongMid = currentNextSong?.songMid
                                     } else {
                                         dragDirection = MiniPlayerDragDirection.VERTICAL
-                                        onDragStart?.invoke()
+                                        currentOnDragStart?.invoke()
                                     }
                                 }
                             }
@@ -250,7 +266,7 @@ fun MiniPlayerBar(
                                 MiniPlayerDragDirection.VERTICAL -> {
                                     if (dragAmount.y < 0f || accumulatedY < 0f) {
                                         change.consume()
-                                        onDragUp?.invoke(dragAmount.y)
+                                        currentOnDragUp?.invoke(dragAmount.y)
                                     }
                                 }
 
@@ -351,10 +367,11 @@ fun MiniPlayerBar(
                                     }
                             } else if (dragDirection == MiniPlayerDragDirection.VERTICAL) {
                                 val velocityY = velocityTracker.calculateVelocity().y
-                                if (onDragUpEnd != null) {
-                                    onDragUpEnd(velocityY)
+                                val endCallback = currentOnDragUpEnd
+                                if (endCallback != null) {
+                                    endCallback(velocityY)
                                 } else if (accumulatedY < -60f || velocityY < -600f) {
-                                    onClick()
+                                    currentOnClick()
                                 }
                             }
                             dragDirection = MiniPlayerDragDirection.NONE
@@ -392,7 +409,7 @@ fun MiniPlayerBar(
                                         }
                                     }
                             } else if (dragDirection == MiniPlayerDragDirection.VERTICAL) {
-                                onDragUpCancel?.invoke()
+                                currentOnDragUpCancel?.invoke()
                             }
                             dragDirection = MiniPlayerDragDirection.NONE
                             accumulatedX = 0f
@@ -428,7 +445,6 @@ fun MiniPlayerBar(
                     contentAlignment = Alignment.CenterStart,
                 ) {
                     val fullStepPx = with(density) { maxWidth.toPx() + 16.dp.toPx() }
-                    val offsetVal = dragOffsetX.value
 
                     val prevSlot = (centerSlotIndex - 1).floorMod(3)
                     val nextSlot = (centerSlotIndex + 1).floorMod(3)
@@ -447,48 +463,45 @@ fun MiniPlayerBar(
 
                             if (slotSong != null) {
                                 val baseX = relativeStep * fullStepPx
-                                val cardX = baseX + offsetVal
-
                                 val isCenter = relativeStep == 0
                                 val isPrev = relativeStep == -1
                                 val isNext = relativeStep == 1
-
-                                val cardAlpha =
-                                    when {
-                                        isCenter -> {
-                                            val progress = (kotlin.math.abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
-                                            (1f - progress * 0.45f).coerceIn(0.2f, 1f)
-                                        }
-
-                                        isPrev -> {
-                                            if (offsetVal > 0.5f) {
-                                                val progress = (offsetVal / fullStepPx).coerceIn(0f, 1f)
-                                                progress * 0.9f
-                                            } else {
-                                                0f
-                                            }
-                                        }
-
-                                        isNext -> {
-                                            if (offsetVal < -0.5f) {
-                                                val progress = (-offsetVal / fullStepPx).coerceIn(0f, 1f)
-                                                progress * 0.9f
-                                            } else {
-                                                0f
-                                            }
-                                        }
-
-                                        else -> {
-                                            0f
-                                        }
-                                    }
 
                                 MiniPlayerSongContent(
                                     song = slotSong,
                                     modifier =
                                         Modifier.graphicsLayer {
-                                            translationX = cardX
-                                            alpha = cardAlpha
+                                            val offsetVal = dragOffsetX.value
+                                            translationX = baseX + offsetVal
+                                            alpha =
+                                                when {
+                                                    isCenter -> {
+                                                        val progress = (kotlin.math.abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
+                                                        (1f - progress * 0.45f).coerceIn(0.2f, 1f)
+                                                    }
+
+                                                    isPrev -> {
+                                                        if (offsetVal > 0.5f) {
+                                                            val progress = (offsetVal / fullStepPx).coerceIn(0f, 1f)
+                                                            progress * 0.9f
+                                                        } else {
+                                                            0f
+                                                        }
+                                                    }
+
+                                                    isNext -> {
+                                                        if (offsetVal < -0.5f) {
+                                                            val progress = (-offsetVal / fullStepPx).coerceIn(0f, 1f)
+                                                            progress * 0.9f
+                                                        } else {
+                                                            0f
+                                                        }
+                                                    }
+
+                                                    else -> {
+                                                        0f
+                                                    }
+                                                }
                                         },
                                 )
                             }

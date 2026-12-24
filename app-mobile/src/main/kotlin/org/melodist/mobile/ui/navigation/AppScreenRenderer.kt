@@ -10,6 +10,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import org.melodist.mobile.ui.acr.AcrMobileUiState
 import org.melodist.mobile.ui.album.AlbumDetailScreen
 import org.melodist.mobile.ui.album.FavoriteAlbumsScreen
@@ -55,6 +56,7 @@ internal fun RenderAppScreen(
     onOpenLogin: () -> Unit,
     onOpenPlayer: () -> Unit,
     acrUiState: AcrMobileUiState,
+    acrElapsedSecondsFlow: StateFlow<Float>? = null,
     acrSuccessData: MobileAcrSuccessData?,
     onActivateAcr: () -> Unit,
     onCancelAcr: () -> Unit,
@@ -90,6 +92,7 @@ internal fun RenderAppScreen(
                     onOpenLogin = onOpenLogin,
                     onOpenPlayer = onOpenPlayer,
                     acrUiState = acrUiState,
+                    acrElapsedSecondsFlow = acrElapsedSecondsFlow,
                     acrSuccessData = acrSuccessData,
                     onActivateAcr = onActivateAcr,
                     onCancelAcr = onCancelAcr,

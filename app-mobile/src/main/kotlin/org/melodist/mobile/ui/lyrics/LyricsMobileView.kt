@@ -65,7 +65,7 @@ import kotlin.math.abs
 @Composable
 fun LyricsMobileView(
     lyrics: List<LyricLine>,
-    currentPositionMs: Long,
+    currentPositionMsProvider: () -> Long,
     onSeekTo: (Long) -> Unit,
     modifier: Modifier = Modifier,
     lyricOffsetMs: Long =
@@ -116,17 +116,18 @@ fun LyricsMobileView(
     val transLineHeight = (settings.effectiveLyricSubSp * 1.30f).sp
 
     val isUntimed = remember(lyrics) { lyrics.all { !it.isTimed } }
-    val effectivePositionMs = currentPositionMs + lyricOffsetMs
 
-    val activeIndex =
-        remember(lyrics, effectivePositionMs, isUntimed) {
+    val activeIndex by remember(lyrics, lyricOffsetMs, isUntimed) {
+        derivedStateOf {
             if (isUntimed) {
                 -1
             } else {
+                val effectivePositionMs = currentPositionMsProvider() + lyricOffsetMs
                 val index = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }
                 if (index == -1) 0 else index
             }
         }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val density = LocalDensity.current
@@ -144,7 +145,7 @@ fun LyricsMobileView(
             )
         val isDragged by listState.interactionSource.collectIsDraggedAsState()
         var isUserInteracting by remember { mutableStateOf(false) }
-        var isInitialAligned by remember { mutableStateOf(false) }
+        var isInitialAligned by remember(lyrics) { mutableStateOf(false) }
 
         // 手动拖拽歌词时暂停自动滚动，抬手 3 秒后恢复居中滚动
         LaunchedEffect(isDragged) {
@@ -156,7 +157,7 @@ fun LyricsMobileView(
             }
         }
 
-        val centerVisibleLyricIndex by remember {
+        val centerVisibleLyricIndex by remember(lyrics) {
             derivedStateOf {
                 val layoutInfo = listState.layoutInfo
                 if (layoutInfo.visibleItemsInfo.isEmpty()) return@derivedStateOf activeIndex
@@ -166,7 +167,7 @@ fun LyricsMobileView(
                         abs((item.offset + item.size / 2) - viewportCenter)
                     }
                 val lineIndex = centerItem?.index?.minus(1) ?: activeIndex
-                lineIndex.coerceIn(0, lyrics.size - 1)
+                lineIndex.coerceIn(0, (lyrics.size - 1).coerceAtLeast(0))
             }
         }
 
@@ -284,7 +285,13 @@ fun LyricsMobileView(
                 LyricLineItem(
                     line = line,
                     isCurrent = isCurrent,
-                    currentPositionMs = if (isCurrent) effectivePositionMs else 0L,
+                    currentLineElapsedMsProvider = {
+                        if (isCurrent) {
+                            ((currentPositionMsProvider() + lyricOffsetMs) - line.timestampMs).coerceAtLeast(0L)
+                        } else {
+                            0L
+                        }
+                    },
                     alpha = alpha,
                     scale = scale,
                     highlightColor = highlightColor,
@@ -320,7 +327,7 @@ fun LyricsMobileView(
 private fun LyricLineItem(
     line: LyricLine,
     isCurrent: Boolean,
-    currentPositionMs: Long,
+    currentLineElapsedMsProvider: () -> Long,
     alpha: Float,
     scale: Float,
     highlightColor: Color,
@@ -335,8 +342,6 @@ private fun LyricLineItem(
     showRomajiLyrics: Boolean,
     onClick: (() -> Unit)?,
 ) {
-    val currentLineElapsedMs = if (isCurrent) (currentPositionMs - line.timestampMs).coerceAtLeast(0L) else 0L
-
     val defaultTextColor = textColor
     val defaultTransColor = transColor
 
@@ -366,7 +371,7 @@ private fun LyricLineItem(
         if (enableWordByWordAnim && line.isWordSynced && isCurrent) {
             ContinuousKaraokeText(
                 line = line,
-                currentLineElapsedMs = currentLineElapsedMs,
+                currentLineElapsedMsProvider = currentLineElapsedMsProvider,
                 highlightColor = highlightColor,
                 defaultTextColor = defaultTextColor,
                 fontSize = fontSize,

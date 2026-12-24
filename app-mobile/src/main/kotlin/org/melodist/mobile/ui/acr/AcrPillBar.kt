@@ -29,7 +29,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.flow.StateFlow
 import org.melodist.model.Song
 import java.util.Locale
 
@@ -61,16 +64,28 @@ fun AcrPillBar(
     onCancel: () -> Unit,
     onExpand: () -> Unit,
     onClose: () -> Unit,
+    elapsedSecondsFlow: StateFlow<Float>? = null,
     showBriefSuccess: Boolean = false,
     briefSuccessText: String = "",
     modifier: Modifier = Modifier,
 ) {
+    val currentOnCancel by rememberUpdatedState(onCancel)
+    val currentOnExpand by rememberUpdatedState(onExpand)
+    val currentOnClose by rememberUpdatedState(onClose)
+
+    val currentMode =
+        when (uiState) {
+            is AcrMobileUiState.Listening -> PillMode.Listening
+            is AcrMobileUiState.Success -> PillMode.Success
+            else -> PillMode.Empty
+        }
+
     val pillColor by animateColorAsState(
         targetValue =
-            when (uiState) {
-                is AcrMobileUiState.Listening -> MaterialTheme.colorScheme.primaryContainer
-                is AcrMobileUiState.Success -> MaterialTheme.colorScheme.surfaceContainerHigh
-                else -> MaterialTheme.colorScheme.surfaceContainerHigh
+            when (currentMode) {
+                PillMode.Listening -> MaterialTheme.colorScheme.primaryContainer
+                PillMode.Success -> MaterialTheme.colorScheme.surfaceContainerHigh
+                PillMode.Empty -> MaterialTheme.colorScheme.surfaceContainerHigh
             },
         animationSpec = tween(400),
         label = "pill_color",
@@ -83,36 +98,23 @@ fun AcrPillBar(
             modifier
                 .height(44.dp)
                 .clip(RoundedCornerShape(22.dp))
-                // 外层统一处理点击展开/取消，内部关闭按鈕独立拦截
-                .pointerInput(uiState) {
+                // 外层统一处理点击展开/取消，内部关闭按钮独立拦截；仅按模式而非高频计时重建手势
+                .pointerInput(currentMode) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = true)
                         down.consume()
                         val up = waitForUpOrCancellation()
                         if (up != null) {
                             up.consume()
-                            when (uiState) {
-                                is AcrMobileUiState.Success -> {
-                                    onExpand()
-                                }
-
-                                is AcrMobileUiState.Listening -> {
-                                    onCancel()
-                                }
-
-                                else -> {}
+                            when (currentMode) {
+                                PillMode.Success -> currentOnExpand()
+                                PillMode.Listening -> currentOnCancel()
+                                PillMode.Empty -> {}
                             }
                         }
                     }
                 },
     ) {
-        val currentMode =
-            when (uiState) {
-                is AcrMobileUiState.Listening -> PillMode.Listening
-                is AcrMobileUiState.Success -> PillMode.Success
-                else -> PillMode.Empty
-            }
-
         AnimatedContent(
             targetState = currentMode,
             transitionSpec = {
@@ -123,10 +125,11 @@ fun AcrPillBar(
         ) { mode ->
             when (mode) {
                 PillMode.Listening -> {
-                    val elapsed = (uiState as? AcrMobileUiState.Listening)?.elapsedSeconds ?: 0f
+                    val fallbackElapsed = (uiState as? AcrMobileUiState.Listening)?.elapsedSeconds ?: 0f
                     ListeningPillContent(
-                        elapsedSeconds = elapsed,
-                        onCancel = onCancel,
+                        elapsedSecondsFlow = elapsedSecondsFlow,
+                        fallbackElapsedSeconds = fallbackElapsed,
+                        onCancel = { currentOnCancel() },
                     )
                 }
 
@@ -145,10 +148,10 @@ fun AcrPillBar(
                             if (briefMode) {
                                 BriefSuccessPillContent(
                                     text = briefSuccessText,
-                                    onClose = onClose,
+                                    onClose = { currentOnClose() },
                                 )
                             } else {
-                                SuccessPillContent(song = song, onClose = onClose)
+                                SuccessPillContent(song = song, onClose = { currentOnClose() })
                             }
                         }
                     }
@@ -164,9 +167,11 @@ fun AcrPillBar(
 
 @Composable
 private fun ListeningPillContent(
-    elapsedSeconds: Float,
+    elapsedSecondsFlow: StateFlow<Float>?,
+    fallbackElapsedSeconds: Float,
     onCancel: () -> Unit,
 ) {
+    val currentOnCancel by rememberUpdatedState(onCancel)
     Row(
         modifier =
             Modifier
@@ -182,17 +187,11 @@ private fun ListeningPillContent(
             modifier = Modifier.size(18.dp),
         )
 
-        // 识别计时文本 (0.1s 起计时递增，如 "0.1s", "1.2s", "4.5s")
-        val formattedTime = String.format(Locale.US, "%.1fs", elapsedSeconds)
-        Text(
-            text = "正在识别 $formattedTime",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+        // 识别计时文本隔离在独立子作用域收集，避免高频计时重组外层导航与胶囊
+        ListeningElapsedText(
+            elapsedSecondsFlow = elapsedSecondsFlow,
+            fallbackElapsedSeconds = fallbackElapsedSeconds,
             modifier = Modifier.weight(1f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            fontSize = 13.sp,
         )
 
         // 固定的取消识别按钮（独立事件拦截，不跟随高频动画重绘）
@@ -209,7 +208,7 @@ private fun ListeningPillContent(
                             val up = waitForUpOrCancellation()
                             if (up != null) {
                                 up.consume()
-                                onCancel()
+                                currentOnCancel()
                             }
                         }
                     },
@@ -226,10 +225,36 @@ private fun ListeningPillContent(
 }
 
 @Composable
+private fun ListeningElapsedText(
+    elapsedSecondsFlow: StateFlow<Float>?,
+    fallbackElapsedSeconds: Float,
+    modifier: Modifier = Modifier,
+) {
+    val elapsedSeconds =
+        if (elapsedSecondsFlow != null) {
+            elapsedSecondsFlow.collectAsState().value
+        } else {
+            fallbackElapsedSeconds
+        }
+    val formattedTime = String.format(Locale.US, "%.1fs", elapsedSeconds)
+    Text(
+        text = "正在识别 $formattedTime",
+        style = MaterialTheme.typography.labelLarge,
+        fontWeight = FontWeight.SemiBold,
+        color = MaterialTheme.colorScheme.onPrimaryContainer,
+        modifier = modifier,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        fontSize = 13.sp,
+    )
+}
+
+@Composable
 private fun SuccessPillContent(
     song: Song,
     onClose: () -> Unit,
 ) {
+    val currentOnClose by rememberUpdatedState(onClose)
     Row(
         modifier =
             Modifier
@@ -292,7 +317,7 @@ private fun SuccessPillContent(
                             val up = waitForUpOrCancellation()
                             if (up != null) {
                                 up.consume()
-                                onClose()
+                                currentOnClose()
                             }
                         }
                     },
@@ -313,6 +338,7 @@ private fun BriefSuccessPillContent(
     text: String,
     onClose: () -> Unit,
 ) {
+    val currentOnClose by rememberUpdatedState(onClose)
     Row(
         modifier =
             Modifier
@@ -361,7 +387,7 @@ private fun BriefSuccessPillContent(
                             val up = waitForUpOrCancellation()
                             if (up != null) {
                                 up.consume()
-                                onClose()
+                                currentOnClose()
                             }
                         }
                     },

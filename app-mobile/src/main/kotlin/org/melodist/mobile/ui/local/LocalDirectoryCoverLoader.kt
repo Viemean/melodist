@@ -3,13 +3,23 @@ package org.melodist.mobile.ui.local
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.media.MediaMetadataRetriever
+import androidx.collection.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
 object LocalDirectoryCoverLoader {
-    private val memoryCache = ConcurrentHashMap<String, Bitmap>()
+    private const val MAX_MEMORY_CACHE_KB = 8 * 1024
+    private const val MAX_NEGATIVE_CACHE_ENTRIES = 512
+
+    private val memoryCache =
+        object : LruCache<String, Bitmap>(MAX_MEMORY_CACHE_KB) {
+            override fun sizeOf(
+                key: String,
+                value: Bitmap,
+            ): Int = (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
     private val negativeCache = ConcurrentHashMap<String, Boolean>()
 
     fun getCached(path: String): Bitmap? {
@@ -17,7 +27,14 @@ object LocalDirectoryCoverLoader {
         return if (bmp != null && !bmp.isRecycled) bmp else null
     }
 
-    fun isCached(path: String): Boolean = memoryCache.containsKey(path) || negativeCache.containsKey(path)
+    fun isCached(path: String): Boolean = memoryCache[path] != null || negativeCache.containsKey(path)
+
+    private fun markNegative(path: String) {
+        if (negativeCache.size >= MAX_NEGATIVE_CACHE_ENTRIES) {
+            negativeCache.clear()
+        }
+        negativeCache[path] = true
+    }
 
     suspend fun loadEmbeddedCover(path: String): Bitmap? =
         withContext(Dispatchers.IO) {
@@ -31,7 +48,7 @@ object LocalDirectoryCoverLoader {
 
             val file = File(path)
             if (!file.exists() || !file.isFile || file.length() < 1024L) {
-                negativeCache[path] = true
+                markNegative(path)
                 return@withContext null
             }
 
@@ -60,18 +77,18 @@ object LocalDirectoryCoverLoader {
                         }
                     val bitmap = BitmapFactory.decodeByteArray(picture, 0, picture.size, decodeOptions)
                     if (bitmap != null) {
-                        memoryCache[path] = bitmap
+                        memoryCache.put(path, bitmap)
                         bitmap
                     } else {
-                        negativeCache[path] = true
+                        markNegative(path)
                         null
                     }
                 } else {
-                    negativeCache[path] = true
+                    markNegative(path)
                     null
                 }
             } catch (_: Exception) {
-                negativeCache[path] = true
+                markNegative(path)
                 null
             } finally {
                 try {
@@ -82,12 +99,7 @@ object LocalDirectoryCoverLoader {
         }
 
     fun clear() {
-        memoryCache.values.forEach { bmp ->
-            if (!bmp.isRecycled) {
-                bmp.recycle()
-            }
-        }
-        memoryCache.clear()
+        memoryCache.evictAll()
         negativeCache.clear()
     }
 }

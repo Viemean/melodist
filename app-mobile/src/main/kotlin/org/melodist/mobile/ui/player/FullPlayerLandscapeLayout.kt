@@ -282,10 +282,10 @@ internal fun FullPlayerLandscapeLayout(
                             modifier = Modifier.weight(1f).fillMaxWidth(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            val lyricPositionMs by rememberStartedPositionMs()
+                            val lyricPositionState = rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
-                                currentPositionMs = lyricPositionMs,
+                                currentPositionMsProvider = { lyricPositionState.value },
                                 onSeekTo = onSeekTo,
                                 highlightColor = animatedHighlightColor,
                                 textColor = contentPrimary.copy(alpha = 0.72f),
@@ -449,10 +449,10 @@ internal fun FullPlayerLandscapeLayout(
                         Box(
                             modifier = Modifier.weight(1f).fillMaxWidth().padding(vertical = 2.dp),
                         ) {
-                            val lyricPositionMs by rememberStartedPositionMs()
+                            val lyricPositionState = rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
-                                currentPositionMs = lyricPositionMs,
+                                currentPositionMsProvider = { lyricPositionState.value },
                                 onSeekTo = onSeekTo,
                                 highlightColor = animatedHighlightColor,
                                 textColor = contentPrimary.copy(alpha = 0.72f),

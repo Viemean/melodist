@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -42,16 +41,15 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.mobile.util.MobileCoverCacheResolver
 import org.melodist.model.Song
 import kotlin.math.abs
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -114,6 +112,16 @@ fun PlayerCoverCarousel(
         }
     }
 
+    LaunchedEffect(pendingTargetSongMid) {
+        if (pendingTargetSongMid != null) {
+            delay(1500L)
+            pendingTargetSongMid = null
+            if (!isDragging && !isSettling) {
+                syncSlotsToCurrent()
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
@@ -124,10 +132,13 @@ fun PlayerCoverCarousel(
         val coverWidthPx = with(density) { coverWidthDp.toPx() }
         val spacingPx = maxOf(with(density) { 24.dp.toPx() }, coverWidthPx * 0.09f)
         val fullStepPx = coverWidthPx + spacingPx
-
         val dragThresholdPx = coverWidthPx * 0.45f
         val minFlingDistancePx = with(density) { 72.dp.toPx() }
         val flingVelocityThreshold = 1000f
+
+        val currentFullStepPx by rememberUpdatedState(fullStepPx)
+        val currentDragThresholdPx by rememberUpdatedState(dragThresholdPx)
+        val currentMinFlingDistancePx by rememberUpdatedState(minFlingDistancePx)
 
         val velocityTracker = remember { VelocityTracker() }
 
@@ -181,7 +192,7 @@ fun PlayerCoverCarousel(
                                 val newOffset = currentVal + dragAmount * factor
                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                     state = org.melodist.connect.model.GestureSwipeState.DRAGGING,
-                                    fraction = (newOffset / fullStepPx).coerceIn(-1f, 1f),
+                                    fraction = (newOffset / currentFullStepPx).coerceIn(-1f, 1f),
                                 )
                                 coroutineScope.launch {
                                     dragOffsetX.snapTo(newOffset)
@@ -195,19 +206,22 @@ fun PlayerCoverCarousel(
                                 val targetNextMid = dragNextSongMid
                                 val targetPrevMid = dragPrevSongMid
                                 val liveSongMid = currentSongState?.songMid
+                                val activeFullStepPx = currentFullStepPx
+                                val activeDragThresholdPx = currentDragThresholdPx
+                                val activeMinFlingDistancePx = currentMinFlingDistancePx
 
                                 val shouldPlayNext =
                                     targetNextMid != null &&
                                         (
-                                            (velocityX < -flingVelocityThreshold && currentOffset < -minFlingDistancePx) ||
-                                                (currentOffset <= -dragThresholdPx)
+                                            (velocityX < -flingVelocityThreshold && currentOffset < -activeMinFlingDistancePx) ||
+                                                (currentOffset <= -activeDragThresholdPx)
                                         )
 
                                 val shouldPlayPrevious =
                                     targetPrevMid != null &&
                                         (
-                                            (velocityX > flingVelocityThreshold && currentOffset > minFlingDistancePx) ||
-                                                (currentOffset >= dragThresholdPx)
+                                            (velocityX > flingVelocityThreshold && currentOffset > activeMinFlingDistancePx) ||
+                                                (currentOffset >= activeDragThresholdPx)
                                         )
 
                                 val canTriggerNext = shouldPlayNext && liveSongMid == startSongMid
@@ -232,12 +246,12 @@ fun PlayerCoverCarousel(
                                             if (canTriggerNext || alreadyAtNext) {
                                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                                     state = org.melodist.connect.model.GestureSwipeState.SETTLING,
-                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    fraction = (currentOffset / activeFullStepPx).coerceIn(-1f, 1f),
                                                     targetFraction = -1f,
                                                     durationMs = 180L,
                                                 )
                                                 dragOffsetX.animateTo(
-                                                    targetValue = -fullStepPx,
+                                                    targetValue = -activeFullStepPx,
                                                     animationSpec = tween(durationMillis = 180, easing = LinearEasing),
                                                 )
                                                 centerSlotIndex = (centerSlotIndex + 1).floorMod(3)
@@ -245,12 +259,12 @@ fun PlayerCoverCarousel(
                                             } else if (canTriggerPrevious || alreadyAtPrevious) {
                                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                                     state = org.melodist.connect.model.GestureSwipeState.SETTLING,
-                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    fraction = (currentOffset / activeFullStepPx).coerceIn(-1f, 1f),
                                                     targetFraction = 1f,
                                                     durationMs = 180L,
                                                 )
                                                 dragOffsetX.animateTo(
-                                                    targetValue = fullStepPx,
+                                                    targetValue = activeFullStepPx,
                                                     animationSpec = tween(durationMillis = 180, easing = LinearEasing),
                                                 )
                                                 centerSlotIndex = (centerSlotIndex - 1).floorMod(3)
@@ -258,7 +272,7 @@ fun PlayerCoverCarousel(
                                             } else {
                                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                                     state = org.melodist.connect.model.GestureSwipeState.CANCEL,
-                                                    fraction = (currentOffset / fullStepPx).coerceIn(-1f, 1f),
+                                                    fraction = (currentOffset / activeFullStepPx).coerceIn(-1f, 1f),
                                                     targetFraction = 0f,
                                                     durationMs = 200L,
                                                 )
@@ -282,7 +296,7 @@ fun PlayerCoverCarousel(
                                 isDragging = false
                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                     state = org.melodist.connect.model.GestureSwipeState.CANCEL,
-                                    fraction = (dragOffsetX.value / fullStepPx).coerceIn(-1f, 1f),
+                                    fraction = (dragOffsetX.value / currentFullStepPx).coerceIn(-1f, 1f),
                                     targetFraction = 0f,
                                     durationMs = 200L,
                                 )
@@ -311,8 +325,6 @@ fun PlayerCoverCarousel(
                     },
             contentAlignment = Alignment.Center,
         ) {
-            val offsetVal = dragOffsetX.value
-
             val prevSlot = (centerSlotIndex - 1).floorMod(3)
             val nextSlot = (centerSlotIndex + 1).floorMod(3)
             val renderOrder = listOf(prevSlot, nextSlot, centerSlotIndex)
@@ -330,33 +342,9 @@ fun PlayerCoverCarousel(
 
                     if (slotSong != null) {
                         val baseX = relativeStep * fullStepPx
-                        val cardX = baseX + offsetVal
-
                         val isCenter = relativeStep == 0
                         val isPrev = relativeStep == -1
                         val isNext = relativeStep == 1
-
-                        val scale =
-                            if (isCenter) {
-                                1f - 0.08f * (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
-                            } else {
-                                val progress =
-                                    if (isPrev) {
-                                        (offsetVal / fullStepPx).coerceIn(0f, 1f)
-                                    } else {
-                                        (-offsetVal / fullStepPx).coerceIn(0f, 1f)
-                                    }
-                                0.92f + 0.08f * progress
-                            }
-
-                        val dragFraction = (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
-                        val cardAlpha =
-                            when {
-                                isCenter -> 1f - ((dragFraction - 0.45f) / 0.55f).coerceIn(0f, 1f)
-                                isPrev -> if (offsetVal > 0f) (offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
-                                isNext -> if (offsetVal < 0f) (-offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
-                                else -> 0f
-                            }
 
                         val overlayComposable: (@Composable BoxScope.() -> Unit)? =
                             if (isCenter && bottomOverlay != null) {
@@ -366,10 +354,11 @@ fun PlayerCoverCarousel(
                                             Modifier
                                                 .fillMaxSize()
                                                 .graphicsLayer {
+                                                    val dragFraction = (abs(dragOffsetX.value) / fullStepPx).coerceIn(0f, 1f)
                                                     alpha = (1f - dragFraction * 2.5f).coerceIn(0f, 1f)
                                                 },
                                     ) {
-                                        bottomOverlay(dragFraction)
+                                        bottomOverlay(0f)
                                     }
                                 }
                             } else {
@@ -379,14 +368,35 @@ fun PlayerCoverCarousel(
                         CoverCard(
                             song = slotSong,
                             coverWidthDp = coverWidthDp,
-                            translationX = cardX,
-                            scale = scale,
                             shadowTint = shadowTint,
                             isDark = isDark,
                             overlay = overlayComposable,
                             modifier =
                                 Modifier.graphicsLayer {
-                                    alpha = cardAlpha
+                                    val offsetVal = dragOffsetX.value
+                                    translationX = baseX + offsetVal
+                                    val scale =
+                                        if (isCenter) {
+                                            1f - 0.08f * (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
+                                        } else {
+                                            val progress =
+                                                if (isPrev) {
+                                                    (offsetVal / fullStepPx).coerceIn(0f, 1f)
+                                                } else {
+                                                    (-offsetVal / fullStepPx).coerceIn(0f, 1f)
+                                                }
+                                            0.92f + 0.08f * progress
+                                        }
+                                    scaleX = scale
+                                    scaleY = scale
+                                    val dragFraction = (abs(offsetVal) / fullStepPx).coerceIn(0f, 1f)
+                                    alpha =
+                                        when {
+                                            isCenter -> 1f - ((dragFraction - 0.45f) / 0.55f).coerceIn(0f, 1f)
+                                            isPrev -> if (offsetVal > 0f) (offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
+                                            isNext -> if (offsetVal < 0f) (-offsetVal / (fullStepPx * 0.45f)).coerceIn(0f, 1f) else 0f
+                                            else -> 0f
+                                        }
                                 },
                         )
                     }
@@ -400,8 +410,6 @@ fun PlayerCoverCarousel(
 private fun CoverCard(
     song: Song?,
     coverWidthDp: androidx.compose.ui.unit.Dp,
-    translationX: Float,
-    scale: Float,
     shadowTint: Color,
     isDark: Boolean,
     overlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -454,12 +462,8 @@ private fun CoverCard(
     Box(
         modifier =
             Modifier
-                .offset { IntOffset(x = translationX.roundToInt(), y = 0) }
                 .size(coverWidthDp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }.then(modifier),
+                .then(modifier),
         contentAlignment = Alignment.Center,
     ) {
         // 阴影层

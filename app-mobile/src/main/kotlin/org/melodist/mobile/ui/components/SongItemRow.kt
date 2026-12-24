@@ -59,6 +59,7 @@ fun SongItemRow(
     showLocalBadge: Boolean = true,
     showWebDavBadge: Boolean = true,
     showQualityBadge: Boolean = false,
+    showVipForPaidSongs: Boolean? = null,
     isMultiSelectMode: Boolean = false,
     isSelected: Boolean = false,
     onClick: () -> Unit,
@@ -220,17 +221,17 @@ fun SongItemRow(
                     )
                 }
 
-            val effectiveVipTier by PlaybackCredentialsManager.effectiveVipTierFlow.collectAsState()
-            val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
-            val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
-            val isListenTogetherNonBothVip = currentRoom != null && !isBothVip
             val shouldShowVipBadge =
-                !song.isUnavailable &&
-                    song.isVip &&
-                    (
-                        isListenTogetherNonBothVip ||
-                            effectiveVipTier == PlaybackVipTier.NONE
-                    )
+                if (song.isUnavailable || !song.isVip) {
+                    false
+                } else if (showVipForPaidSongs != null) {
+                    showVipForPaidSongs
+                } else {
+                    val effectiveVipTier by PlaybackCredentialsManager.effectiveVipTierFlow.collectAsState()
+                    val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
+                    val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
+                    (currentRoom != null && !isBothVip) || effectiveVipTier == PlaybackVipTier.NONE
+                }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,

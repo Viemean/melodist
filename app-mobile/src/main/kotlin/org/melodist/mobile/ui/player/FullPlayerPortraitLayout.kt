@@ -192,10 +192,10 @@ internal fun FullPlayerPortraitLayout(
                                         )
                                     },
                         ) {
-                            val lyricPositionMs by rememberStartedPositionMs()
+                            val lyricPositionState = rememberStartedPositionMs()
                             LyricsMobileView(
                                 lyrics = lyrics,
-                                currentPositionMs = lyricPositionMs,
+                                currentPositionMsProvider = { lyricPositionState.value },
                                 onSeekTo = onSeekTo,
                                 highlightColor = animatedHighlightColor,
                                 textColor = contentPrimary.copy(alpha = 0.72f),

@@ -45,12 +45,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
+import org.melodist.api.PlaybackCredentialsManager
+import org.melodist.api.PlaybackVipTier
 import org.melodist.mobile.ui.components.songlist.SongListBatchDialogs
 import org.melodist.mobile.ui.components.songlist.SongListFastScroller
 import org.melodist.mobile.ui.components.songlist.SongListFloatingActions
 import org.melodist.mobile.util.SongSorter
 import org.melodist.model.Song
 import org.melodist.model.SongSortOrder
+import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
 
@@ -107,6 +110,11 @@ fun CommonSongList(
             if (rawIsPlaying) rawCurrentSong?.songMid.orEmpty() else ""
         }
     }
+    val effectiveVipTier by PlaybackCredentialsManager.effectiveVipTierFlow.collectAsState()
+    val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
+    val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
+    val showVipForPaidSongs =
+        (currentRoom != null && !isBothVip) || effectiveVipTier == PlaybackVipTier.NONE
 
     var internalActionSong by remember { mutableStateOf<Song?>(null) }
     var isFloatingButtonsVisible by remember { mutableStateOf(false) }
@@ -314,6 +322,7 @@ fun CommonSongList(
                             showLocalBadge = showLocalBadge,
                             showWebDavBadge = showWebDavBadge,
                             showQualityBadge = showQualityBadge,
+                            showVipForPaidSongs = showVipForPaidSongs,
                             isMultiSelectMode = isMultiSelectMode,
                             isSelected = isSelected,
                             onClick = { handleSongClick(song, index) },
@@ -456,8 +465,13 @@ fun CommonSongList(
 
         // 超过 50 首歌曲时显示右侧快速滚动条
         if (displaySongs.size >= 50) {
-            val footerCount = if (footerItems != null) 1 else 0
-            val headerCount = (state.layoutInfo.totalItemsCount - displaySongs.size - footerCount).coerceAtLeast(0)
+            val hasFooter = footerItems != null
+            val headerCount by remember(state, displaySongs.size, hasFooter) {
+                derivedStateOf {
+                    val footerCount = if (hasFooter) 1 else 0
+                    (state.layoutInfo.totalItemsCount - displaySongs.size - footerCount).coerceAtLeast(0)
+                }
+            }
             SongListFastScroller(
                 listState = state,
                 totalItems = displaySongs.size,

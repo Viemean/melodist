@@ -40,6 +40,34 @@ fun ContinuousKaraokeText(
     textAlign: TextAlign = TextAlign.Center,
     fontWeight: FontWeight = FontWeight.Bold,
 ) {
+    ContinuousKaraokeText(
+        line = line,
+        currentLineElapsedMsProvider = { currentLineElapsedMs },
+        highlightColor = highlightColor,
+        defaultTextColor = defaultTextColor,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        modifier = modifier,
+        textAlign = textAlign,
+        fontWeight = fontWeight,
+    )
+}
+
+/**
+ * 跨端无状态平滑卡拉 OK 逐字歌词原子渲染组件（支持将进度读取延迟至 Draw 阶段，避免高频重组）。
+ */
+@Composable
+fun ContinuousKaraokeText(
+    line: LyricLine,
+    currentLineElapsedMsProvider: () -> Long,
+    highlightColor: Color,
+    defaultTextColor: Color,
+    fontSize: TextUnit,
+    lineHeight: TextUnit,
+    modifier: Modifier = Modifier,
+    textAlign: TextAlign = TextAlign.Center,
+    fontWeight: FontWeight = FontWeight.Bold,
+) {
     val fullText =
         remember(line) {
             if (line.words.isNotEmpty()) {
@@ -59,7 +87,7 @@ fun ContinuousKaraokeText(
             KaraokeTextContent(
                 displayText = fullText,
                 line = line,
-                currentLineElapsedMs = currentLineElapsedMs,
+                currentLineElapsedMsProvider = currentLineElapsedMsProvider,
                 highlightColor = highlightColor,
                 defaultTextColor = defaultTextColor,
                 resolvedStyle = resolvedStyle,
@@ -87,7 +115,7 @@ fun ContinuousKaraokeText(
             KaraokeTextContent(
                 displayText = displayText,
                 line = line,
-                currentLineElapsedMs = currentLineElapsedMs,
+                currentLineElapsedMsProvider = currentLineElapsedMsProvider,
                 highlightColor = highlightColor,
                 defaultTextColor = defaultTextColor,
                 resolvedStyle = resolvedStyle,
@@ -100,7 +128,7 @@ fun ContinuousKaraokeText(
 private fun KaraokeTextContent(
     displayText: String,
     line: LyricLine,
-    currentLineElapsedMs: Long,
+    currentLineElapsedMsProvider: () -> Long,
     highlightColor: Color,
     defaultTextColor: Color,
     resolvedStyle: TextStyle,
@@ -118,6 +146,7 @@ private fun KaraokeTextContent(
                 .drawWithContent {
                     drawContent()
                     val layout = textLayoutResult ?: return@drawWithContent
+                    val currentLineElapsedMs = currentLineElapsedMsProvider()
                     val lineCount = layout.lineCount
 
                     for (lineIdx in 0 until lineCount) {
@@ -157,6 +186,20 @@ private fun KaraokeTextContent(
                                 val clampedStartIdx = wordStartIdx.coerceAtLeast(lineStartOffset)
                                 val clampedEndIdx = wordEndIdx.coerceAtMost(lineEndOffset)
 
+                                val segStartMs =
+                                    if (wordLen > 0 && clampedStartIdx > wordStartIdx) {
+                                        wordStartMs + (wordDurMs * (clampedStartIdx - wordStartIdx) / wordLen)
+                                    } else {
+                                        wordStartMs
+                                    }
+                                val segEndMs =
+                                    if (wordLen > 0 && clampedEndIdx < wordEndIdx) {
+                                        wordStartMs + (wordDurMs * (clampedEndIdx - wordStartIdx) / wordLen)
+                                    } else {
+                                        wordEndMs
+                                    }
+                                val segDurMs = (segEndMs - segStartMs).coerceAtLeast(1L)
+
                                 val wordXLeft =
                                     if (clampedStartIdx <= lineStartOffset) {
                                         lineLeft
@@ -173,11 +216,11 @@ private fun KaraokeTextContent(
 
                                 val wordPixelWidth = (wordXRight - wordXLeft).coerceAtLeast(0f)
 
-                                if (currentLineElapsedMs >= wordEndMs) {
+                                if (currentLineElapsedMs >= segEndMs) {
                                     if (wordXRight > activeX) activeX = wordXRight
-                                } else if (currentLineElapsedMs > wordStartMs) {
+                                } else if (currentLineElapsedMs > segStartMs) {
                                     val progress =
-                                        ((currentLineElapsedMs - wordStartMs).toFloat() / wordDurMs.toFloat()).coerceIn(
+                                        ((currentLineElapsedMs - segStartMs).toFloat() / segDurMs.toFloat()).coerceIn(
                                             0f,
                                             1f,
                                         )

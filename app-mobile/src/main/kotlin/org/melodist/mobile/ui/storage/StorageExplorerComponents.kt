@@ -414,8 +414,9 @@ private fun StorageAudioCoverItem(
 
         val currentBitmap = bitmap
         if (currentBitmap != null && !currentBitmap.isRecycled) {
+            val imageBitmap = remember(currentBitmap) { currentBitmap.asImageBitmap() }
             Image(
-                bitmap = currentBitmap.asImageBitmap(),
+                bitmap = imageBitmap,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier =

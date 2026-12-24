@@ -70,6 +70,7 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.melodist.mobile.ui.acr.AcrMobileUiState
 import org.melodist.mobile.ui.acr.AcrPillBar
@@ -109,6 +110,7 @@ internal fun AppHomeContent(
     onOpenLogin: () -> Unit,
     onOpenPlayer: () -> Unit,
     acrUiState: AcrMobileUiState,
+    acrElapsedSecondsFlow: StateFlow<Float>? = null,
     acrSuccessData: MobileAcrSuccessData?,
     onActivateAcr: () -> Unit,
     onCancelAcr: () -> Unit,
@@ -313,6 +315,7 @@ internal fun AppHomeContent(
                                     onCancel = onCancelAcr,
                                     onExpand = onExpandAcr,
                                     onClose = onCloseAcr,
+                                    elapsedSecondsFlow = acrElapsedSecondsFlow,
                                     showBriefSuccess = showAcrResultCard,
                                     briefSuccessText = acrSuccessData?.durationText ?: "识别成功",
                                     modifier = Modifier.fillMaxWidth(),

@@ -1,5 +1,6 @@
 package org.melodist.mobile.ui.connect
 
+import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.view.MotionEvent
@@ -52,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -79,10 +81,15 @@ import com.google.zxing.BinaryBitmap
 import com.google.zxing.MultiFormatReader
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.common.HybridBinarizer
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.connect.util.QrCodeUtils
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -126,18 +133,17 @@ fun QrScannerDialog(
         }
     }
 
+    val coroutineScope = rememberCoroutineScope()
+
     // 从相册选图识别
     val pickImageLauncher =
         rememberLauncherForActivityResult(
             ActivityResultContracts.GetContent(),
         ) { uri: Uri? ->
             if (uri != null) {
-                try {
-                    val inputStream = context.contentResolver.openInputStream(uri)
-                    val bitmap = BitmapFactory.decodeStream(inputStream)
-                    inputStream?.close()
-                    if (bitmap != null) {
-                        val text = QrCodeUtils.decodeQrFromBitmap(bitmap)
+                coroutineScope.launch {
+                    try {
+                        val text = withContext(Dispatchers.IO) { decodeQrFromGalleryUri(context, uri) }
                         if (!text.isNullOrBlank()) {
                             onQrDecoded(text)
                             onDismissRequest()
@@ -146,11 +152,13 @@ fun QrScannerDialog(
                                 .makeText(context, "未能在图片中识别出有效二维码", android.widget.Toast.LENGTH_SHORT)
                                 .show()
                         }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        android.widget.Toast
+                            .makeText(context, "解析图片失败: ${e.message}", android.widget.Toast.LENGTH_SHORT)
+                            .show()
                     }
-                } catch (e: Exception) {
-                    android.widget.Toast
-                        .makeText(context, "解析图片失败: ${e.message}", android.widget.Toast.LENGTH_SHORT)
-                        .show()
                 }
             }
         }
@@ -393,11 +401,16 @@ private fun CameraPreviewView(
     onQrScanned: (String) -> Unit,
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    var isScanned by remember { mutableStateOf(false) }
+    val isScanned = remember { AtomicBoolean(false) }
+    val isDisposed = remember { AtomicBoolean(false) }
+    var boundCameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
     val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
 
     DisposableEffect(Unit) {
         onDispose {
+            isDisposed.set(true)
+            boundCameraProvider?.unbindAll()
+            boundCameraProvider = null
             cameraExecutor.shutdown()
         }
     }
@@ -455,7 +468,9 @@ private fun CameraPreviewView(
 
             val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
             cameraProviderFuture.addListener({
+                if (isDisposed.get()) return@addListener
                 val cameraProvider = cameraProviderFuture.get()
+                boundCameraProvider = cameraProvider
 
                 val preview =
                     Preview.Builder().build().also {
@@ -471,14 +486,13 @@ private fun CameraPreviewView(
                 val reader = MultiFormatReader()
 
                 imageAnalysis.setAnalyzer(cameraExecutor) { imageProxy ->
-                    if (isScanned) {
+                    if (isScanned.get()) {
                         imageProxy.close()
                         return@setAnalyzer
                     }
 
                     val text = decodeImageProxy(imageProxy, reader)
-                    if (!text.isNullOrBlank() && !isScanned) {
-                        isScanned = true
+                    if (!text.isNullOrBlank() && isScanned.compareAndSet(false, true)) {
                         ContextCompat.getMainExecutor(ctx).execute {
                             onQrScanned(text)
                         }
@@ -522,6 +536,31 @@ private fun CameraPreviewView(
             previewView
         },
     )
+}
+
+private fun decodeQrFromGalleryUri(
+    context: Context,
+    uri: Uri,
+): String? {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    context.contentResolver.openInputStream(uri)?.use { stream ->
+        BitmapFactory.decodeStream(stream, null, bounds)
+    }
+    var sampleSize = 1
+    val maxDim = 1280
+    while (bounds.outWidth / (sampleSize * 2) >= maxDim || bounds.outHeight / (sampleSize * 2) >= maxDim) {
+        sampleSize *= 2
+    }
+    val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+    val bitmap =
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        } ?: return null
+    return try {
+        QrCodeUtils.decodeQrFromBitmap(bitmap)
+    } finally {
+        bitmap.recycle()
+    }
 }
 
 private fun decodeImageProxy(

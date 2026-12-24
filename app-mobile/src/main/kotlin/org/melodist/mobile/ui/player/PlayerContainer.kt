@@ -149,11 +149,14 @@ fun PlayerContainer(
             }
         }
 
-        val isBackEnabled =
-            when (activeDirection) {
-                SheetExpandDirection.BottomToTop -> effectiveExpanded || sheetOffsetY.value < screenHeightPx - 10f
-                SheetExpandDirection.TopToBottom -> effectiveExpanded || sheetOffsetY.value > -screenHeightPx + 10f
+        val isBackEnabled by remember(effectiveExpanded, activeDirection, screenHeightPx) {
+            derivedStateOf {
+                when (activeDirection) {
+                    SheetExpandDirection.BottomToTop -> effectiveExpanded || sheetOffsetY.value < screenHeightPx - 10f
+                    SheetExpandDirection.TopToBottom -> effectiveExpanded || sheetOffsetY.value > -screenHeightPx + 10f
+                }
             }
+        }
 
         LaunchedEffect(isBackEnabled) {
             onFullPlayerSheetVisibleChange?.invoke(isBackEnabled)
@@ -362,11 +365,16 @@ fun PlayerContainer(
         }
 
         if (isPanelVisible) {
-            val panelOffsetY =
-                when (activeDirection) {
-                    SheetExpandDirection.BottomToTop -> sheetOffsetY.value.roundToInt().coerceIn(0, screenHeightPx.toInt())
-                    SheetExpandDirection.TopToBottom -> sheetOffsetY.value.roundToInt().coerceIn(-screenHeightPx.toInt(), 0)
+            val isPanelAtRest by remember(activeDirection, screenHeightPx) {
+                derivedStateOf {
+                    val offsetY =
+                        when (activeDirection) {
+                            SheetExpandDirection.BottomToTop -> sheetOffsetY.value.roundToInt().coerceIn(0, screenHeightPx.toInt())
+                            SheetExpandDirection.TopToBottom -> sheetOffsetY.value.roundToInt().coerceIn(-screenHeightPx.toInt(), 0)
+                        }
+                    offsetY == 0
                 }
+            }
             val cornerShape =
                 when (activeDirection) {
                     SheetExpandDirection.BottomToTop -> RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
@@ -378,11 +386,16 @@ fun PlayerContainer(
                     Modifier
                         .fillMaxSize()
                         .offset {
-                            IntOffset(0, panelOffsetY)
+                            val offsetY =
+                                when (activeDirection) {
+                                    SheetExpandDirection.BottomToTop -> sheetOffsetY.value.roundToInt().coerceIn(0, screenHeightPx.toInt())
+                                    SheetExpandDirection.TopToBottom -> sheetOffsetY.value.roundToInt().coerceIn(-screenHeightPx.toInt(), 0)
+                                }
+                            IntOffset(0, offsetY)
                         }.graphicsLayer {
                             translationX = navigateExitOffsetX.value
                         }.shadow(
-                            elevation = if (panelOffsetY != 0) 16.dp else 0.dp,
+                            elevation = if (!isPanelAtRest) 16.dp else 0.dp,
                             shape = cornerShape,
                             spotColor = if (isDark) Color.Black.copy(alpha = 0.70f) else Color.Black.copy(alpha = 0.35f),
                             ambientColor = if (isDark) Color.Black.copy(alpha = 0.40f) else Color.Black.copy(alpha = 0.15f),
@@ -421,7 +434,7 @@ fun PlayerContainer(
                     isPlaying = isPlaying,
                     loopMode = loopMode,
                     lyrics = lyrics,
-                    isFullyExpanded = effectiveExpanded && panelOffsetY == 0 && !isNavigatingOut,
+                    isFullyExpanded = effectiveExpanded && isPanelAtRest && !isNavigatingOut,
                     onCollapse = { collapseNormally() },
                     onCollapseAndNavigate = { navigateAction -> collapseWithHorizontalExit(navigateAction) },
                     onDragStart = {

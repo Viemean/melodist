@@ -39,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -66,6 +67,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import coil3.request.allowHardware
 import coil3.request.crossfade
 import coil3.size.Precision
 import coil3.size.Size
@@ -206,12 +208,18 @@ fun FullScreenImageViewer(
             }
     }
 
+    val seenCoverUrls = remember { mutableSetOf<String>() }
+    SideEffect {
+        seenCoverUrls.addAll(actualCandidates)
+    }
+
     DisposableEffect(Unit) {
         onDispose {
-            actualCandidates.forEach { url ->
+            seenCoverUrls.forEach { url ->
                 org.melodist.playback.CoverMemoryManager
                     .evictCoverFromMemory(context, url)
             }
+            seenCoverUrls.clear()
         }
     }
 
@@ -478,6 +486,7 @@ private suspend fun saveImageToGallery(
                 .data(imageUrl)
                 .size(Size.ORIGINAL)
                 .precision(Precision.EXACT)
+                .allowHardware(false)
                 .build()
         val result = loader.execute(request)
         if (result !is SuccessResult) {
@@ -504,22 +513,38 @@ private suspend fun saveImageToGallery(
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
 
         val written =
-            resolver.openOutputStream(uri)?.use { stream ->
-                val snapshot = loader.diskCache?.openSnapshot(imageUrl)
-                if (snapshot != null) {
-                    snapshot.use { snap ->
-                        java.io.FileInputStream(snap.data.toFile()).use { input ->
-                            input.copyTo(stream)
+            try {
+                resolver.openOutputStream(uri)?.use { stream ->
+                    val snapshot = loader.diskCache?.openSnapshot(imageUrl)
+                    if (snapshot != null) {
+                        snapshot.use { snap ->
+                            java.io.FileInputStream(snap.data.toFile()).use { input ->
+                                input.copyTo(stream)
+                            }
                         }
+                        true
+                    } else {
+                        val bitmap = result.image.toBitmap()
+                        bitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)
                     }
-                    true
-                } else {
-                    val bitmap = result.image.toBitmap()
-                    bitmap.compress(Bitmap.CompressFormat.JPEG, 95, stream)
+                } ?: false
+            } catch (e: Exception) {
+                try {
+                    resolver.delete(uri, null, null)
+                } catch (deleteError: Exception) {
+                    android.util.Log.w(TAG, "Failed to delete pending cover MediaStore row: $uri", deleteError)
                 }
-            } ?: false
+                throw e
+            }
 
-        if (!written) return false
+        if (!written) {
+            try {
+                resolver.delete(uri, null, null)
+            } catch (deleteError: Exception) {
+                android.util.Log.w(TAG, "Failed to delete pending cover MediaStore row: $uri", deleteError)
+            }
+            return false
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()

@@ -138,16 +138,16 @@ fun AlbumArtImage(
                 }
             }
         } else {
-            var currentMemoryCacheKey by remember { mutableStateOf<coil3.memory.MemoryCache.Key?>(null) }
+            val lastMemoryCacheKeyRef = remember { MemoryCacheKeyRef() }
 
             val imageRequest =
-                remember(effectiveUrl, crossfade, currentMemoryCacheKey) {
+                remember(effectiveUrl, crossfade) {
                     ImageRequest
                         .Builder(context)
                         .data(effectiveUrl)
                         .crossfade(crossfade)
                         .apply {
-                            currentMemoryCacheKey?.let {
+                            lastMemoryCacheKeyRef.value?.let {
                                 placeholderMemoryCacheKey(it)
                             }
                         }.precision(coil3.size.Precision.INEXACT)
@@ -160,7 +160,7 @@ fun AlbumArtImage(
                 contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.Medium,
                 onSuccess = { state ->
-                    currentMemoryCacheKey = state.result.memoryCacheKey
+                    lastMemoryCacheKeyRef.value = state.result.memoryCacheKey
                 },
                 onError = {
                     if (candidateIndex < candidateList.size) {
@@ -172,3 +172,7 @@ fun AlbumArtImage(
         }
     }
 }
+
+private class MemoryCacheKeyRef(
+    var value: coil3.memory.MemoryCache.Key? = null,
+)

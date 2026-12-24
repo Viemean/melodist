@@ -88,6 +88,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -336,8 +337,8 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // ACR 识曲 ViewModel
-    val acrViewModel = remember { AcrMobileViewModel() }
+    // ACR 识曲 ViewModel（由 ViewModelStore 托管生命周期，确保 onCleared 正确清理 viewModelScope）
+    val acrViewModel: AcrMobileViewModel = viewModel()
     val acrUiState by acrViewModel.uiState.collectAsState()
     // 搜索状态持有者（跨详情页导航保留搜索关键词与滚动位置）
     val searchScreenState = remember { SearchScreenState() }
@@ -955,6 +956,7 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
                                         onOpenLogin = { showLoginDialog = true },
                                         onOpenPlayer = { isFullPlayerExpanded = true },
                                         acrUiState = acrUiState,
+                                        acrElapsedSecondsFlow = acrViewModel.elapsedSeconds,
                                         acrSuccessData = acrSuccessData,
                                         onActivateAcr = { isAcrControllerActive = true },
                                         onCancelAcr = {
