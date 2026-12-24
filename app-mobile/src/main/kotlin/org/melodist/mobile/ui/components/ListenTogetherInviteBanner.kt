@@ -26,11 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -51,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,6 +54,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -71,6 +68,7 @@ import org.melodist.mobile.ui.theme.AppMotion
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.sign
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 首页顶部胶囊槽位的一起听邀请胶囊条（与 AcrPillBar 同尺寸同风格）。
@@ -126,7 +124,7 @@ fun ListenTogetherInvitePillBar(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Headphones,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_headphones),
                                 contentDescription = null,
                                 tint = primaryColor,
                                 modifier = Modifier.size(17.dp),
@@ -165,7 +163,7 @@ fun ListenTogetherInvitePillBar(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = Icons.Rounded.Headphones,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_headphones),
                                     contentDescription = null,
                                     tint = primaryColor,
                                     modifier = Modifier.size(16.dp),
@@ -195,7 +193,7 @@ fun ListenTogetherInvitePillBar(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Close,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                     contentDescription = "关闭",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
@@ -398,7 +396,7 @@ fun ListenTogetherInviteBanner(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.MusicNote,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note),
                             contentDescription = null,
                             tint = primaryColor,
                             modifier = Modifier.size(24.dp),
@@ -469,7 +467,7 @@ fun ListenTogetherInviteBanner(
                         ),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                         contentDescription = "加入一起听",
                         modifier = Modifier.size(24.dp),
                     )

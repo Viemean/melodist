@@ -11,20 +11,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.BatteryChargingFull
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Layers
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.SignalCellularAlt
-import androidx.compose.material.icons.rounded.StayCurrentPortrait
-import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Translate
-import androidx.compose.material.icons.rounded.Usb
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +32,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,6 +55,7 @@ import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import org.melodist.mobile.ui.settings.getQualityTierDetailedLabel
 import org.melodist.model.AudioQualityTier
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun SettingsPlaybackSection(
@@ -107,21 +96,21 @@ fun SettingsPlaybackSection(
         SettingsGroupTitle(title = "播放与音质")
         SettingsGroupCard {
             SettingsClickableRow(
-                icon = Icons.Rounded.HighQuality,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_high_quality),
                 title = "默认优先音质",
                 subtitle = getQualityTierDetailedLabel(settings.preferredQualityTier),
                 onClick = { showQualityDialog = true },
             )
 
             SettingsClickableRow(
-                icon = Icons.Rounded.SignalCellularAlt,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_signal_cellular_alt),
                 title = "移动网络音质",
                 subtitle = getQualityTierDetailedLabel(settings.cellularQualityTier),
                 onClick = { showCellularQualityDialog = true },
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Usb,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_usb),
                 title = "USB独占输出",
                 subtitle = usbSubtitle,
                 checked = settings.enableUsbBitPerfect,
@@ -137,7 +126,7 @@ fun SettingsPlaybackSection(
 
             if (settings.enableUsbBitPerfect) {
                 SettingsSwitchRow(
-                    icon = Icons.Rounded.GraphicEq,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
                     title = "USB DAC音量控制",
                     checked = settings.enableUsbVolumeControl,
                     onCheckedChange = {
@@ -147,7 +136,7 @@ fun SettingsPlaybackSection(
             }
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.GraphicEq,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
                 title = "响度均衡",
                 subtitle = "USB 独占输出时不生效",
                 checked = settings.enableLoudnessNormalization,
@@ -157,7 +146,7 @@ fun SettingsPlaybackSection(
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Layers,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_layers),
                 title = "与其他应用同时播放",
                 subtitle = "不处于 USB 独占输出时生效",
                 checked = settings.allowSimultaneousPlayback,
@@ -183,7 +172,7 @@ fun SettingsPlaybackSection(
                 onDispose { batteryLifecycleOwner.lifecycle.removeObserver(observer) }
             }
             SettingsClickableRow(
-                icon = Icons.Rounded.BatteryChargingFull,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_battery_charging_full),
                 title = "后台优化",
                 subtitle =
                     if (isBatteryWhitelisted) {
@@ -275,7 +264,7 @@ fun SettingsPlaybackSection(
                     }
 
                 SettingsSwitchRow(
-                    icon = Icons.Rounded.MusicNote,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note),
                     title = "Hyper 超级岛",
                     subtitle = hyperIslandSubtitle,
                     checked = settings.enableHyperSuperIsland,
@@ -299,7 +288,7 @@ fun SettingsPlaybackSection(
             val supportsLiveUpdate =
                 remember { HyperOsCapability.isLiveUpdateSupported() }
             SettingsSwitchRow(
-                icon = Icons.Rounded.MusicNote,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note),
                 title = "实况歌词",
                 subtitle = if (supportsLiveUpdate) null else "需 Android 16+",
                 checked = supportsLiveUpdate && settings.enableLiveUpdateLyrics,
@@ -308,14 +297,14 @@ fun SettingsPlaybackSection(
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Translate,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_translate),
                 title = "歌词翻译",
                 checked = settings.showBilingualLyrics,
                 onCheckedChange = { AppSettingsManager.setShowBilingualTranslation(it) },
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Translate,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_translate),
                 title = "歌词音译",
                 checked = settings.showRomajiLyrics,
                 onCheckedChange = { AppSettingsManager.setShowRomajiLyrics(it) },
@@ -323,7 +312,7 @@ fun SettingsPlaybackSection(
 
             if (settings.showBilingualLyrics) {
                 SettingsSwitchRow(
-                    icon = Icons.Rounded.Translate,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_translate),
                     title = "实况仅显示翻译",
                     subtitle = "同时作用于超级岛",
                     checked = settings.islandLyricTransOnly,
@@ -332,7 +321,7 @@ fun SettingsPlaybackSection(
             }
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Sync,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync),
                 title = "自动匹配词图",
                 subtitle = "仅对本地与 WebDAV 生效",
                 checked = settings.enableAutoMatchLyrics,
@@ -340,14 +329,14 @@ fun SettingsPlaybackSection(
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.StayCurrentPortrait,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_stay_current_portrait),
                 title = "歌词界面阻止熄屏",
                 checked = settings.keepScreenOnOnLyrics,
                 onCheckedChange = { AppSettingsManager.setKeepScreenOnOnLyrics(it) },
             )
 
             SettingsClickableRow(
-                icon = Icons.Rounded.Palette,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_palette),
                 title = "歌词字号",
                 subtitle =
                     if (settings.lyricFontSize == LyricFontSize.Custom) {
@@ -473,7 +462,7 @@ fun SettingsPlaybackSection(
                                     },
                                     enabled = customSp > 14,
                                 ) {
-                                    Icon(Icons.Rounded.Remove, contentDescription = "减小字号")
+                                    Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_remove), contentDescription = "减小字号")
                                 }
                                 IconButton(
                                     onClick = {
@@ -484,7 +473,7 @@ fun SettingsPlaybackSection(
                                     },
                                     enabled = customSp < 48,
                                 ) {
-                                    Icon(Icons.Rounded.Add, contentDescription = "增大字号")
+                                    Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add), contentDescription = "增大字号")
                                 }
                             }
                         }

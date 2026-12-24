@@ -21,18 +21,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DeleteSweep
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,6 +38,7 @@ import androidx.tv.material3.Icon
 import androidx.tv.material3.Text
 import org.melodist.model.Song
 import org.melodist.tv.ui.theme.MelodistColors
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * WebDAV 音乐库视图
@@ -76,7 +73,7 @@ fun WebDavLibraryView(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Default.LibraryMusic,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_library_music),
                     contentDescription = null,
                     tint = MelodistColors.AccentGreen,
                     modifier = Modifier.size(20.dp),
@@ -92,20 +89,20 @@ fun WebDavLibraryView(
             if (cachedSongs.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     WebDavNavButton(
-                        icon = Icons.Default.PlayArrow,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                         text = "播放全部",
                         isAccent = true,
                         onClick = onPlayAll,
                     )
 
                     WebDavNavButton(
-                        icon = Icons.Default.Sync,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_sync),
                         text = if (isScanningMetadata) "正在提取信息..." else "扫描补充信息",
                         onClick = onScanMissingMetadata,
                     )
 
                     WebDavNavButton(
-                        icon = Icons.Default.DeleteSweep,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_delete_sweep),
                         text = "清空曲库",
                         onClick = onClearLibrary,
                     )
@@ -120,7 +117,7 @@ fun WebDavLibraryView(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.LibraryMusic,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_library_music),
                         contentDescription = null,
                         tint = MelodistColors.TextMuted,
                         modifier = Modifier.size(64.dp),
@@ -136,7 +133,7 @@ fun WebDavLibraryView(
                         color = MelodistColors.TextMuted,
                     )
                     WebDavNavButton(
-                        icon = Icons.Default.Folder,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder),
                         text = "前往目录浏览",
                         isAccent = true,
                         onClick = onSwitchToDirectory,

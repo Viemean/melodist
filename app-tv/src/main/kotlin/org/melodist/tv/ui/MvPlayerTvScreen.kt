@@ -27,9 +27,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -47,12 +44,14 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -97,6 +96,7 @@ import org.melodist.tv.screensaver.ScreenSaverManager
 import org.melodist.tv.tcl.TclVoiceRouter
 import org.melodist.tv.ui.theme.MelodistColors
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 data class TvMvLaunchArgs(
     val vid: String,
@@ -668,7 +668,10 @@ fun MvPlayerTvScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
-                                imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                imageVector =
+                                    ImageVector.vectorResource(
+                                        if (isPlaying) CoreUiR.drawable.ic_rounded_pause else CoreUiR.drawable.ic_rounded_play_arrow,
+                                    ),
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(22.dp),

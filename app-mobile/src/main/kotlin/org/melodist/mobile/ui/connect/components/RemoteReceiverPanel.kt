@@ -15,11 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Smartphone
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -35,12 +30,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.melodist.connect.model.ConnectDevice
 import org.melodist.connect.server.PendingPairRequest
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 移动端被控模式内容面板（展示二维码、PIN 码、局域网地址、连入控制端状态与配对确认）
@@ -96,7 +94,7 @@ fun RemoteReceiverPanel(
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(vertical = 6.dp),
                         ) {
-                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check), contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("允许连接", fontSize = 12.sp)
                         }
@@ -106,7 +104,7 @@ fun RemoteReceiverPanel(
                             shape = RoundedCornerShape(10.dp),
                             contentPadding = PaddingValues(vertical = 6.dp),
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close), contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("拒绝", fontSize = 12.sp)
                         }
@@ -148,7 +146,7 @@ fun RemoteReceiverPanel(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Smartphone,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
@@ -191,7 +189,7 @@ fun RemoteReceiverPanel(
                         modifier = Modifier.size(28.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
                             contentDescription = "刷新 PIN 码",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(16.dp),

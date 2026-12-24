@@ -17,13 +17,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +31,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,6 +43,7 @@ import org.melodist.model.SongComment
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 internal class SubCommentsState {
     var isLoading by mutableStateOf(false)
@@ -95,7 +91,7 @@ internal fun SongCommentItem(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Person,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
@@ -203,7 +199,7 @@ internal fun SongCommentItem(
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                                 contentDescription = "删除",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 modifier = Modifier.size(13.dp),
@@ -226,7 +222,7 @@ internal fun SongCommentItem(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Reply,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_reply),
                             contentDescription = "回复",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                             modifier = Modifier.size(13.dp),
@@ -250,7 +246,7 @@ internal fun SongCommentItem(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ThumbUp,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_thumb_up),
                             contentDescription = if (isPraised) "取消赞" else "点赞",
                             tint =
                                 if (isPraised) {
@@ -301,7 +297,7 @@ internal fun SongCommentItem(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowDown,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down),
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.primary,
@@ -326,7 +322,7 @@ internal fun SongCommentItem(
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
                         tint = MaterialTheme.colorScheme.primary,
@@ -424,7 +420,7 @@ internal fun SongCommentItem(
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
                                     contentDescription = "收起",
                                     modifier = Modifier.size(14.dp),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
@@ -471,7 +467,7 @@ internal fun SubCommentItem(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Person,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(16.dp),
@@ -556,7 +552,7 @@ internal fun SubCommentItem(
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DeleteOutline,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                                 contentDescription = "删除",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                                 modifier = Modifier.size(12.dp),
@@ -579,7 +575,7 @@ internal fun SubCommentItem(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.Reply,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_reply),
                             contentDescription = "回复",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
                             modifier = Modifier.size(12.dp),
@@ -603,7 +599,7 @@ internal fun SubCommentItem(
                                 .padding(horizontal = 4.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ThumbUp,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_thumb_up),
                             contentDescription = if (isPraised) "取消赞" else "点赞",
                             tint =
                                 if (isPraised) {

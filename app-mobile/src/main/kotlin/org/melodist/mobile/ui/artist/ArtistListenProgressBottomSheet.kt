@@ -20,11 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -49,7 +44,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -63,6 +60,7 @@ import org.melodist.mobile.ui.components.SongActionBottomSheet
 import org.melodist.model.ArtistListenDetail
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 private const val INITIAL_PREVIEW_COUNT = 5
 
@@ -478,7 +476,7 @@ private fun ListenSongSectionHeader(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                     contentDescription = "播放全部",
                     tint = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.size(16.dp),
@@ -559,7 +557,7 @@ private fun ListenProgressSongRow(
         }
         IconButton(onClick = onMoreClick) {
             Icon(
-                imageVector = Icons.Rounded.MoreVert,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                 contentDescription = "更多操作",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(20.dp),
@@ -597,9 +595,9 @@ private fun ListenSongExpandFooter(
                 Icon(
                     imageVector =
                         if (showingExpand) {
-                            Icons.Rounded.KeyboardArrowDown
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
                         } else {
-                            Icons.Rounded.KeyboardArrowUp
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
                         },
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),

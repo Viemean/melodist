@@ -30,12 +30,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Computer
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledIconButton
@@ -63,9 +57,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -78,6 +74,7 @@ import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class MiniPlayerDragDirection {
     NONE,
@@ -535,7 +532,7 @@ fun MiniPlayerBar(
                             modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Computer,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_computer),
                                 contentDescription = "快速进度接力",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(20.dp),
@@ -559,9 +556,9 @@ fun MiniPlayerBar(
                                         Icon(
                                             imageVector =
                                                 if (target.type == DeviceType.MOBILE) {
-                                                    Icons.Rounded.Smartphone
+                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
                                                 } else {
-                                                    Icons.Rounded.Tv
+                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
                                                 },
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
@@ -609,7 +606,14 @@ fun MiniPlayerBar(
                         label = "MiniPlayPauseIconAnim",
                     ) { targetPlaying ->
                         Icon(
-                            imageVector = if (targetPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                            imageVector =
+                                if (targetPlaying) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_pause,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow)
+                                },
                             contentDescription = if (targetPlaying) "暂停" else "播放",
                             modifier = Modifier.size(24.dp),
                         )

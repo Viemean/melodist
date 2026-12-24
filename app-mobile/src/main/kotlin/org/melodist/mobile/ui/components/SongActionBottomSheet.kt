@@ -24,29 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Comment
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.FileDownloadDone
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Image
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.MusicVideo
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Timer
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,6 +52,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -100,6 +78,7 @@ import org.melodist.playback.PlaybackManager
 import org.melodist.playback.SleepTimerManager
 import java.io.File
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -421,7 +400,14 @@ fun SongActionBottomSheet(
                 ) {
                     if (showFavorite && !isWebDavOrLocal) {
                         QuickActionButton(
-                            icon = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            icon =
+                                if (isFavorite) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_favorite,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                                },
                             title = if (isFavorite) "取消收藏" else "收藏",
                             tint = if (isFavorite) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
                             containerColor =
@@ -442,7 +428,7 @@ fun SongActionBottomSheet(
                     if (showTvCast) {
                         Box(modifier = Modifier.weight(1f)) {
                             QuickActionButton(
-                                icon = Icons.Rounded.Tv,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv),
                                 title = "投屏",
                                 tint = if (isCastActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                                 containerColor =
@@ -476,9 +462,9 @@ fun SongActionBottomSheet(
                                                     (activeControlTarget as org.melodist.mobile.connect.ActiveControlTarget.Connect).deviceId == dev.id
                                             val devIcon =
                                                 if (dev.type == org.melodist.connect.model.DeviceType.MOBILE) {
-                                                    Icons.Rounded.Smartphone
+                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
                                                 } else {
-                                                    Icons.Rounded.Tv
+                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
                                                 }
                                             DropdownMenuItem(
                                                 text = {
@@ -531,7 +517,7 @@ fun SongActionBottomSheet(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("立即在该设备播放") },
-                                        leadingIcon = { Icon(Icons.Rounded.PlayArrow, contentDescription = null) },
+                                        leadingIcon = { Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow), contentDescription = null) },
                                         onClick = {
                                             showTvMenu = false
                                             MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
@@ -542,7 +528,12 @@ fun SongActionBottomSheet(
                                     )
                                     DropdownMenuItem(
                                         text = { Text("稍后在该设备播放") },
-                                        leadingIcon = { Icon(Icons.AutoMirrored.Rounded.PlaylistPlay, contentDescription = null) },
+                                        leadingIcon = {
+                                            Icon(
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_playlist_play),
+                                                contentDescription = null,
+                                            )
+                                        },
                                         onClick = {
                                             showTvMenu = false
                                             MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
@@ -558,7 +549,12 @@ fun SongActionBottomSheet(
                                                 org.melodist.connect.model.RemoteControlMode.TAKEOVER
                                         DropdownMenuItem(
                                             text = { Text(if (isTakeover) "接管模式" else "进度接力") },
-                                            leadingIcon = { Icon(Icons.Rounded.CastConnected, contentDescription = null) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cast_connected),
+                                                    contentDescription = null,
+                                                )
+                                            },
                                             onClick = {
                                                 showTvMenu = false
                                                 MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
@@ -624,7 +620,14 @@ fun SongActionBottomSheet(
                                                         MaterialTheme.colorScheme.onSurfaceVariant
                                                     }
                                                 Icon(
-                                                    imageVector = if (isThisDevCasting) Icons.Rounded.CastConnected else Icons.Rounded.Tv,
+                                                    imageVector =
+                                                        if (isThisDevCasting) {
+                                                            ImageVector.vectorResource(
+                                                                CoreUiR.drawable.ic_rounded_cast_connected,
+                                                            )
+                                                        } else {
+                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
+                                                        },
                                                     contentDescription = null,
                                                     tint = iconTint,
                                                 )
@@ -680,7 +683,7 @@ fun SongActionBottomSheet(
                                         },
                                         leadingIcon = {
                                             Icon(
-                                                imageVector = Icons.Rounded.Tv,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
@@ -697,7 +700,7 @@ fun SongActionBottomSheet(
 
                     if (onViewCover != null) {
                         QuickActionButton(
-                            icon = Icons.Rounded.Image,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_image),
                             title = "查看大图",
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -710,7 +713,14 @@ fun SongActionBottomSheet(
                     if (!song.isLocal && !song.isWebDav) {
                         val isDownloaded = localFilePath != null
                         QuickActionButton(
-                            icon = if (isDownloaded) Icons.Rounded.FileDownloadDone else Icons.Rounded.Download,
+                            icon =
+                                if (isDownloaded) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_file_download_done,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download)
+                                },
                             title = if (isDownloaded) "重新下载" else "下载歌曲",
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -721,7 +731,7 @@ fun SongActionBottomSheet(
 
                     if (!song.isLocal && !song.isWebDav) {
                         QuickActionButton(
-                            icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_queue_music),
                             title = "添加歌单",
                             modifier = Modifier.weight(1f),
                             onClick = {
@@ -741,7 +751,7 @@ fun SongActionBottomSheet(
 
             if (showNextPlay) {
                 ActionSheetItem(
-                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_playlist_play),
                     title = "稍后播放",
                     onClick = {
                         PlaybackManager.insertNextPlay(song)
@@ -754,7 +764,7 @@ fun SongActionBottomSheet(
             if (!isWebDavOrLocal) {
                 val hasMv = resolvedMvVid.isNotBlank()
                 ActionSheetItem(
-                    icon = Icons.Rounded.MusicVideo,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_video),
                     title = "播放 MV",
                     enabled = hasMv,
                     tint =
@@ -797,7 +807,7 @@ fun SongActionBottomSheet(
                         else -> "已开启"
                     }
                 ActionSheetItem(
-                    icon = Icons.Rounded.Timer,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_timer),
                     title = "倒计时",
                     subtitle = sleepTimerSubtitle,
                     onClick = {
@@ -819,7 +829,7 @@ fun SongActionBottomSheet(
                     }
 
                 ActionSheetItem(
-                    icon = Icons.Rounded.Person,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                     title = "查看歌手",
                     subtitle = displaySubtitle,
                     onClick = {
@@ -845,7 +855,7 @@ fun SongActionBottomSheet(
 
             if (showArtistAndAlbum && !isWebDavOrLocal && !isCurrentAlbumPage && (song.albumMid.isNotBlank() || song.album.isNotBlank())) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.Album,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                     title = "查看专辑",
                     subtitle = song.album.ifBlank { null },
                     onClick = {
@@ -864,7 +874,7 @@ fun SongActionBottomSheet(
 
             if (!song.isLocal && !song.isWebDav) {
                 ActionSheetItem(
-                    icon = Icons.AutoMirrored.Rounded.Comment,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_comment),
                     title = "查看评论",
                     onClick = {
                         showCommentsSheet = true
@@ -874,7 +884,7 @@ fun SongActionBottomSheet(
 
             if (showTogether && !song.isLocal && !song.isWebDav && song.songMid.isNotBlank() && UserSession.isLoggedIn) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.Headphones,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_headphones),
                     title = "一起听",
                     onClick = {
                         showListenTogetherSheet = true
@@ -884,7 +894,7 @@ fun SongActionBottomSheet(
 
             if (!song.isLocal && !song.isWebDav && song.songMid.isNotBlank() && UserSession.isLoggedIn) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.History,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_history),
                     title = "歌曲回忆",
                     onClick = {
                         showDiarySheet = true
@@ -894,7 +904,7 @@ fun SongActionBottomSheet(
 
             if (isFromPlayer || song.isLocal || localFilePath != null) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.Info,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_info),
                     title = "查看信息",
                     onClick = {
                         showSongInfoSheet = true
@@ -903,7 +913,7 @@ fun SongActionBottomSheet(
             }
 
             ActionSheetItem(
-                icon = Icons.Rounded.Share,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_share),
                 title = "分享链接",
                 onClick = {
                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -923,7 +933,7 @@ fun SongActionBottomSheet(
 
             if (localFilePath != null) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.DeleteForever,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_forever),
                     title = "删除本地文件",
                     tint = MaterialTheme.colorScheme.error,
                     onClick = {
@@ -934,7 +944,7 @@ fun SongActionBottomSheet(
 
             if (onRemoveFromQueue != null) {
                 ActionSheetItem(
-                    icon = Icons.Rounded.DeleteOutline,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                     title = "从当前队列移除",
                     tint = MaterialTheme.colorScheme.error,
                     onClick = {

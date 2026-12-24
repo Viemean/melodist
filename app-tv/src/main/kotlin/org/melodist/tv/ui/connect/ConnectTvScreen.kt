@@ -9,12 +9,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,6 +18,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,6 +34,7 @@ import org.melodist.tv.connect.TvDlnaRendererManager
 import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -313,7 +310,11 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.Black)
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_check),
+                                    contentDescription = null,
+                                    tint = Color.Black,
+                                )
                                 Text("同意配对", color = Color.Black, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -330,7 +331,11 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Icon(Icons.Filled.Close, contentDescription = null, tint = Color.White)
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_close),
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                )
                                 Text("拒绝", color = Color.White)
                             }
                         }
@@ -442,7 +447,7 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             Icon(
-                                Icons.Filled.PhoneAndroid,
+                                ImageVector.vectorResource(CoreUiR.drawable.ic_filled_phone_android),
                                 contentDescription = null,
                                 tint = Color(0xFF81C784),
                                 modifier = Modifier.size(16.dp),
@@ -537,7 +542,12 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
-                                Icon(Icons.Filled.Refresh, contentDescription = null, tint = MelodistColors.TextPrimary, modifier = Modifier.size(16.dp))
+                                Icon(
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_refresh),
+                                    contentDescription = null,
+                                    tint = MelodistColors.TextPrimary,
+                                    modifier = Modifier.size(16.dp),
+                                )
                                 Text("刷新配对码", fontSize = 13.sp)
                             }
                         }
@@ -676,7 +686,7 @@ private fun PairedDeviceRowItem(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Icon(
-                Icons.Filled.PhoneAndroid,
+                ImageVector.vectorResource(CoreUiR.drawable.ic_filled_phone_android),
                 contentDescription = null,
                 tint = if (isCurrentConnected) Color(0xFF81C784) else MelodistColors.TextSecondary,
                 modifier = Modifier.size(22.dp),
@@ -709,7 +719,11 @@ private fun PairedDeviceRowItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_delete),
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
                 Text("解除", fontSize = 12.sp)
             }
         }

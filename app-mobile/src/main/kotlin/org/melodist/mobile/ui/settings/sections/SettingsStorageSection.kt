@@ -13,11 +13,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.Subtitles
-import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -39,7 +34,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -54,6 +51,7 @@ import org.melodist.mobile.ui.settings.SettingsGroupCard
 import org.melodist.mobile.ui.settings.SettingsGroupTitle
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import java.io.File
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun SettingsStorageSection(
@@ -75,21 +73,21 @@ fun SettingsStorageSection(
         SettingsGroupTitle(title = "下载与存储")
         SettingsGroupCard {
             SettingsClickableRow(
-                icon = Icons.Rounded.Download,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download),
                 title = "歌曲下载目录",
                 subtitle = AppSettingsManager.getEffectiveDownloadDirectory().absolutePath,
                 onClick = { showDownloadDirDialog = true },
             )
 
             SettingsClickableRow(
-                icon = Icons.Rounded.Subtitles,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_subtitles),
                 title = "歌词保存方式",
                 subtitle = settings.lyricSaveMode.label,
                 onClick = { showLyricSaveModeDialog = true },
             )
 
             SettingsSwitchRow(
-                icon = Icons.Rounded.Translate,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_translate),
                 title = "保存歌词翻译",
                 checked = settings.saveLyricTranslation,
                 onCheckedChange = { AppSettingsManager.setSaveLyricTranslation(it) },
@@ -103,7 +101,7 @@ fun SettingsStorageSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Storage,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_storage),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(24.dp),

@@ -33,10 +33,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -61,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -68,6 +65,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -87,6 +85,7 @@ import org.melodist.mobile.ui.webdav.WebDavMobileScreen
 import org.melodist.playback.PlaybackManager
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.melodist.core.ui.R as CoreUiR
 
 enum class HomeFilter(
     val title: String,
@@ -239,7 +238,7 @@ internal fun AppHomeContent(
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Search,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_search),
                                         contentDescription = "搜索",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
@@ -270,7 +269,7 @@ internal fun AppHomeContent(
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Search,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_search),
                                         contentDescription = "搜索",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(20.dp),
@@ -345,7 +344,7 @@ internal fun AppHomeContent(
                                         ),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.GraphicEq,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
                                         contentDescription = "听歌识曲",
                                         modifier = Modifier.size(22.dp),
                                     )
@@ -364,7 +363,7 @@ internal fun AppHomeContent(
                             ),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Settings,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_settings),
                             contentDescription = "设置",
                             modifier = Modifier.size(22.dp),
                         )

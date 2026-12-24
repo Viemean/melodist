@@ -15,16 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ArrowDropDown
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Cloud
-import androidx.compose.material.icons.rounded.Dns
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -46,7 +36,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -66,6 +58,7 @@ import org.melodist.model.SongSortOrder
 import org.melodist.model.WebDavItem
 import org.melodist.model.WebDavServer
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 enum class WebDavViewMode {
     Library, // 已扫描云端音乐库
@@ -219,7 +212,7 @@ fun WebDavMobileScreen(
                     modifier = Modifier.padding(24.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Cloud,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cloud),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(64.dp),
@@ -241,7 +234,7 @@ fun WebDavMobileScreen(
                         editingServer = null
                         showConfigDialog = true
                     }) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add), contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("添加 WebDAV 服务器")
                     }
@@ -274,7 +267,7 @@ fun WebDavMobileScreen(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
-                                        imageVector = Icons.Rounded.LibraryMusic,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_library_music),
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.outlineVariant,
                                         modifier = Modifier.size(56.dp),
@@ -290,7 +283,11 @@ fun WebDavMobileScreen(
                                         viewMode = WebDavViewMode.Directory
                                         loadPath(currentServer?.rootPath?.ifBlank { "/" } ?: "/")
                                     }) {
-                                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Icon(
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
                                         Spacer(modifier = Modifier.width(6.dp))
                                         Text("浏览目录并扫描")
                                     }
@@ -354,7 +351,7 @@ fun WebDavMobileScreen(
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sort),
                                                         contentDescription = null,
                                                         modifier = Modifier.size(16.dp),
                                                     )
@@ -393,7 +390,7 @@ fun WebDavMobileScreen(
                                                                 if (sortOrder == order) {
                                                                     {
                                                                         Icon(
-                                                                            Icons.Rounded.Check,
+                                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                                                                             contentDescription = null,
                                                                             tint = MaterialTheme.colorScheme.primary,
                                                                         )
@@ -539,7 +536,11 @@ fun WebDavMobileScreen(
                                         onClick = { startScan(currentPath) },
                                         enabled = !isScanning,
                                     ) {
-                                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("扫描此目录到音乐库", style = MaterialTheme.typography.labelSmall)
                                     }
@@ -664,7 +665,7 @@ private fun WebDavTopHeader(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Dns,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_dns),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(18.dp),
@@ -679,7 +680,7 @@ private fun WebDavTopHeader(
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.Rounded.ArrowDropDown,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_drop_down),
                             contentDescription = "切换服务器",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.size(18.dp),
@@ -714,7 +715,11 @@ private fun WebDavTopHeader(
                         onClick = { onViewModeChange(WebDavViewMode.Library) },
                         label = { Text("音乐库 ($cachedSongsCount)") },
                         leadingIcon = {
-                            Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(
+                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_library_music),
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
                         },
                         shape = RoundedCornerShape(8.dp),
                     )
@@ -723,7 +728,7 @@ private fun WebDavTopHeader(
                         onClick = { onViewModeChange(WebDavViewMode.Directory) },
                         label = { Text("文件目录") },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder), contentDescription = null, modifier = Modifier.size(16.dp))
                         },
                         shape = RoundedCornerShape(8.dp),
                     )
@@ -737,7 +742,7 @@ private fun WebDavTopHeader(
                     modifier = Modifier.height(32.dp),
                     enabled = currentServer != null && !isScanning && !isScanningMetadata,
                 ) {
-                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync), contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         if (isScanning || isScanningMetadata) "扫描中" else "扫描",

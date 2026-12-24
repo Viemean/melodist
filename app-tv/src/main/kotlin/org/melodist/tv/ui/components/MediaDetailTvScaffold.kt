@@ -18,10 +18,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -36,8 +32,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +50,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 import android.view.KeyEvent as AndroidKeyEvent
+import org.melodist.core.ui.R as CoreUiR
 
 enum class MediaDetailScreenMode {
     Detail,
@@ -287,7 +286,10 @@ fun MediaDetailTvScaffold(
                     isCircle = if (isPlayerMode) false else isHeaderImageCircle,
                     modifier = Modifier.size(coverSize),
                     errorContent = {
-                        val iconVector = if (isArtistScreen && !isPlayerMode) Icons.Filled.Person else Icons.Filled.Album
+                        val iconVector =
+                            ImageVector.vectorResource(
+                                if (isArtistScreen && !isPlayerMode) CoreUiR.drawable.ic_filled_person else CoreUiR.drawable.ic_filled_album,
+                            )
                         Icon(
                             imageVector = iconVector,
                             contentDescription = if (isPlayerMode) activePlayingSong?.name.orEmpty() else title,
@@ -305,7 +307,10 @@ fun MediaDetailTvScaffold(
                             .background(MelodistColors.ContainerDarkSecondary),
                     contentAlignment = Alignment.Center,
                 ) {
-                    val iconVector = if (isArtistScreen && !isPlayerMode) Icons.Filled.Person else Icons.Filled.Album
+                    val iconVector =
+                        ImageVector.vectorResource(
+                            if (isArtistScreen && !isPlayerMode) CoreUiR.drawable.ic_filled_person else CoreUiR.drawable.ic_filled_album,
+                        )
                     Icon(
                         imageVector = iconVector,
                         contentDescription = if (isPlayerMode) activePlayingSong?.name.orEmpty() else title,
@@ -493,7 +498,7 @@ fun MediaDetailTvScaffold(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Filled.PlayArrow,
+                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                                             contentDescription = "播放全部",
                                             modifier = Modifier.size(20.dp),
                                         )

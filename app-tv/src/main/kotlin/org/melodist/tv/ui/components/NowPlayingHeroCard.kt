@@ -9,12 +9,6 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -27,6 +21,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -40,6 +35,7 @@ import org.melodist.model.Song
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.toMonetContainer
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -246,7 +242,10 @@ fun NowPlayingHeroCard(
                         ) {
                             val btnBg = surfaceColor.toMonetContainer(0.08f)
                             HeroActionButton(
-                                icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                icon =
+                                    ImageVector.vectorResource(
+                                        if (isPlaying) CoreUiR.drawable.ic_filled_pause else CoreUiR.drawable.ic_filled_play_arrow,
+                                    ),
                                 label = if (isPlaying) "暂停" else "播放",
                                 isAccent = false,
                                 buttonContainerColor = btnBg,
@@ -301,7 +300,10 @@ fun NowPlayingHeroCard(
 
                             if (canFavorite) {
                                 HeroActionButton(
-                                    icon = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                    icon =
+                                        ImageVector.vectorResource(
+                                            if (isFavorite) CoreUiR.drawable.ic_filled_favorite else CoreUiR.drawable.ic_filled_favorite_border,
+                                        ),
                                     label = if (isFavorite) "已收藏" else "收藏",
                                     buttonContainerColor = btnBg,
                                     textColor = if (isFavorite) MelodistColors.FavoriteRed else MelodistColors.TextPrimary,
@@ -395,7 +397,7 @@ fun NowPlayingHeroCard(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                     ) {
                                         Icon(
-                                            Icons.Filled.PhoneAndroid,
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_filled_phone_android),
                                             contentDescription = "手机已连接",
                                             tint = Color(0xFF81C784),
                                             modifier = Modifier.size(16.dp),

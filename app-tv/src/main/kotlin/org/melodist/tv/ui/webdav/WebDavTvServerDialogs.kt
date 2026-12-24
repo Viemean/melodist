@@ -23,13 +23,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -43,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -55,6 +50,7 @@ import org.melodist.api.WebDavService
 import org.melodist.model.WebDavServer
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * WebDAV 服务器配置/添加弹窗
@@ -143,7 +139,7 @@ fun WebDavServerConfigDialog(
                 ) {
                     if (initialServer.id.isNotBlank()) {
                         WebDavNavButton(
-                            icon = Icons.Default.Delete,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_delete),
                             text = "删除服务",
                             onClick = { onDelete(initialServer.id) },
                         )
@@ -156,7 +152,7 @@ fun WebDavServerConfigDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         WebDavNavButton(
-                            icon = Icons.Default.NetworkCheck,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_network_check),
                             text = if (isTesting) "测试中..." else "测试连接",
                             onClick = {
                                 if (url.isBlank()) {
@@ -183,13 +179,13 @@ fun WebDavServerConfigDialog(
                         )
 
                         WebDavNavButton(
-                            icon = Icons.Default.Close,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_close),
                             text = "取消",
                             onClick = onDismiss,
                         )
 
                         WebDavNavButton(
-                            icon = Icons.Default.Check,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_check),
                             text = "保存",
                             isAccent = true,
                             onClick = {
@@ -334,7 +330,14 @@ fun WebDavServerSelectDialog(
                     itemsIndexed(servers) { _, s ->
                         val isCurrent = s.id == activeServerId
                         WebDavNavButton(
-                            icon = if (isCurrent) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+                            icon =
+                                ImageVector.vectorResource(
+                                    if (isCurrent) {
+                                        CoreUiR.drawable.ic_filled_check_circle
+                                    } else {
+                                        CoreUiR.drawable.ic_filled_radio_button_unchecked
+                                    },
+                                ),
                             text = "${s.name} (${s.url})",
                             isAccent = isCurrent,
                             modifier = Modifier.fillMaxWidth(),

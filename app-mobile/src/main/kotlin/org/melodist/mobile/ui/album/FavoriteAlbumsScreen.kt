@@ -24,10 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -55,7 +51,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -67,6 +65,7 @@ import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.model.Album
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -131,7 +130,7 @@ fun FavoriteAlbumsScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                             )
                         }
@@ -170,7 +169,7 @@ fun FavoriteAlbumsScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Rounded.Album,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                                 contentDescription = null,
                                 modifier = Modifier.size(64.dp),
                                 tint = MaterialTheme.colorScheme.outlineVariant,
@@ -221,7 +220,7 @@ fun FavoriteAlbumsScreen(
                                         placeholderIconSize = 48.dp,
                                         placeholderContent = {
                                             Icon(
-                                                imageVector = Icons.Rounded.Album,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(48.dp),
@@ -391,7 +390,7 @@ fun FavoriteAlbumsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.FavoriteBorder,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(24.dp),

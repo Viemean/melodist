@@ -40,16 +40,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Reply
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.ThumbUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -83,6 +73,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -92,6 +83,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -118,6 +110,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlin.math.absoluteValue
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 评论区通用弹窗抽屉组件（支持歌曲、专辑、歌单）。
@@ -586,7 +579,7 @@ fun SongCommentsBottomSheet(
                             Spacer(modifier = Modifier.height(12.dp))
                             TextButton(onClick = { loadComments(page = 0, isInitial = true) }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
                                     contentDescription = null,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -709,9 +702,9 @@ fun SongCommentsBottomSheet(
                                                 Icon(
                                                     imageVector =
                                                         if (isHotCommentsExpanded) {
-                                                            Icons.Rounded.KeyboardArrowUp
+                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
                                                         } else {
-                                                            Icons.Rounded.KeyboardArrowDown
+                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
                                                         },
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
@@ -766,9 +759,9 @@ fun SongCommentsBottomSheet(
                                                 Icon(
                                                     imageVector =
                                                         if (isHotCommentsExpanded) {
-                                                            Icons.Rounded.KeyboardArrowUp
+                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
                                                         } else {
-                                                            Icons.Rounded.KeyboardArrowDown
+                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
                                                         },
                                                     contentDescription = null,
                                                     modifier = Modifier.size(16.dp),
@@ -852,7 +845,7 @@ fun SongCommentsBottomSheet(
                                 shape = CircleShape,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowUp,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
                                     contentDescription = "返回顶部",
                                     modifier = Modifier.size(20.dp),
                                 )

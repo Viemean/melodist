@@ -39,18 +39,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.MilitaryTech
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SwapVert
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -90,12 +78,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -131,6 +121,7 @@ import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
 import kotlin.math.roundToInt
+import org.melodist.core.ui.R as CoreUiR
 
 enum class ArtistContentTab {
     Songs,
@@ -730,7 +721,7 @@ fun ArtistDetailScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                             )
                         }
@@ -742,7 +733,13 @@ fun ArtistDetailScreen(
                             ) {
                                 Icon(
                                     imageVector =
-                                        if (activeExcludedVersions.isNotEmpty()) Icons.Rounded.VisibilityOff else Icons.Rounded.Tune,
+                                        if (activeExcludedVersions.isNotEmpty()) {
+                                            ImageVector.vectorResource(
+                                                CoreUiR.drawable.ic_rounded_visibility_off,
+                                            )
+                                        } else {
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tune)
+                                        },
                                     contentDescription = "版本屏蔽",
                                     tint =
                                         if (activeExcludedVersions.isNotEmpty()) {
@@ -758,7 +755,7 @@ fun ArtistDetailScreen(
                                     onClick = { showAlbumFilterMenu = true },
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Tune,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tune),
                                         contentDescription = "专辑筛选",
                                         tint =
                                             if (selectedAlbumFilterId != 0) {
@@ -791,7 +788,7 @@ fun ArtistDetailScreen(
                                                 if (isSelected) {
                                                     {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Check,
+                                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary,
                                                             modifier = Modifier.size(18.dp),

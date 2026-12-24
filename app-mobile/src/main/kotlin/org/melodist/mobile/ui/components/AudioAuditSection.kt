@@ -14,12 +14,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -31,12 +25,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.melodist.model.AudioQualityTier
 import org.melodist.playback.AudioAuditResult
 import org.melodist.playback.AudioQualityVerdict
+import org.melodist.core.ui.R as CoreUiR
 
 val AmberWarningText = Color(0xFFE5A93B)
 val GreenSuccessText = Color(0xFF66BB6A)
@@ -57,7 +54,7 @@ fun AudioAuditCard(
             isAuditing -> {
                 Triple(
                     MaterialTheme.colorScheme.primary,
-                    Icons.Rounded.GraphicEq,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
                     "正在分析音频频谱...",
                 )
             }
@@ -65,7 +62,7 @@ fun AudioAuditCard(
             auditResult?.verdict == AudioQualityVerdict.FAKE_LOSSLESS || auditResult?.verdict == AudioQualityVerdict.UPSAMPLED_HIRES -> {
                 Triple(
                     AmberWarningText,
-                    Icons.Rounded.WarningAmber,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_warning_amber),
                     if (auditResult.verdict == AudioQualityVerdict.UPSAMPLED_HIRES) "疑似升频" else "疑似假无损",
                 )
             }
@@ -73,7 +70,7 @@ fun AudioAuditCard(
             auditResult?.verdict == AudioQualityVerdict.AUTHENTIC -> {
                 Triple(
                     GreenSuccessText,
-                    Icons.Rounded.CheckCircle,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check_circle),
                     auditResult.description.takeIf { it.isNotBlank() }
                         ?: (if (currentTier == AudioQualityTier.HiRes || currentTier == AudioQualityTier.Master) "真高解析度" else "真无损"),
                 )
@@ -82,7 +79,7 @@ fun AudioAuditCard(
             auditResult?.verdict == AudioQualityVerdict.BANDWIDTH_LIMITED -> {
                 Triple(
                     BlueInfoText,
-                    Icons.Rounded.Info,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_info),
                     "频宽受限",
                 )
             }
@@ -90,7 +87,7 @@ fun AudioAuditCard(
             isLossyTier || auditResult?.verdict == AudioQualityVerdict.LOSSY -> {
                 Triple(
                     BlueInfoText,
-                    Icons.Rounded.Info,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_info),
                     "标准有损",
                 )
             }
@@ -98,7 +95,7 @@ fun AudioAuditCard(
             else -> {
                 Triple(
                     MaterialTheme.colorScheme.onSurfaceVariant,
-                    Icons.Rounded.Info,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_info),
                     "未检测",
                 )
             }
@@ -166,7 +163,7 @@ fun AudioAuditCard(
                         enabled = !isAuditing,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
                             contentDescription = "重新检测",
                             tint = accentColor,
                             modifier = Modifier.size(16.dp),

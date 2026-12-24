@@ -19,10 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButtonDefaults
@@ -58,6 +54,9 @@ import org.melodist.mobile.ui.player.LocalTopSheetDragController
 import org.melodist.model.Song
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 听歌识曲识别成功后弹出的卡片。
@@ -258,7 +257,7 @@ fun AcrResultCard(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.MusicNote,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note),
                             contentDescription = null,
                             tint = primaryColor,
                             modifier = Modifier.size(24.dp),
@@ -335,7 +334,7 @@ fun AcrResultCard(
                         ),
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                        imageVector = if (isPlaying) ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_pause) else ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                         contentDescription = if (isPlaying) "暂停" else "播放",
                         modifier = Modifier.size(24.dp),
                     )

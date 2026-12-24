@@ -11,10 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
@@ -22,6 +18,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -33,6 +31,7 @@ import org.melodist.mobile.ui.stats.components.*
 import org.melodist.model.ListeningReportPeriod
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class StatsViewTab(
     val label: String,
@@ -412,7 +411,7 @@ private fun DateNavigatorBar(
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_left),
                     contentDescription = "前一周期",
                 )
             }
@@ -436,7 +435,7 @@ private fun DateNavigatorBar(
                 modifier = Modifier.size(36.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_right),
                     contentDescription = "后一周期",
                 )
             }
@@ -447,7 +446,7 @@ private fun DateNavigatorBar(
             modifier = Modifier.align(Alignment.CenterEnd).size(36.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Tune,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tune),
                 contentDescription = "调节听歌偏好",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

@@ -22,15 +22,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -57,7 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -92,6 +85,7 @@ import org.melodist.model.Playlist
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -571,7 +565,7 @@ fun PlaylistDetailScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                             )
                         }
@@ -582,7 +576,7 @@ fun PlaylistDetailScreen(
                                 onClick = { showAllFavCategoriesSheet = true },
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Tune,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tune),
                                     contentDescription = "分类筛选",
                                     tint =
                                         if (selectedFavCategory != null) {
@@ -611,7 +605,14 @@ fun PlaylistDetailScreen(
                                 },
                             ) {
                                 Icon(
-                                    imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                    imageVector =
+                                        if (isFavorite) {
+                                            ImageVector.vectorResource(
+                                                CoreUiR.drawable.ic_rounded_favorite,
+                                            )
+                                        } else {
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                                        },
                                     contentDescription = if (isFavorite) "取消收藏" else "收藏歌单",
                                     tint = if (isFavorite) Color(0xFFE91E63) else MaterialTheme.colorScheme.onSurface,
                                 )
@@ -814,11 +815,11 @@ fun PlaylistDetailScreen(
                                             placeholderContent = {
                                                 val icon =
                                                     if (playlist.isMyFavorite) {
-                                                        Icons.Rounded.Favorite
+                                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite)
                                                     } else if (playlist.isMillionRecommend) {
-                                                        Icons.Rounded.Whatshot
+                                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_whatshot)
                                                     } else {
-                                                        Icons.Rounded.MusicNote
+                                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note)
                                                     }
                                                 val tint =
                                                     if (playlist.isMyFavorite) {
@@ -849,7 +850,7 @@ fun PlaylistDetailScreen(
                                                         .padding(6.dp),
                                             ) {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Favorite,
+                                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite),
                                                     contentDescription = null,
                                                     tint = MaterialTheme.colorScheme.error,
                                                     modifier =
@@ -968,7 +969,7 @@ fun PlaylistDetailScreen(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
+                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                                             contentDescription = null,
                                             modifier = Modifier.size(20.dp),
                                         )
@@ -992,7 +993,7 @@ fun PlaylistDetailScreen(
                                         modifier = Modifier.weight(1f),
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Shuffle,
+                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_shuffle),
                                             contentDescription = null,
                                             modifier = Modifier.size(18.dp),
                                         )

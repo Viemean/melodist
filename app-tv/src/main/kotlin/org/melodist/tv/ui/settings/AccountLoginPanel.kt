@@ -10,9 +10,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +21,9 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,6 +47,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.toMonetContainer
 import java.util.Locale
 import kotlin.random.Random
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -88,7 +88,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Filled.CheckCircle,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_check_circle),
                         contentDescription = "User",
                         tint = MelodistColors.AccentGreen,
                         modifier = Modifier.size(52.dp),
@@ -352,7 +352,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Filled.Refresh,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_refresh),
                     contentDescription = "刷新",
                     modifier = Modifier.size(16.dp),
                 )

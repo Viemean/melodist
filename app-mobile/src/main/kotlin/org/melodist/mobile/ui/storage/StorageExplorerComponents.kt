@@ -21,12 +21,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.rounded.AudioFile
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -47,12 +41,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import org.melodist.mobile.ui.local.LocalDirectoryCoverLoader
+import org.melodist.core.ui.R as CoreUiR
 
 data class StorageItemModel(
     val id: String,
@@ -123,7 +120,7 @@ fun StoragePathBreadcrumbs(
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                         contentDescription = "返回上一级",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(18.dp),
@@ -160,7 +157,7 @@ fun StoragePathBreadcrumbs(
 
                     if (!isLast) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_right),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.outlineVariant,
                             modifier = Modifier.size(14.dp),
@@ -266,7 +263,7 @@ fun StorageDirectoryListView(
         ) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Icon(
-                    imageVector = Icons.Rounded.FolderOpen,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder_open),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.outlineVariant,
                     modifier = Modifier.size(56.dp),
@@ -309,7 +306,7 @@ fun StorageDirectoryListView(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.Rounded.FolderOpen,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder_open),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.outlineVariant,
                                 modifier = Modifier.size(56.dp),
@@ -343,7 +340,7 @@ fun StorageDirectoryListView(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Folder,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(24.dp),
@@ -434,7 +431,7 @@ private fun StorageAudioCoverItem(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AudioFile,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_audio_file),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp),

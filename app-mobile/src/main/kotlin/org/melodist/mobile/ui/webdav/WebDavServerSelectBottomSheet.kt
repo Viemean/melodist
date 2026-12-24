@@ -11,10 +11,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -29,10 +25,13 @@ import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.melodist.model.WebDavServer
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +78,7 @@ fun WebDavServerSelectBottomSheet(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )
@@ -141,14 +140,14 @@ fun WebDavServerSelectBottomSheet(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(onClick = { onEditServer(server) }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Edit,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_edit),
                                     contentDescription = "编辑",
                                     modifier = Modifier.size(20.dp),
                                 )
                             }
                             IconButton(onClick = { onDeleteServer(server) }) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Delete,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete),
                                     contentDescription = "删除",
                                     tint = MaterialTheme.colorScheme.error,
                                     modifier = Modifier.size(20.dp),

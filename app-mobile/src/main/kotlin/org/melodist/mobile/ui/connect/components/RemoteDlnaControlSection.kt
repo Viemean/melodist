@@ -13,16 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -46,6 +36,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +48,7 @@ import org.melodist.mobile.ui.player.components.formatPlayerTime
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.model.Song
 import kotlin.math.roundToInt
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * DLNA 投屏控制器面板（播放/暂停、进度、上下曲、可选音量与断开投屏；实际可用性视接收端设备支持而定）
@@ -93,7 +86,7 @@ fun RemoteDlnaControlSection(
                 modifier = Modifier.weight(1f, fill = false),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.CastConnected,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cast_connected),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
@@ -127,9 +120,9 @@ fun RemoteDlnaControlSection(
                     val vol = volumePercent ?: 50
                     val headerIcon =
                         when {
-                            vol <= 0 -> Icons.AutoMirrored.Rounded.VolumeOff
-                            vol < 50 -> Icons.AutoMirrored.Rounded.VolumeDown
-                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                            vol <= 0 -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_off)
+                            vol < 50 -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_down)
+                            else -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_up)
                         }
                     FilledTonalButton(
                         onClick = { showVolumeSlider = !showVolumeSlider },
@@ -151,7 +144,7 @@ fun RemoteDlnaControlSection(
                     modifier = Modifier.size(30.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                         contentDescription = "停止 DLNA 投屏",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp),
@@ -268,7 +261,7 @@ fun RemoteDlnaControlSection(
                 modifier = Modifier.size(42.dp),
             ) {
                 Icon(
-                    Icons.Rounded.SkipPrevious,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_previous),
                     contentDescription = "上一首",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(26.dp),
@@ -295,7 +288,14 @@ fun RemoteDlnaControlSection(
                     ),
             ) {
                 Icon(
-                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    imageVector =
+                        if (isPlaying) {
+                            ImageVector.vectorResource(
+                                CoreUiR.drawable.ic_rounded_pause,
+                            )
+                        } else {
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow)
+                        },
                     contentDescription = if (isPlaying) "暂停" else "播放",
                     modifier = Modifier.size(30.dp),
                 )
@@ -306,7 +306,7 @@ fun RemoteDlnaControlSection(
                 modifier = Modifier.size(42.dp),
             ) {
                 Icon(
-                    Icons.Rounded.SkipNext,
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_next),
                     contentDescription = "下一首",
                     tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(26.dp),
@@ -339,7 +339,7 @@ fun RemoteDlnaControlSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_up),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(18.dp),

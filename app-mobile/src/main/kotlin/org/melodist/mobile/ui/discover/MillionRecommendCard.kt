@@ -1,8 +1,5 @@
 package org.melodist.mobile.ui.discover
 
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -13,6 +10,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import org.melodist.api.UserSession
@@ -24,6 +23,7 @@ import org.melodist.model.Playlist
 import org.melodist.model.RotatingCandidatePool
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 private const val ROTATION_INTERVAL_MS = 20_000L
 private const val PHASE_OFFSET_MS = 10_000L // 与猜你喜欢对半错峰 10 秒
@@ -118,11 +118,11 @@ fun MillionRecommendCard(
                 millionResult.description.ifBlank { "每一首歌曲都超过百万收藏 · 每日更新" }
             },
         coverUrl = activeCoverUrl,
-        badgeIcon = Icons.Rounded.Whatshot,
+        badgeIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_whatshot),
         accentColor = tertiaryColor,
         accentContainerColor = tertiaryContainer,
         onAccentContainerColor = MaterialTheme.colorScheme.onTertiaryContainer,
-        playIcon = Icons.Rounded.PlayArrow,
+        playIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
         playContentDescription = "播放百万收藏",
         onCardClick = openPlaylistDetail,
         onPlayClick = triggerPlay,

@@ -6,13 +6,13 @@ import android.util.Log
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.SystemUpdateAlt
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -23,6 +23,7 @@ import org.melodist.data.update.UpdateChecker
 import org.melodist.data.update.UpdateDownloadState
 import org.melodist.data.update.UpdateResult
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun NewVersionDialog(
@@ -56,7 +57,7 @@ fun NewVersionDialog(
         },
         icon = {
             Icon(
-                imageVector = Icons.Rounded.SystemUpdateAlt,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_system_update_alt),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
             )

@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,8 +34,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -51,6 +51,7 @@ import org.melodist.api.uploadPlaylistCover
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.model.Playlist
 import java.io.ByteArrayOutputStream
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 通用歌单编辑 / 新建对话框（统一编辑歌单、新建歌单、新建并添加）。
@@ -149,7 +150,7 @@ fun PlaylistEditorDialog(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.AddPhotoAlternate,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add_photo_alternate),
                                 contentDescription = "选择歌单封面",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(28.dp),

@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Comment
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -20,10 +18,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 媒体集合（专辑/歌单）简介预览卡片组件。
@@ -77,7 +78,7 @@ fun MediaDescriptionCard(
                                     .padding(horizontal = 4.dp, vertical = 2.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.Comment,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_comment),
                                 contentDescription = "评论",
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(14.dp),

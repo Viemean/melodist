@@ -35,11 +35,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FlashlightOff
-import androidx.compose.material.icons.rounded.FlashlightOn
-import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,8 +61,10 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -92,6 +89,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun QrScannerDialog(
@@ -265,7 +263,7 @@ fun QrScannerDialog(
                             .size(40.dp)
                             .background(Color.Black.copy(alpha = 0.45f), CircleShape),
                 ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "关闭", tint = Color.White)
+                    Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close), contentDescription = "关闭", tint = Color.White)
                 }
 
                 Text(
@@ -335,14 +333,21 @@ fun QrScannerDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     ScannerActionCircle(
-                        icon = Icons.Rounded.Image,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_image),
                         label = "相册",
                         active = false,
                         onClick = { pickImageLauncher.launch("image/*") },
                     )
                     if (hasCameraPermission && hasFlashUnit) {
                         ScannerActionCircle(
-                            icon = if (isTorchOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
+                            icon =
+                                if (isTorchOn) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_flashlight_on,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_flashlight_off)
+                                },
                             label = if (isTorchOn) "关闭照明" else "轻触照亮",
                             active = isTorchOn,
                             onClick = {

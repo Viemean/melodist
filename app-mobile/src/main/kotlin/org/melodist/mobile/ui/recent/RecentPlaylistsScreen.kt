@@ -23,11 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +58,7 @@ import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.RotatingCardCoordinator
 import org.melodist.mobile.ui.components.landscapeNestedScroll
 import org.melodist.model.Playlist
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +107,7 @@ fun RecentPlaylistsScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                             )
                         }
@@ -141,7 +139,7 @@ fun RecentPlaylistsScreen(
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_queue_music),
                                 contentDescription = null,
                                 modifier = Modifier.size(64.dp),
                                 tint = MaterialTheme.colorScheme.outlineVariant,
@@ -184,7 +182,7 @@ fun RecentPlaylistsScreen(
                                         placeholderIconSize = 48.dp,
                                         placeholderContent = {
                                             Icon(
-                                                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_queue_music),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(48.dp),
@@ -292,7 +290,7 @@ fun RecentPlaylistsScreen(
                                 }
                                 IconButton(onClick = { targetPlaylistForAction = item }) {
                                     Icon(
-                                        imageVector = Icons.Rounded.MoreVert,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                                         contentDescription = "更多操作",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -368,7 +366,7 @@ fun RecentPlaylistsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                             modifier = Modifier.size(24.dp),

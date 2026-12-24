@@ -29,10 +29,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
@@ -59,8 +55,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -79,6 +77,7 @@ import org.melodist.api.UserSession
 import org.melodist.api.refreshCurrentUserProfile
 import org.melodist.data.UserSessionManager
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 enum class MobileLoginChannel(
     val label: String,
@@ -129,7 +128,7 @@ fun LoginMobileDialog(
                     )
                     IconButton(onClick = onDismissRequest) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                             contentDescription = "关闭",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -158,7 +157,7 @@ fun LoginMobileDialog(
                             )
                         } else {
                             Icon(
-                                imageVector = Icons.Rounded.Person,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(48.dp),
@@ -379,7 +378,7 @@ fun LoginMobileDialog(
                                 modifier = Modifier.size(28.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Refresh,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
                                     contentDescription = "刷新二维码",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(18.dp),

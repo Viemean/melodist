@@ -21,10 +21,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ExpandLess
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -40,6 +36,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -50,6 +48,7 @@ import org.melodist.model.Artist
 import org.melodist.model.Playlist
 import org.melodist.model.Song
 import org.melodist.model.UserSummary
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 private fun SearchEmptyResultBox(message: String) {
@@ -179,7 +178,14 @@ internal fun SearchSongVersionsBlock(
             )
             Spacer(modifier = Modifier.width(2.dp))
             Icon(
-                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                imageVector =
+                    if (expanded) {
+                        ImageVector.vectorResource(
+                            CoreUiR.drawable.ic_rounded_expand_less,
+                        )
+                    } else {
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_expand_more)
+                    },
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(16.dp),
@@ -242,7 +248,7 @@ internal fun SearchSongVersionsBlock(
                                 modifier = Modifier.size(34.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.MoreVert,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                                     contentDescription = "更多操作",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
@@ -321,7 +327,7 @@ internal fun SearchPlaylistResults(
                 }
                 IconButton(onClick = { onPlaylistAction(playlist) }) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                         contentDescription = "更多操作",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -405,7 +411,7 @@ internal fun SearchAlbumResults(
                 }
                 IconButton(onClick = { onAlbumAction(album) }) {
                     Icon(
-                        imageVector = Icons.Rounded.MoreVert,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                         contentDescription = "更多操作",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

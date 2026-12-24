@@ -11,10 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -26,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -33,6 +31,7 @@ import org.melodist.data.download.DownloadStatus
 import org.melodist.data.download.DownloadTask
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.QualityTierBadge
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 internal fun ActiveDownloadTaskCard(
@@ -94,13 +93,13 @@ internal fun ActiveDownloadTaskCard(
                 when (task.status) {
                     DownloadStatus.Downloading, DownloadStatus.Pending -> {
                         IconButton(onClick = onPause) {
-                            Icon(Icons.Rounded.Pause, contentDescription = "暂停", modifier = Modifier.size(20.dp))
+                            Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_pause), contentDescription = "暂停", modifier = Modifier.size(20.dp))
                         }
                     }
 
                     DownloadStatus.Paused, DownloadStatus.Failed -> {
                         IconButton(onClick = onResume) {
-                            Icon(Icons.Rounded.PlayArrow, contentDescription = "继续", modifier = Modifier.size(20.dp))
+                            Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow), contentDescription = "继续", modifier = Modifier.size(20.dp))
                         }
                     }
 
@@ -109,7 +108,7 @@ internal fun ActiveDownloadTaskCard(
 
                 IconButton(onClick = onCancel) {
                     Icon(
-                        Icons.Rounded.Close,
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                         contentDescription = "取消",
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),

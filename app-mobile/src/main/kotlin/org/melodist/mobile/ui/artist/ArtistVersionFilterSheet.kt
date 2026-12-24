@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -26,9 +24,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.melodist.model.ArtistTrackVersion
+import org.melodist.core.ui.R as CoreUiR
 
 private fun formatTrackVersionLabel(rawName: String): String =
     when (rawName.trim()) {
@@ -98,7 +99,7 @@ internal fun ArtistVersionFilterSheet(
                             if (isExcluded) {
                                 {
                                     Icon(
-                                        imageVector = Icons.Rounded.VisibilityOff,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_visibility_off),
                                         contentDescription = null,
                                         modifier = Modifier.size(16.dp),
                                     )

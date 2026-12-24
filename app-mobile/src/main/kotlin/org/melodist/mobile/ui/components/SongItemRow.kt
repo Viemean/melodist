@@ -16,10 +16,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Equalizer
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +29,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -45,6 +43,7 @@ import org.melodist.api.PlaybackCredentialsManager
 import org.melodist.api.PlaybackVipTier
 import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
+import org.melodist.core.ui.R as CoreUiR
 
 private val CoverShape = RoundedCornerShape(8.dp)
 private val VipBadgeShape = RoundedCornerShape(3.dp)
@@ -125,7 +124,7 @@ fun SongItemRow(
                 ) {
                     if (isSelected) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                             contentDescription = "已选中",
                             tint = MaterialTheme.colorScheme.onPrimary,
                             modifier = Modifier.size(24.dp),
@@ -149,7 +148,7 @@ fun SongItemRow(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Equalizer,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_equalizer),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimary,
                         modifier = Modifier.size(20.dp),
@@ -309,7 +308,7 @@ fun SongItemRow(
         if (!isMultiSelectMode && onMoreClick != null) {
             IconButton(onClick = onMoreClick) {
                 Icon(
-                    imageVector = Icons.Rounded.MoreVert,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                     contentDescription = "更多操作",
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

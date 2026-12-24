@@ -18,9 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -28,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -37,6 +35,7 @@ import androidx.tv.material3.Text
 import org.melodist.model.WebDavItem
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * TV 遥控器导航胶囊按钮
@@ -136,7 +135,7 @@ fun WebDavParentFolderRow(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.Default.Folder,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder),
             contentDescription = null,
             tint = if (isFocused) Color.Black else MelodistColors.AccentGreen,
             modifier = Modifier.size(24.dp),
@@ -194,7 +193,10 @@ fun WebDavItemRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = if (item.isDirectory) Icons.Default.Folder else Icons.Default.MusicNote,
+            imageVector =
+                ImageVector.vectorResource(
+                    if (item.isDirectory) CoreUiR.drawable.ic_filled_folder else CoreUiR.drawable.ic_filled_music_note,
+                ),
             contentDescription = null,
             tint =
                 if (isFocused) {

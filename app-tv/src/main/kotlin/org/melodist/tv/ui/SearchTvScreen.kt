@@ -22,9 +22,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,8 +32,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -59,6 +58,7 @@ import org.melodist.tv.ui.components.MelodistAsyncImage
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
+import org.melodist.core.ui.R as CoreUiR
 
 internal object SearchStateHolder {
     var searchQuery by mutableStateOf("")
@@ -307,7 +307,7 @@ fun SearchTvScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Search,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_search),
                         contentDescription = null,
                         tint = MelodistColors.AccentGreen,
                         modifier = Modifier.size(20.dp),
@@ -427,7 +427,7 @@ fun SearchTvScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Close,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_close),
                                 contentDescription = "清空",
                                 tint = MelodistColors.TextSecondary,
                                 modifier = Modifier.size(14.dp),
@@ -557,7 +557,7 @@ fun SearchTvScreen(
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.SearchOff,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_search_off),
                                     contentDescription = null,
                                     tint = MelodistColors.TextMuted,
                                     modifier = Modifier.size(48.dp),
@@ -580,7 +580,7 @@ fun SearchTvScreen(
                                     verticalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.History,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_history),
                                         contentDescription = null,
                                         tint = MelodistColors.AccentGreen.copy(alpha = 0.6f),
                                         modifier = Modifier.size(54.dp),
@@ -794,7 +794,7 @@ private fun KeywordChip(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.Search,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_search),
             contentDescription = null,
             tint = if (isFocused) Color.Black else MelodistColors.AccentGreen,
             modifier = Modifier.size(16.dp),
@@ -839,7 +839,7 @@ private fun ClearHistoryButton(onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = Icons.Default.DeleteOutline,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_delete_outline),
             contentDescription = "清空历史",
             tint = if (isFocused) Color.Black else MelodistColors.TextPrimary,
             modifier = Modifier.size(16.dp),
@@ -884,7 +884,7 @@ private fun SearchBackButton(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_back),
             contentDescription = "返回",
             tint = if (isFocused) Color.Black else MelodistColors.TextPrimary,
             modifier = Modifier.size(16.dp),

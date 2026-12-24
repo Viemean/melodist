@@ -20,10 +20,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.DriveFileMove
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +27,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -50,6 +47,7 @@ import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 import java.io.File
+import org.melodist.core.ui.R as CoreUiR
 
 enum class LocalMusicViewMode {
     Directory, // 简单文件管理器 (选择本地与U盘目录)
@@ -161,7 +159,7 @@ fun LocalMusicTvScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LocalMusicNavButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_back),
                         text = "返回",
                         onClick = {
                             if (viewMode == LocalMusicViewMode.Directory && pathHistory.size > 1) {
@@ -177,13 +175,13 @@ fun LocalMusicTvScreen(
                     )
 
                     LocalMusicNavButton(
-                        icon = Icons.Filled.LibraryMusic,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_library_music),
                         text = "本地曲库 (${scannedSongs.size})",
                         isAccent = (viewMode == LocalMusicViewMode.Library),
                         onClick = { viewMode = LocalMusicViewMode.Library },
                     )
                     LocalMusicNavButton(
-                        icon = Icons.Filled.Folder,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder),
                         text = "文件管理器",
                         isAccent = (viewMode == LocalMusicViewMode.Directory),
                         onClick = { viewMode = LocalMusicViewMode.Directory },
@@ -191,7 +189,7 @@ fun LocalMusicTvScreen(
 
                     // 快速选择来源
                     LocalMusicNavButton(
-                        icon = Icons.Filled.Storage,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_storage),
                         text = "选项来源",
                         onClick = { showDriveSelectDialog = true },
                     )
@@ -199,7 +197,7 @@ fun LocalMusicTvScreen(
                     // 扫描此目录入库
                     if (viewMode == LocalMusicViewMode.Directory) {
                         LocalMusicNavButton(
-                            icon = Icons.Filled.Refresh,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_refresh),
                             text = if (isScanning) "扫描中..." else "扫描此目录入库",
                             isAccent = isScanning,
                             onClick = { startScan(currentPath) },
@@ -233,7 +231,7 @@ fun LocalMusicTvScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Info,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_info),
                         contentDescription = null,
                         tint = MelodistColors.AccentGreen,
                         modifier = Modifier.size(16.dp),
@@ -303,7 +301,7 @@ fun LocalMusicTvScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             LocalMusicNavButton(
-                                icon = Icons.Filled.Security,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_security),
                                 text = "前往系统设置授权",
                                 onClick = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -337,7 +335,7 @@ fun LocalMusicTvScreen(
                             Text(text = "当前目录为空或不可读", color = Color.White.copy(alpha = 0.6f), fontSize = 16.sp)
                             Spacer(modifier = Modifier.height(16.dp))
                             LocalMusicNavButton(
-                                icon = Icons.Filled.Storage,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_storage),
                                 text = "切换存储位置 / U 盘",
                                 onClick = { showDriveSelectDialog = true },
                             )
@@ -457,7 +455,7 @@ private fun LocalMusicLibraryView(
                 )
                 Spacer(modifier = Modifier.height(20.dp))
                 LocalMusicNavButton(
-                    icon = Icons.Filled.Folder,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder),
                     text = "前往文件管理器",
                     isAccent = true,
                     onClick = onSwitchToDirectory,
@@ -477,13 +475,13 @@ private fun LocalMusicLibraryView(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             LocalMusicNavButton(
-                icon = Icons.Filled.PlayArrow,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                 text = "播放全部",
                 isAccent = true,
                 onClick = onPlayAll,
             )
             LocalMusicNavButton(
-                icon = Icons.Filled.DeleteOutline,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_delete_outline),
                 text = "清空曲库",
                 onClick = onClearLibrary,
             )
@@ -632,7 +630,7 @@ private fun LocalMusicParentFolderRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_drive_file_move),
             contentDescription = null,
             tint = if (isFocused) Color.Black else MelodistColors.FocusTeal,
             modifier = Modifier.size(24.dp),
@@ -683,7 +681,10 @@ private fun LocalMusicItemRow(
             modifier = Modifier.weight(1f),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            val icon = if (item.isDirectory) Icons.Filled.Folder else Icons.Filled.MusicNote
+            val icon =
+                ImageVector.vectorResource(
+                    if (item.isDirectory) CoreUiR.drawable.ic_filled_folder else CoreUiR.drawable.ic_filled_music_note,
+                )
             val iconTint =
                 when {
                     isFocused -> Color.Black
@@ -718,7 +719,7 @@ private fun LocalMusicItemRow(
             )
         } else {
             Icon(
-                imageVector = Icons.Filled.ChevronRight,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_chevron_right),
                 contentDescription = null,
                 tint = if (isFocused) Color.Black else Color.White,
                 modifier = Modifier.size(18.dp),
@@ -829,7 +830,7 @@ private fun StorageDriveSelectDialog(
                         fontWeight = FontWeight.Bold,
                     )
                     Icon(
-                        imageVector = Icons.Filled.Close,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_close),
                         contentDescription = "关闭",
                         tint = Color.White.copy(alpha = 0.5f),
                         modifier =
@@ -899,7 +900,10 @@ private fun StorageDriveSelectDialog(
                                     modifier = Modifier.weight(1f),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    val icon = if (drive.isRemovable) Icons.Filled.Usb else Icons.Filled.Storage
+                                    val icon =
+                                        ImageVector.vectorResource(
+                                            if (drive.isRemovable) CoreUiR.drawable.ic_filled_usb else CoreUiR.drawable.ic_filled_storage,
+                                        )
                                     Icon(
                                         imageVector = icon,
                                         contentDescription = null,
@@ -933,7 +937,7 @@ private fun StorageDriveSelectDialog(
 
                                 if (isCurrent) {
                                     Icon(
-                                        imageVector = Icons.Filled.Check,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_check),
                                         contentDescription = "当前所在",
                                         tint = if (isFocused) Color.Black else MelodistColors.FocusTeal,
                                         modifier = Modifier.size(18.dp),

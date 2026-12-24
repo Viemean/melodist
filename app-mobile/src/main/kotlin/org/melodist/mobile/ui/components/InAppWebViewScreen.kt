@@ -27,10 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,13 +44,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import org.melodist.api.UserSession
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 轻量级应用内系统 WebView 页面：仅按需创建，关闭时销毁释放内存，
@@ -124,7 +123,7 @@ fun InAppWebViewScreen(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                         contentDescription = "返回",
                     )
                 }
@@ -148,13 +147,13 @@ fun InAppWebViewScreen(
                     },
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_open_in_new),
                         contentDescription = "在浏览器打开",
                     )
                 }
                 IconButton(onClick = onClose) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                         contentDescription = "关闭",
                     )
                 }

@@ -26,9 +26,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -53,11 +50,13 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -78,6 +77,7 @@ import kotlinx.coroutines.withContext
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityFormatter
 import org.melodist.model.Song
+import org.melodist.core.ui.R as CoreUiR
 
 private const val TAG = "FullScreenCoverViewer"
 
@@ -323,7 +323,7 @@ fun FullScreenImageViewer(
                             .background(Color.Black.copy(alpha = 0.35f), CircleShape),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                         contentDescription = "关闭",
                         tint = Color.White,
                     )
@@ -408,7 +408,7 @@ fun FullScreenImageViewer(
             },
             icon = {
                 Icon(
-                    imageVector = Icons.Rounded.Download,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                 )

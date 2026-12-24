@@ -21,18 +21,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Delete
-import androidx.compose.material.icons.rounded.Deselect
-import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.FilterList
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material.icons.rounded.MyLocation
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -50,11 +38,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.SongListDeleteType
 import org.melodist.mobile.ui.theme.AppMotion
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 歌曲列表悬浮操作与过滤组件
@@ -154,7 +145,7 @@ fun SongListFloatingActions(
                             modifier = Modifier.padding(horizontal = 8.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Search,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_search),
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(18.dp),
@@ -195,7 +186,7 @@ fun SongListFloatingActions(
                                     modifier = Modifier.size(24.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Close,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                                         contentDescription = "清空过滤",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(15.dp),
@@ -207,7 +198,7 @@ fun SongListFloatingActions(
                                 modifier = Modifier.size(24.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down),
                                     contentDescription = "收起过滤",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
@@ -238,7 +229,14 @@ fun SongListFloatingActions(
                         modifier = Modifier.requiredSize(40.dp),
                     ) {
                         Icon(
-                            imageVector = if (customFilterClick != null) Icons.Rounded.Search else Icons.Rounded.FilterList,
+                            imageVector =
+                                if (customFilterClick !=
+                                    null
+                                ) {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_search)
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_filter_list)
+                                },
                             contentDescription = if (customFilterClick != null) "搜索歌曲" else "过滤歌曲",
                             modifier = Modifier.size(20.dp),
                         )
@@ -260,7 +258,14 @@ fun SongListFloatingActions(
                     modifier = Modifier.requiredSize(40.dp),
                 ) {
                     Icon(
-                        imageVector = if (isAllSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                        imageVector =
+                            if (isAllSelected) {
+                                ImageVector.vectorResource(
+                                    CoreUiR.drawable.ic_rounded_deselect,
+                                )
+                            } else {
+                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_select_all)
+                            },
                         contentDescription = if (isAllSelected) "取消全选" else "全选",
                         modifier = Modifier.size(20.dp),
                     )
@@ -279,7 +284,7 @@ fun SongListFloatingActions(
                         modifier = Modifier.requiredSize(40.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Download,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download),
                             contentDescription = "批量下载",
                             modifier = Modifier.size(20.dp),
                         )
@@ -299,7 +304,7 @@ fun SongListFloatingActions(
                         modifier = Modifier.requiredSize(40.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Delete,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete),
                             contentDescription = "批量删除",
                             modifier = Modifier.size(20.dp),
                         )
@@ -319,7 +324,7 @@ fun SongListFloatingActions(
                     modifier = Modifier.requiredSize(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_playlist_add),
                         contentDescription = "批量添加",
                         modifier = Modifier.size(20.dp),
                     )
@@ -338,7 +343,7 @@ fun SongListFloatingActions(
                     modifier = Modifier.requiredSize(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                         contentDescription = "退出多选",
                         modifier = Modifier.size(20.dp),
                     )
@@ -357,7 +362,7 @@ fun SongListFloatingActions(
                     modifier = Modifier.requiredSize(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.KeyboardArrowUp,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
                         contentDescription = "返回顶部",
                         modifier = Modifier.size(20.dp),
                     )
@@ -376,7 +381,7 @@ fun SongListFloatingActions(
                     modifier = Modifier.requiredSize(40.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MyLocation,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_my_location),
                         contentDescription = "定位当前在播",
                         modifier = Modifier.size(18.dp),
                     )

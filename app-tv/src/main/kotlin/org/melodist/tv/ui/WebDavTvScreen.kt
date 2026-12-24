@@ -7,13 +7,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +33,7 @@ import org.melodist.tv.ui.webdav.WebDavNavButton
 import org.melodist.tv.ui.webdav.WebDavParentFolderRow
 import org.melodist.tv.ui.webdav.WebDavServerConfigDialog
 import org.melodist.tv.ui.webdav.WebDavServerSelectDialog
+import org.melodist.core.ui.R as CoreUiR
 
 enum class WebDavViewMode {
     Directory, // 目录树浏览
@@ -198,7 +198,7 @@ fun WebDavTvScreen(
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     WebDavNavButton(
-                        icon = Icons.AutoMirrored.Filled.ArrowBack,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_back),
                         text = "返回界面",
                         onClick = onBack,
                     )
@@ -220,14 +220,14 @@ fun WebDavTvScreen(
                 ) {
                     if (currentServer != null) {
                         WebDavNavButton(
-                            icon = Icons.Default.LibraryMusic,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_library_music),
                             text = "音乐库 (${cachedSongs.size} 首)",
                             isAccent = (viewMode == WebDavViewMode.Library),
                             onClick = { viewMode = WebDavViewMode.Library },
                         )
 
                         WebDavNavButton(
-                            icon = Icons.Default.Folder,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder),
                             text = "目录浏览",
                             isAccent = (viewMode == WebDavViewMode.Directory),
                             onClick = { viewMode = WebDavViewMode.Directory },
@@ -236,21 +236,21 @@ fun WebDavTvScreen(
 
                     if (WebDavManager.getServers().isNotEmpty()) {
                         WebDavNavButton(
-                            icon = Icons.Default.SwapHoriz,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_swap_horiz),
                             text = "切换",
                             onClick = { showServerSelectDialog = true },
                         )
                     }
 
                     WebDavNavButton(
-                        icon = Icons.Default.Settings,
+                        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_settings),
                         text = if (currentServer != null) "配置管理" else "添加服务",
                         onClick = { showConfigDialog = true },
                     )
 
                     if (currentServer != null && viewMode == WebDavViewMode.Directory) {
                         WebDavNavButton(
-                            icon = Icons.Default.Sync,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_sync),
                             text = if (isScanning) "扫描中..." else "扫描本目录",
                             isAccent = true,
                             onClick = { startScan(currentPath) },
@@ -259,7 +259,7 @@ fun WebDavTvScreen(
                         val audioItems = items.filter { !it.isDirectory }
                         if (audioItems.isNotEmpty()) {
                             WebDavNavButton(
-                                icon = Icons.Default.PlayArrow,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                                 text = "播放本目录 (${audioItems.size} 首)",
                                 onClick = {
                                     val server = currentServer ?: return@WebDavNavButton
@@ -331,7 +331,7 @@ fun WebDavTvScreen(
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.FolderOpen,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_folder_open),
                             contentDescription = null,
                             tint = MelodistColors.AccentGreen,
                             modifier = Modifier.size(18.dp),
@@ -371,7 +371,7 @@ fun WebDavTvScreen(
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.CloudQueue,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_cloud_queue),
                                     contentDescription = null,
                                     tint = MelodistColors.TextMuted,
                                     modifier = Modifier.size(64.dp),
@@ -382,7 +382,7 @@ fun WebDavTvScreen(
                                     color = MelodistColors.TextSecondary,
                                 )
                                 WebDavNavButton(
-                                    icon = Icons.Default.Add,
+                                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_add),
                                     text = "立即添加 WebDAV 服务器",
                                     isAccent = true,
                                     onClick = { showConfigDialog = true },

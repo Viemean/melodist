@@ -151,9 +151,7 @@ dependencies {
     implementation(libs.androidx.activity.compose)
 
     // Jetpack Compose for TV
-    implementation(libs.tv.foundation)
     implementation(libs.tv.material)
-    implementation(libs.compose.material.icons.extended)
 
     // Media3 ExoPlayer & MediaSession
     implementation(libs.media3.exoplayer)

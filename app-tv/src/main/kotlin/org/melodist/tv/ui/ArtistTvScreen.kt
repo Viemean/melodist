@@ -5,10 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -18,6 +14,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,6 +43,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class ArtistSubMode {
     Songs,
@@ -358,7 +357,7 @@ fun ArtistTvScreen(
                     ) {
                         if (isFollowed) {
                             Icon(
-                                imageVector = Icons.Filled.Check,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_check),
                                 contentDescription = null,
                                 modifier = Modifier.size(13.dp),
                             )
@@ -943,7 +942,7 @@ private fun ArtistAlbumGridItem(
                         modifier = Modifier.fillMaxSize(),
                         errorContent = {
                             Icon(
-                                imageVector = Icons.Filled.Album,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_album),
                                 contentDescription = null,
                                 tint = MelodistColors.TextMuted,
                                 modifier = Modifier.size(40.dp),
@@ -952,7 +951,7 @@ private fun ArtistAlbumGridItem(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Filled.Album,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_album),
                         contentDescription = null,
                         tint = MelodistColors.TextMuted,
                         modifier = Modifier.size(40.dp),
@@ -1061,7 +1060,7 @@ private fun ArtistMvGridItem(
                     modifier = Modifier.fillMaxSize(),
                     errorContent = {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                             contentDescription = null,
                             tint = MelodistColors.TextMuted,
                             modifier = Modifier.size(36.dp),

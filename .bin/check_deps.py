@@ -88,12 +88,6 @@ DEPENDENCY_MAP = {
             "google",
         )
     ],
-    "tv-foundation": [
-        (
-            "https://dl.google.com/android/maven2/androidx/tv/tv-foundation/maven-metadata.xml",
-            "google",
-        )
-    ],
     "tv-material": [
         (
             "https://dl.google.com/android/maven2/androidx/tv/tv-material/maven-metadata.xml",
@@ -106,21 +100,9 @@ DEPENDENCY_MAP = {
             "google",
         )
     ],
-    "androidx-navigation": [
-        (
-            "https://dl.google.com/android/maven2/androidx/navigation/navigation-compose/maven-metadata.xml",
-            "google",
-        )
-    ],
     "androidx-palette": [
         (
             "https://dl.google.com/android/maven2/androidx/palette/palette-ktx/maven-metadata.xml",
-            "google",
-        )
-    ],
-    "androidx-material-icons": [
-        (
-            "https://dl.google.com/android/maven2/androidx/compose/material/material-icons-extended/maven-metadata.xml",
             "google",
         )
     ],
@@ -164,12 +146,6 @@ DEPENDENCY_MAP = {
         (
             "https://repo1.maven.org/maven2/com/squareup/leakcanary/leakcanary-android/maven-metadata.xml",
             "central",
-        )
-    ],
-    "androidx-media": [
-        (
-            "https://dl.google.com/android/maven2/androidx/media/media/maven-metadata.xml",
-            "google",
         )
     ],
     "baselineprofile": [

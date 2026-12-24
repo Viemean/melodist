@@ -24,13 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -58,7 +51,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +81,7 @@ import org.melodist.model.CoverScenario
 import org.melodist.model.CoverUrlResolver
 import org.melodist.model.PlaybackSourceContext
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -222,7 +218,7 @@ fun AlbumDetailScreen(
                     navigationIcon = {
                         IconButton(onClick = onBack) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                             )
                         }
@@ -245,7 +241,14 @@ fun AlbumDetailScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                imageVector =
+                                    if (isFavorite) {
+                                        ImageVector.vectorResource(
+                                            CoreUiR.drawable.ic_rounded_favorite,
+                                        )
+                                    } else {
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                                    },
                                 contentDescription = if (isFavorite) "取消收藏" else "收藏专辑",
                                 tint = if (isFavorite) Color(0xFFE91E63) else MaterialTheme.colorScheme.onSurface,
                             )
@@ -458,7 +461,7 @@ fun AlbumDetailScreen(
                                             modifier = Modifier.weight(1f),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.PlayArrow,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(20.dp),
                                             )
@@ -479,7 +482,7 @@ fun AlbumDetailScreen(
                                             modifier = Modifier.weight(1f),
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Shuffle,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_shuffle),
                                                 contentDescription = null,
                                                 modifier = Modifier.size(18.dp),
                                             )

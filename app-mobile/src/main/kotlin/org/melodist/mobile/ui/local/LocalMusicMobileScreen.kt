@@ -19,13 +19,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.LibraryMusic
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -48,7 +41,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -68,6 +63,7 @@ import org.melodist.mobile.ui.storage.StorageScanProgressCard
 import org.melodist.model.SongSortOrder
 import org.melodist.playback.PlaybackManager
 import java.io.File
+import org.melodist.core.ui.R as CoreUiR
 
 enum class LocalMusicViewMode {
     Library, // 已扫描本地音乐库
@@ -248,7 +244,7 @@ fun LocalMusicMobileScreen(
                     modifier = Modifier.padding(24.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Lock,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_lock),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(64.dp),
@@ -295,7 +291,7 @@ fun LocalMusicMobileScreen(
                             ) {
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Icon(
-                                        imageVector = Icons.Rounded.LibraryMusic,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_library_music),
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.outlineVariant,
                                         modifier = Modifier.size(56.dp),
@@ -309,7 +305,11 @@ fun LocalMusicMobileScreen(
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Button(onClick = { startSystemScan() }) {
-                                            Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("扫描系统音乐")
                                         }
@@ -317,7 +317,11 @@ fun LocalMusicMobileScreen(
                                             viewMode = LocalMusicViewMode.Directory
                                             loadDirectory(currentDrive?.path ?: "/storage/emulated/0")
                                         }) {
-                                            Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Icon(
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
                                             Spacer(modifier = Modifier.width(6.dp))
                                             Text("浏览文件夹")
                                         }
@@ -372,7 +376,7 @@ fun LocalMusicMobileScreen(
                                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                                 ) {
                                                     Icon(
-                                                        imageVector = Icons.AutoMirrored.Rounded.Sort,
+                                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sort),
                                                         contentDescription = null,
                                                         modifier = Modifier.size(16.dp),
                                                     )
@@ -411,7 +415,7 @@ fun LocalMusicMobileScreen(
                                                                 if (sortOrder == order) {
                                                                     {
                                                                         Icon(
-                                                                            Icons.Rounded.Check,
+                                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                                                                             contentDescription = null,
                                                                             tint = MaterialTheme.colorScheme.primary,
                                                                         )
@@ -542,7 +546,11 @@ fun LocalMusicMobileScreen(
                                         onClick = { startScan(currentPath) },
                                         enabled = !isScanning,
                                     ) {
-                                        Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Icon(
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp),
+                                        )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text("扫描此目录到音乐库", style = MaterialTheme.typography.labelSmall)
                                     }
@@ -612,7 +620,7 @@ private fun LocalMusicTopHeader(
                     onClick = { onViewModeChange(LocalMusicViewMode.Library) },
                     label = { Text("音乐库 ($scannedSongsCount)") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.LibraryMusic, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_library_music), contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     shape = RoundedCornerShape(8.dp),
                 )
@@ -621,7 +629,7 @@ private fun LocalMusicTopHeader(
                     onClick = { onViewModeChange(LocalMusicViewMode.Directory) },
                     label = { Text("文件目录") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder), contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     shape = RoundedCornerShape(8.dp),
                 )
@@ -634,7 +642,7 @@ private fun LocalMusicTopHeader(
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                 modifier = Modifier.height(32.dp),
             ) {
-                Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(14.dp))
+                Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_sync), contentDescription = null, modifier = Modifier.size(14.dp))
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("扫描", style = MaterialTheme.typography.labelSmall)
             }

@@ -16,19 +16,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
-import androidx.compose.material.icons.filled.Timer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,6 +27,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -52,6 +40,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.toMonetContainer
 import java.util.Locale
 import android.view.KeyEvent as AndroidKeyEvent
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun BottomPlayerBar(
@@ -88,9 +77,9 @@ fun BottomPlayerBar(
 
     val loopIcon =
         when {
-            loopMode.contains("单曲") -> Icons.Filled.RepeatOne
-            loopMode.contains("随机") -> Icons.Filled.Shuffle
-            else -> Icons.Filled.Repeat
+            loopMode.contains("单曲") -> ImageVector.vectorResource(CoreUiR.drawable.ic_filled_repeat_one)
+            loopMode.contains("随机") -> ImageVector.vectorResource(CoreUiR.drawable.ic_filled_shuffle)
+            else -> ImageVector.vectorResource(CoreUiR.drawable.ic_filled_repeat)
         }
 
     val progressRequester = remember { FocusRequester() }
@@ -152,7 +141,7 @@ fun BottomPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TvIconButton(
-                    imageVector = Icons.Filled.Timer,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_timer),
                     contentDescription = if (isTimerActive) "定时器（已开启）" else "定时器",
                     iconTint = if (isTimerActive) accentColor else MelodistColors.TextPrimary,
                     containerBg = btnContainer,
@@ -169,7 +158,10 @@ fun BottomPlayerBar(
 
                 if (canFavorite) {
                     TvIconButton(
-                        imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        imageVector =
+                            ImageVector.vectorResource(
+                                if (isFavorite) CoreUiR.drawable.ic_filled_favorite else CoreUiR.drawable.ic_filled_favorite_border,
+                            ),
                         contentDescription = if (isFavorite) "取消收藏" else "收藏",
                         iconTint = if (isFavorite) MelodistColors.FavoriteRed else MelodistColors.TextPrimary,
                         containerBg = btnContainer,
@@ -207,7 +199,7 @@ fun BottomPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TvIconButton(
-                    imageVector = Icons.Filled.SkipPrevious,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_skip_previous),
                     contentDescription = "上一首",
                     containerBg = btnContainer,
                     modifier =
@@ -222,7 +214,10 @@ fun BottomPlayerBar(
                 )
                 Spacer(modifier = Modifier.width(18.dp))
                 TvIconButton(
-                    imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector =
+                        ImageVector.vectorResource(
+                            if (isPlaying) CoreUiR.drawable.ic_filled_pause else CoreUiR.drawable.ic_filled_play_arrow,
+                        ),
                     contentDescription = if (isPlaying) "暂停" else "播放",
                     containerBg = btnContainer,
                     modifier =
@@ -239,7 +234,7 @@ fun BottomPlayerBar(
                 )
                 Spacer(modifier = Modifier.width(18.dp))
                 TvIconButton(
-                    imageVector = Icons.Filled.SkipNext,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_skip_next),
                     contentDescription = "下一首",
                     containerBg = btnContainer,
                     modifier =
@@ -259,7 +254,7 @@ fun BottomPlayerBar(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 TvIconButton(
-                    imageVector = Icons.Filled.Fullscreen,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_fullscreen),
                     contentDescription = "隐藏控制栏",
                     containerBg = btnContainer,
                     modifier =
@@ -435,7 +430,7 @@ private fun TvQueueButton(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_queue_music),
                 contentDescription = "播放列表",
                 modifier = Modifier.size(20.dp),
             )

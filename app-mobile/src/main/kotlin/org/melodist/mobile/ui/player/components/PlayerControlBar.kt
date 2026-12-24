@@ -19,15 +19,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.QueueMusic
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -42,11 +33,14 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.playback.PlaybackLoopMode
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun PlayerControlBar(
@@ -269,9 +263,9 @@ fun PlayerControlBar(
                 Icon(
                     imageVector =
                         when (mode) {
-                            PlaybackLoopMode.ListRepeat -> Icons.Rounded.Repeat
-                            PlaybackLoopMode.SingleRepeat -> Icons.Rounded.RepeatOne
-                            PlaybackLoopMode.Shuffle -> Icons.Rounded.Shuffle
+                            PlaybackLoopMode.ListRepeat -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_repeat)
+                            PlaybackLoopMode.SingleRepeat -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_repeat_one)
+                            PlaybackLoopMode.Shuffle -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_shuffle)
                         },
                     contentDescription = loopMode.label,
                     tint =
@@ -333,7 +327,7 @@ fun PlayerControlBar(
                         },
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipPrevious,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_previous),
                     contentDescription = "上一曲",
                     tint = contentPrimary,
                     modifier = Modifier.size(26.dp),
@@ -396,7 +390,14 @@ fun PlayerControlBar(
                 label = "PlayPauseIconTransition",
             ) { playing ->
                 Icon(
-                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    imageVector =
+                        if (playing) {
+                            ImageVector.vectorResource(
+                                CoreUiR.drawable.ic_rounded_pause,
+                            )
+                        } else {
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow)
+                        },
                     contentDescription = if (playing) "暂停" else "播放",
                     modifier = Modifier.size(playPauseIconSize.coerceAtLeast(1.dp)),
                 )
@@ -416,7 +417,7 @@ fun PlayerControlBar(
                         },
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SkipNext,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_next),
                     contentDescription = "下一曲",
                     tint = contentPrimary,
                     modifier = Modifier.size(26.dp),
@@ -426,7 +427,7 @@ fun PlayerControlBar(
 
         val queueIconContent: @Composable () -> Unit = {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_queue_music),
                 contentDescription = if (isRadioMode) "猜你喜欢队列" else "播放队列",
                 tint = contentPrimary.copy(alpha = if (showSkipButtons) 0.72f else 0.85f),
                 modifier = Modifier.size(auxIconSize.coerceAtLeast(1.dp)),

@@ -37,14 +37,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -75,8 +67,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -116,6 +110,7 @@ import org.melodist.playback.PlaybackManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 data class MvPlayerLaunchArgs(
     val vid: String,
@@ -501,7 +496,7 @@ fun MvPlayerScreen(
                     )
                     TextButton(onClick = { reloadNonce++ }) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(18.dp),
@@ -544,7 +539,7 @@ fun MvPlayerScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回",
                                 tint = Color.White,
                             )
@@ -597,7 +592,7 @@ fun MvPlayerScreen(
                                                 if (selected) {
                                                     {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Check,
+                                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                                                             contentDescription = null,
                                                             modifier = Modifier.size(18.dp),
                                                         )
@@ -645,7 +640,14 @@ fun MvPlayerScreen(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                    imageVector =
+                                        if (isPlaying) {
+                                            ImageVector.vectorResource(
+                                                CoreUiR.drawable.ic_rounded_pause,
+                                            )
+                                        } else {
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow)
+                                        },
                                     contentDescription = if (isPlaying) "暂停" else "播放",
                                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                     modifier = Modifier.size(30.dp),
@@ -777,7 +779,14 @@ fun MvPlayerScreen(
                             },
                         ) {
                             Icon(
-                                imageVector = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                                imageVector =
+                                    if (isFullscreen) {
+                                        ImageVector.vectorResource(
+                                            CoreUiR.drawable.ic_rounded_fullscreen_exit,
+                                        )
+                                    } else {
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_fullscreen)
+                                    },
                                 contentDescription = if (isFullscreen) "退出全屏" else "全屏播放",
                                 tint = Color.White,
                             )

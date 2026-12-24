@@ -10,10 +10,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Album
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -22,6 +18,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,6 +38,7 @@ import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberMonetSurfaceColor
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -146,7 +145,7 @@ fun MediaCollectionTvScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.AccountCircle,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_account_circle),
                         contentDescription = "未登录",
                         tint = MelodistColors.TextMuted,
                         modifier = Modifier.size(64.dp),
@@ -343,7 +342,7 @@ private fun CollectionCardItem(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.QueueMusic,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_queue_music),
                         contentDescription = null,
                         tint = MelodistColors.TextMuted,
                         modifier = Modifier.size(48.dp),

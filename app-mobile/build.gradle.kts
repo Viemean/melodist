@@ -155,10 +155,7 @@ dependencies {
     implementation(composeBom)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui)
-    implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
-    implementation(libs.compose.material.icons.extended)
     implementation(libs.androidx.palette)
 
     // CameraX and ZXing for QR code scanner
@@ -172,7 +169,6 @@ dependencies {
     implementation(libs.media3.exoplayer)
     implementation(libs.media3.session)
     implementation(libs.media3.ui)
-    implementation(libs.androidx.media)
 
     // Coil 3 图片异步加载
     implementation(libs.coil.compose)

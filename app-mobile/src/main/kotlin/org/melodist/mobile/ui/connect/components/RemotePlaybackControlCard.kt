@@ -22,25 +22,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeDown
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Repeat
-import androidx.compose.material.icons.rounded.RepeatOne
-import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.SkipNext
-import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Tv
-import androidx.compose.material.icons.rounded.TvOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -69,7 +50,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +71,7 @@ import org.melodist.mobile.ui.player.components.formatPlayerTime
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.model.Song
 import kotlin.math.roundToInt
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 远程控制主卡片组件（支持被控模式开关、多设备待命切换、Connect 远控与 DLNA 投屏控制器）
@@ -178,7 +162,14 @@ fun RemotePlaybackControlCard(
                             val isReconnecting = sessionsState[dev.id] is MobileConnectionState.Reconnecting
                             StandbyDeviceChip(
                                 label = dev.name,
-                                icon = if (dev.type == DeviceType.MOBILE) Icons.Rounded.Smartphone else Icons.Rounded.Tv,
+                                icon =
+                                    if (dev.type ==
+                                        DeviceType.MOBILE
+                                    ) {
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
+                                    } else {
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
+                                    },
                                 isSelected = isSelected,
                                 isPlaying = isPlaying,
                                 badge = if (isReconnecting) "重连" else null,
@@ -189,7 +180,7 @@ fun RemotePlaybackControlCard(
                             item(key = "standby_dlna_${dlnaDevice.id}") {
                                 StandbyDeviceChip(
                                     label = dlnaDevice.name,
-                                    icon = Icons.Rounded.CastConnected,
+                                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cast_connected),
                                     isSelected = activeControlTarget is ActiveControlTarget.Dlna,
                                     isPlaying = dlnaIsPlaying,
                                     badge = "DLNA",
@@ -234,9 +225,9 @@ fun RemotePlaybackControlCard(
                             Icon(
                                 imageVector =
                                     when {
-                                        !isPaired -> Icons.Rounded.TvOff
-                                        isTvDevice -> Icons.Rounded.Tv
-                                        else -> Icons.Rounded.Smartphone
+                                        !isPaired -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv_off)
+                                        isTvDevice -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
+                                        else -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
                                     },
                                 contentDescription = null,
                                 tint =
@@ -272,9 +263,19 @@ fun RemotePlaybackControlCard(
                                 val headerVol = (tvPlayerState.volume.coerceIn(0f, 1f) * 100f).roundToInt()
                                 val headerIcon =
                                     when {
-                                        tvPlayerState.volume <= 0.005f -> Icons.AutoMirrored.Rounded.VolumeOff
-                                        tvPlayerState.volume < tvPlayerState.maxRemoteVolume * 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
-                                        else -> Icons.AutoMirrored.Rounded.VolumeUp
+                                        tvPlayerState.volume <= 0.005f -> {
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_off)
+                                        }
+
+                                        tvPlayerState.volume < tvPlayerState.maxRemoteVolume * 0.5f -> {
+                                            ImageVector.vectorResource(
+                                                CoreUiR.drawable.ic_rounded_volume_down,
+                                            )
+                                        }
+
+                                        else -> {
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_up)
+                                        }
                                     }
                                 FilledTonalButton(
                                     onClick = { showVolumeSlider = !showVolumeSlider },
@@ -302,7 +303,7 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.height(30.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DarkMode,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_dark_mode),
                                         contentDescription = null,
                                         modifier = Modifier.size(13.dp),
                                     )
@@ -316,7 +317,7 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.size(30.dp),
                                 ) {
                                     Icon(
-                                        Icons.Rounded.Close,
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                                         contentDescription = if (connectionState is MobileConnectionState.Reconnecting) "取消重连" else "断开连接",
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                         modifier = Modifier.size(18.dp),
@@ -459,9 +460,9 @@ fun RemotePlaybackControlCard(
                                 val tvLoopMode = tvPlayerState.loopMode
                                 val loopIcon =
                                     when (tvLoopMode) {
-                                        "SingleRepeat" -> Icons.Rounded.RepeatOne
-                                        "Shuffle" -> Icons.Rounded.Shuffle
-                                        else -> Icons.Rounded.Repeat
+                                        "SingleRepeat" -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_repeat_one)
+                                        "Shuffle" -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_shuffle)
+                                        else -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_repeat)
                                     }
                                 val loopDesc =
                                     when (tvLoopMode) {
@@ -491,7 +492,7 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.size(42.dp),
                                 ) {
                                     Icon(
-                                        Icons.Rounded.SkipPrevious,
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_previous),
                                         contentDescription = "上一首",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(26.dp),
@@ -524,7 +525,14 @@ fun RemotePlaybackControlCard(
                                         ),
                                 ) {
                                     Icon(
-                                        imageVector = if (tvPlayerState.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                        imageVector =
+                                            if (tvPlayerState.isPlaying) {
+                                                ImageVector.vectorResource(
+                                                    CoreUiR.drawable.ic_rounded_pause,
+                                                )
+                                            } else {
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow)
+                                            },
                                         contentDescription = if (tvPlayerState.isPlaying) "暂停" else "播放",
                                         modifier = Modifier.size(30.dp),
                                     )
@@ -535,7 +543,7 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.size(42.dp),
                                 ) {
                                     Icon(
-                                        Icons.Rounded.SkipNext,
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_next),
                                         contentDescription = "下一首",
                                         tint = MaterialTheme.colorScheme.onSurface,
                                         modifier = Modifier.size(26.dp),
@@ -603,9 +611,9 @@ fun RemotePlaybackControlCard(
                                     ) {
                                         val volumeIcon =
                                             when {
-                                                displayVolume <= 0.005f -> Icons.AutoMirrored.Rounded.VolumeOff
-                                                displayVolume < maxRemoteVolume * 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
-                                                else -> Icons.AutoMirrored.Rounded.VolumeUp
+                                                displayVolume <= 0.005f -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_off)
+                                                displayVolume < maxRemoteVolume * 0.5f -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_down)
+                                                else -> ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_volume_up)
                                             }
                                         Icon(
                                             imageVector = volumeIcon,
@@ -689,7 +697,11 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.QrCodeScanner, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_qr_code_scanner),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("扫码配对")
                                 }
@@ -698,7 +710,11 @@ fun RemotePlaybackControlCard(
                                     modifier = Modifier.weight(1f),
                                     shape = RoundedCornerShape(10.dp),
                                 ) {
-                                    Icon(Icons.Rounded.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_edit),
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("手动连接")
                                 }

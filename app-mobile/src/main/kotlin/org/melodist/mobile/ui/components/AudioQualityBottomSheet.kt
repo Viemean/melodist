@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -41,8 +39,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.melodist.api.AudioHeaderSniffer
@@ -51,6 +51,7 @@ import org.melodist.model.AudioQualityTier
 import org.melodist.model.QualityOption
 import org.melodist.playback.AudioTrackSpec
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -288,7 +289,7 @@ fun AudioQualityBottomSheet(
                     }
                     if (isRowSelected) {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                             contentDescription = "已选择",
                             tint = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),

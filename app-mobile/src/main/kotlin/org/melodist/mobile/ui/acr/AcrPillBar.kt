@@ -20,10 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,6 +41,9 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.flow.StateFlow
 import org.melodist.model.Song
 import java.util.Locale
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class PillMode {
     Listening,
@@ -181,7 +180,7 @@ private fun ListeningPillContent(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Icon(
-            imageVector = Icons.Rounded.GraphicEq,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
             contentDescription = "正在识别",
             tint = MaterialTheme.colorScheme.onPrimaryContainer,
             modifier = Modifier.size(18.dp),
@@ -215,7 +214,7 @@ private fun ListeningPillContent(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                 contentDescription = "取消识别",
                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier.size(14.dp),
@@ -324,7 +323,7 @@ private fun SuccessPillContent(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                 contentDescription = "关闭识别结果",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp),
@@ -356,7 +355,7 @@ private fun BriefSuccessPillContent(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Check,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(13.dp),
@@ -394,7 +393,7 @@ private fun BriefSuccessPillContent(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Rounded.Close,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                 contentDescription = "关闭识别结果",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.size(14.dp),

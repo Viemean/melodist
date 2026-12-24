@@ -17,13 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Person
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -40,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +48,7 @@ import org.melodist.model.MvItem
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 internal fun ArtistProfileSection(
@@ -101,7 +97,7 @@ internal fun ArtistProfileSection(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Person,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(40.dp),
@@ -140,7 +136,7 @@ internal fun ArtistProfileSection(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.MusicNote,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_music_note),
                                         contentDescription = null,
                                         modifier = Modifier.size(13.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -164,7 +160,7 @@ internal fun ArtistProfileSection(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.Album,
+                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                                         contentDescription = null,
                                         modifier = Modifier.size(13.dp),
                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -245,7 +241,7 @@ internal fun ArtistControlsBar(
                 label = { Text(if (isHotOrder) "热门" else "最新") },
                 trailingIcon = {
                     Icon(
-                        imageVector = Icons.Rounded.SwapVert,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_swap_vert),
                         contentDescription = "切换排序",
                         modifier = Modifier.size(16.dp),
                     )
@@ -280,7 +276,7 @@ internal fun ArtistControlsBar(
                 modifier = Modifier.height(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Favorite,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(16.dp),
@@ -295,7 +291,7 @@ internal fun ArtistControlsBar(
                 modifier = Modifier.height(32.dp),
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.FavoriteBorder,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border),
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )

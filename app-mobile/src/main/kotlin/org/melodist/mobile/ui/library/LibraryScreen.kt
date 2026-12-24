@@ -23,14 +23,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,12 +47,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -80,6 +74,7 @@ import org.melodist.mobile.ui.library.components.FavoriteMusicCard
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Playlist
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -230,7 +225,7 @@ fun LibraryScreen(
                             onClick = { showCreatePlaylistDialog = true },
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.Add,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                                 contentDescription = "新建歌单",
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -287,7 +282,7 @@ fun LibraryScreen(
                             onClick = { selectedPlaylistForAction = playlist },
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreVert,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_more_vert),
                                 contentDescription = "更多操作",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -378,7 +373,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Share,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_share),
                         contentDescription = "分享链接",
                         tint = copyTextColor,
                         modifier = Modifier.size(24.dp),
@@ -414,7 +409,7 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Edit,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_edit),
                             contentDescription = "编辑歌单",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(24.dp),
@@ -447,7 +442,14 @@ fun LibraryScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(
-                            imageVector = if (isPrivate) Icons.Rounded.LockOpen else Icons.Rounded.Lock,
+                            imageVector =
+                                if (isPrivate) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_lock_open,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_lock)
+                                },
                             contentDescription = if (isPrivate) "公开歌单" else "私密此歌单",
                             tint = MaterialTheme.colorScheme.onSurface,
                             modifier = Modifier.size(24.dp),
@@ -473,7 +475,7 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(24.dp),
@@ -496,7 +498,7 @@ fun LibraryScreen(
             onDismissRequest = { playlistToDelete = null },
             icon = {
                 Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error,
                 )

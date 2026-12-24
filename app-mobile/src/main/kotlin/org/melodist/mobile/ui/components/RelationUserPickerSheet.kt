@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -42,7 +40,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +54,7 @@ import org.melodist.api.getFansList
 import org.melodist.api.getFollowUserList
 import org.melodist.api.getFriendList
 import org.melodist.model.MessageRelationUser
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class RelationPickerTab(
     val label: String,
@@ -331,7 +332,7 @@ fun RelationUserPickerSheet(
                                             )
                                         } else {
                                             Icon(
-                                                imageVector = Icons.Rounded.Person,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                 modifier = Modifier.size(22.dp),

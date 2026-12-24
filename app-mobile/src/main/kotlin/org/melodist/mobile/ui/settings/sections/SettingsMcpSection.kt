@@ -10,11 +10,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteForever
-import androidx.compose.material.icons.rounded.Hub
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -26,7 +21,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
 import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
@@ -35,6 +32,7 @@ import org.melodist.mobile.ui.settings.SettingsClickableRow
 import org.melodist.mobile.ui.settings.SettingsGroupCard
 import org.melodist.mobile.ui.settings.SettingsGroupTitle
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun SettingsMcpSection(
@@ -64,7 +62,7 @@ fun SettingsMcpSection(
         SettingsGroupTitle(title = "MCP服务")
         SettingsGroupCard {
             SettingsSwitchRow(
-                icon = Icons.Rounded.Hub,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_hub),
                 title = "MCP服务",
                 subtitle = statusSubtitle,
                 checked = settings.enableMcpServer,
@@ -73,7 +71,7 @@ fun SettingsMcpSection(
 
             if (settings.enableMcpServer) {
                 SettingsClickableRow(
-                    icon = Icons.Rounded.Link,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_link),
                     title = "MCP 连接地址",
                     subtitle = if (isRunning) mcpEndpointUrl else "未运行",
                     onClick = {
@@ -86,7 +84,7 @@ fun SettingsMcpSection(
                 )
 
                 SettingsClickableRow(
-                    icon = Icons.Rounded.VpnKey,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_vpn_key),
                     title = "鉴权 Token",
                     subtitle =
                         if (settings.mcpAuthToken.isNotBlank()) {
@@ -100,7 +98,7 @@ fun SettingsMcpSection(
                 )
 
                 SettingsSwitchRow(
-                    icon = Icons.Rounded.DeleteForever,
+                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_forever),
                     title = "允许删除内容",
                     subtitle = "允许通过 MCP 取消收藏歌曲",
                     checked = settings.mcpAllowDelete,

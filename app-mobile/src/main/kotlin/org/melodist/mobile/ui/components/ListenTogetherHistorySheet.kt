@@ -22,9 +22,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,8 +46,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -61,6 +60,7 @@ import org.melodist.playback.ListenTogetherManager
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 private val HOURS_REGEX = Regex("""(\d+)\s*小时""")
 private val MINUTES_REGEX = Regex("""(\d+)\s*分钟""")
@@ -130,7 +130,7 @@ internal fun ListenTogetherHistorySheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.History,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_history),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(22.dp),
@@ -307,7 +307,7 @@ private fun ListenTogetherHistoryRow(
                     )
                 } else {
                     Icon(
-                        imageVector = Icons.Rounded.Person,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(22.dp),

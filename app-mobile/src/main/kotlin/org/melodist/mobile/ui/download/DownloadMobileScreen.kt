@@ -16,13 +16,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.DownloadDone
-import androidx.compose.material.icons.rounded.Downloading
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.Pause
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -41,7 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import org.melodist.data.AppSettingsManager
@@ -52,6 +47,7 @@ import org.melodist.mobile.ui.components.CommonSongList
 import org.melodist.mobile.ui.components.QualityTierBadge
 import org.melodist.mobile.ui.components.SongListDeleteType
 import java.io.File
+import org.melodist.core.ui.R as CoreUiR
 
 enum class DownloadTab {
     Completed,
@@ -96,7 +92,7 @@ fun DownloadMobileScreen(
                     onClick = { selectedTab = DownloadTab.Completed },
                     label = { Text("已下载 (${completedTasks.size})") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.DownloadDone, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download_done), contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     shape = RoundedCornerShape(8.dp),
                 )
@@ -106,7 +102,7 @@ fun DownloadMobileScreen(
                     onClick = { selectedTab = DownloadTab.Active },
                     label = { Text("正在下载 (${activeTasks.size})") },
                     leadingIcon = {
-                        Icon(Icons.Rounded.Downloading, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_downloading), contentDescription = null, modifier = Modifier.size(16.dp))
                     },
                     shape = RoundedCornerShape(8.dp),
                 )
@@ -126,7 +122,7 @@ fun DownloadMobileScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
-                        Icons.Rounded.Folder,
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_folder),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(14.dp),
@@ -158,7 +154,7 @@ fun DownloadMobileScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = Icons.Rounded.DownloadDone,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download_done),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.outlineVariant,
                                     modifier = Modifier.size(56.dp),
@@ -231,7 +227,7 @@ fun DownloadMobileScreen(
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Downloading,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_downloading),
                                     contentDescription = null,
                                     tint = MaterialTheme.colorScheme.outlineVariant,
                                     modifier = Modifier.size(56.dp),
@@ -282,7 +278,11 @@ fun DownloadMobileScreen(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                             shape = RoundedCornerShape(8.dp),
                                         ) {
-                                            Icon(Icons.Rounded.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text("全部开始", style = MaterialTheme.typography.labelSmall)
                                         }
@@ -293,7 +293,11 @@ fun DownloadMobileScreen(
                                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                             shape = RoundedCornerShape(8.dp),
                                         ) {
-                                            Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Icon(
+                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_pause),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
+                                            )
                                             Spacer(modifier = Modifier.width(4.dp))
                                             Text("全部暂停", style = MaterialTheme.typography.labelSmall)
                                         }
@@ -304,7 +308,7 @@ fun DownloadMobileScreen(
                                         shape = RoundedCornerShape(8.dp),
                                     ) {
                                         Icon(
-                                            Icons.Rounded.DeleteOutline,
+                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                                             contentDescription = null,
                                             modifier = Modifier.size(16.dp),
                                             tint = MaterialTheme.colorScheme.error,

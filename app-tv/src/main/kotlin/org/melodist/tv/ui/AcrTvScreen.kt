@@ -23,10 +23,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.VolumeOff
-import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,10 +33,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -65,6 +63,7 @@ import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
 import org.melodist.tv.ui.theme.toMonetContainer
 import java.util.Locale
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalTvMaterial3Api::class)
 @Composable
@@ -378,7 +377,10 @@ fun AcrTvScreen(
                                 // 收藏按钮
                                 AcrTvButton(
                                     text = if (isFav) "已收藏" else "收藏",
-                                    icon = if (isFav) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    icon =
+                                        ImageVector.vectorResource(
+                                            if (isFav) CoreUiR.drawable.ic_filled_favorite else CoreUiR.drawable.ic_filled_favorite_border,
+                                        ),
                                     containerBg = btnContainer,
                                     activeTintColor = if (isFav) Color(0xFFFF5252) else null,
                                     onClick = {
@@ -389,7 +391,7 @@ fun AcrTvScreen(
                                 // 静音按钮（显示图标与“静音中”，点击过渡隐藏）
                                 AcrTvButton(
                                     text = "静音中",
-                                    icon = Icons.AutoMirrored.Filled.VolumeOff,
+                                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_volume_off),
                                     containerBg = btnContainer,
                                     focusRequester = muteButtonFocusRequester,
                                     onClick = {
@@ -400,7 +402,7 @@ fun AcrTvScreen(
                                 // 重新识别按钮
                                 AcrTvButton(
                                     text = "重新识别",
-                                    icon = Icons.Default.Refresh,
+                                    icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_refresh),
                                     containerBg = btnContainer,
                                     onClick = {
                                         restartRecognition()
@@ -441,7 +443,7 @@ fun AcrTvScreen(
                         Row(modifier = Modifier.offset(x = 8.dp)) {
                             AcrTvButton(
                                 text = "取消识别",
-                                icon = Icons.Default.Close,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_close),
                                 containerBg = btnContainer,
                                 focusRequester = actionFocusRequester,
                                 onClick = {
@@ -479,7 +481,7 @@ fun AcrTvScreen(
                         Row(modifier = Modifier.offset(x = 8.dp)) {
                             AcrTvButton(
                                 text = "重新识别",
-                                icon = Icons.Default.Refresh,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_refresh),
                                 containerBg = btnContainer,
                                 focusRequester = actionFocusRequester,
                                 onClick = {
@@ -517,7 +519,7 @@ fun AcrTvScreen(
                         Row(modifier = Modifier.offset(x = 8.dp)) {
                             AcrTvButton(
                                 text = "授予麦克风权限",
-                                icon = Icons.Default.Security,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_security),
                                 containerBg = btnContainer,
                                 focusRequester = actionFocusRequester,
                                 onClick = {
@@ -557,7 +559,7 @@ fun AcrTvScreen(
                         Row(modifier = Modifier.offset(x = 8.dp)) {
                             AcrTvButton(
                                 text = "开始识别",
-                                icon = Icons.Default.PlayArrow,
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                                 containerBg = btnContainer,
                                 focusRequester = actionFocusRequester,
                                 onClick = {
@@ -758,7 +760,7 @@ private fun AcrListeningVisualCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.Mic,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_mic),
                 contentDescription = null,
                 tint = MelodistColors.AccentGreen,
                 modifier = Modifier.size(38.dp),
@@ -838,7 +840,7 @@ private fun AcrFailedVisualCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.SearchOff,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_search_off),
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(38.dp),
@@ -873,7 +875,7 @@ private fun AcrPermissionVisualCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.MicOff,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_mic_off),
                 contentDescription = null,
                 tint = Color.White.copy(alpha = 0.85f),
                 modifier = Modifier.size(38.dp),
@@ -991,7 +993,7 @@ private fun AcrHeaderBackButton(onClick: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_back),
             contentDescription = "返回",
             tint = if (isFocused) Color.Black else Color.White,
             modifier = Modifier.size(16.dp),

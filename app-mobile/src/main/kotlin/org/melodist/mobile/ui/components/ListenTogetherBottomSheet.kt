@@ -10,22 +10,16 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Link
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.*
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -38,6 +32,7 @@ import org.melodist.model.MessageRelationUser
 import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 一起听房间状态与交互底部弹窗。
@@ -97,7 +92,7 @@ fun ListenTogetherBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Headphones,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_headphones),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp),
@@ -118,7 +113,7 @@ fun ListenTogetherBottomSheet(
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.History,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_history),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -260,7 +255,7 @@ fun ListenTogetherBottomSheet(
                                                 )
                                             } else {
                                                 Icon(
-                                                    imageVector = Icons.Rounded.Person,
+                                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                                     contentDescription = null,
                                                     modifier = Modifier.size(14.dp),
                                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -371,7 +366,7 @@ fun ListenTogetherBottomSheet(
                         Text("创建中...")
                     } else if (currentRoom != null) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_content_copy),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -379,7 +374,7 @@ fun ListenTogetherBottomSheet(
                         Text("复制链接")
                     } else {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                             contentDescription = null,
                             modifier = Modifier.size(18.dp),
                         )
@@ -397,7 +392,7 @@ fun ListenTogetherBottomSheet(
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Link,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_link),
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -415,7 +410,7 @@ fun ListenTogetherBottomSheet(
                 shape = RoundedCornerShape(12.dp),
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.Send,
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_send),
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )

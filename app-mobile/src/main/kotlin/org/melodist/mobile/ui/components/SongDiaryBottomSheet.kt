@@ -13,9 +13,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material3.*
 import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.*
@@ -27,9 +24,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Velocity
@@ -43,6 +42,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 单曲倒带日记弹窗视图模式。
@@ -174,7 +174,7 @@ fun SongDiaryBottomSheet(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                 contentDescription = "返回倒带日记",
                                 tint = MaterialTheme.colorScheme.onPrimaryContainer,
                                 modifier = Modifier.size(16.dp),
@@ -347,7 +347,7 @@ fun SongDiaryBottomSheet(
                                                 if (diary.firstLsnDayCnt > 0) {
                                                     Column(horizontalAlignment = Alignment.End) {
                                                         Icon(
-                                                            imageVector = Icons.Rounded.Nightlight,
+                                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_nightlight),
                                                             contentDescription = null,
                                                             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.8f),
                                                             modifier =

@@ -24,11 +24,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,7 +42,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
@@ -75,6 +72,7 @@ import org.melodist.mobile.ui.settings.sections.SettingsStorageSection
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalSummary
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun SettingsMobileScreen(
@@ -194,7 +192,7 @@ fun SettingsMobileScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                         contentDescription = "返回",
                         tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(24.dp),
@@ -237,19 +235,19 @@ fun SettingsMobileScreen(
                         }
                     SettingsGroupCard {
                         SettingsClickableRow(
-                            icon = Icons.Rounded.Notifications,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications),
                             title = "消息中心",
                             subtitle = messageSubtitle,
                             onClick = { onShowMessageCenterChange(true) },
                         )
                         SettingsClickableRow(
-                            icon = Icons.Rounded.WorkspacePremium,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_workspace_premium),
                             title = "乐迷勋章",
                             subtitle = if (isLoggedIn) null else "未登录",
                             onClick = ::openAllMedalsSheet,
                         )
                         SettingsSwitchRow(
-                            icon = Icons.Rounded.NotificationsActive,
+                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications_active),
                             title = "后台通知",
                             subtitle = "关闭后后台不再拉取通知",
                             checked = settings.enableBackgroundMessageNotification,

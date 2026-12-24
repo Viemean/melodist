@@ -12,8 +12,6 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
@@ -21,13 +19,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.melodist.mobile.acr.AcrOverlayService
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 internal fun SettingsFloatingAcrRow() {
@@ -97,7 +98,7 @@ internal fun SettingsFloatingAcrRow() {
     }
 
     SettingsSwitchRow(
-        icon = Icons.Rounded.GraphicEq,
+        icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
         title = "听歌识曲悬浮窗",
         subtitle = "仅支持内录",
         checked = isOverlayRunning,

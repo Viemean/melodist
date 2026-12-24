@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForwardIos
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalIconButton
@@ -40,10 +37,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun HeroRecommendCard(
@@ -56,7 +55,7 @@ fun HeroRecommendCard(
     accentColor: Color,
     accentContainerColor: Color,
     onAccentContainerColor: Color,
-    playIcon: ImageVector = Icons.Rounded.PlayArrow,
+    playIcon: ImageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
     playContentDescription: String = "播放",
     onPlayClick: (() -> Unit)? = null,
     onCardClick: (() -> Unit)? = null,
@@ -230,7 +229,7 @@ fun HeroRecommendCard(
                 } else if (onCardClick != null) {
                     Spacer(modifier = Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowForwardIos,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_forward_ios),
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(16.dp),

@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Favorite
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,6 +34,8 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -54,6 +53,7 @@ import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.components.MelodistElevatedCover
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun PlaylistTvLeftPanel(
@@ -119,7 +119,7 @@ fun PlaylistTvLeftPanel(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Filled.Favorite,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_favorite),
                         contentDescription = "我喜欢",
                         tint = MelodistColors.FavoriteRed,
                         modifier = Modifier.size(96.dp),
@@ -296,7 +296,7 @@ fun PlaylistTvLeftPanel(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.PlayArrow,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_play_arrow),
                                     contentDescription = "播放全部",
                                     modifier = Modifier.size(20.dp),
                                 )

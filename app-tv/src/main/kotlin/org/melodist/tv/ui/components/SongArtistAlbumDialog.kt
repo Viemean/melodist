@@ -8,10 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Album
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -21,7 +17,9 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,6 +41,7 @@ import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberMonetSurfaceColor
 import org.melodist.tv.ui.theme.toMonetContainer
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 通用曲目关联歌手与专辑操作面板（长按或播放页呼出）
@@ -332,7 +331,7 @@ private fun ArtistActionCard(
                     modifier = Modifier.fillMaxSize(),
                     errorContent = {
                         Icon(
-                            imageVector = Icons.Filled.Person,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_person),
                             contentDescription = artist.name,
                             tint = if (isFocused) Color(0xFF1E232A) else Color.White.copy(alpha = 0.70f),
                             modifier = Modifier.size(46.dp),
@@ -429,7 +428,7 @@ private fun AlbumActionCard(
                     modifier = Modifier.fillMaxSize(),
                     errorContent = {
                         Icon(
-                            imageVector = Icons.Filled.Album,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_album),
                             contentDescription = albumTitle,
                             tint = if (isFocused) Color(0xFF1E232A) else Color.White.copy(alpha = 0.70f),
                             modifier = Modifier.size(46.dp),
@@ -533,7 +532,7 @@ private fun MvActionCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                         contentDescription = "播放 MV",
                         tint = Color.White,
                         modifier = Modifier.size(26.dp),

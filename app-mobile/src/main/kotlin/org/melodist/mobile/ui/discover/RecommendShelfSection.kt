@@ -16,8 +16,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -29,12 +27,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.model.RecommendShelf
 import org.melodist.model.Song
+import org.melodist.core.ui.R as CoreUiR
 
 private val ShelfCardShape = RoundedCornerShape(12.dp)
 
@@ -158,7 +159,7 @@ private fun RecommendSongCard(
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow),
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(14.dp),

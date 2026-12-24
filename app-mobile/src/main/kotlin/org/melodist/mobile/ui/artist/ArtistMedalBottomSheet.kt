@@ -27,8 +27,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MilitaryTech
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -45,7 +43,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,6 +55,7 @@ import org.melodist.mobile.ui.components.HideDialogStatusBarEffect
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.ArtistMedalInfo
 import org.melodist.model.ArtistMedalSummary
+import org.melodist.core.ui.R as CoreUiR
 
 private fun mapMedalBtnStateText(btnState: Int): String =
     when (btnState) {
@@ -339,7 +340,7 @@ internal fun ArtistMedalBottomSheet(
                                     ) {
                                         Box(contentAlignment = Alignment.Center) {
                                             Icon(
-                                                imageVector = Icons.Rounded.MilitaryTech,
+                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_military_tech),
                                                 contentDescription = null,
                                                 tint = MaterialTheme.colorScheme.primary,
                                                 modifier = Modifier.size(28.dp),

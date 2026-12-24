@@ -18,11 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconButton
@@ -41,7 +36,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
@@ -51,6 +48,7 @@ import org.melodist.model.Artist
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 internal fun PlayerArtistAlbumMenuBox(
@@ -116,7 +114,7 @@ internal fun PlayerArtistAlbumMenuBox(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Person,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = contentSecondary,
@@ -148,7 +146,7 @@ internal fun PlayerArtistAlbumMenuBox(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
                         leadingIcon = {
                             Icon(
-                                imageVector = Icons.Rounded.Album,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = contentSecondary,
@@ -281,7 +279,14 @@ fun PlayerSongInfoSection(
                             ),
                     ) {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            imageVector =
+                                if (isFavorite) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_favorite,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                                },
                             contentDescription = "收藏",
                             tint = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary,
                             modifier = Modifier.size(17.dp),
@@ -395,7 +400,14 @@ fun PlayerSongInfoSection(
                             ),
                     ) {
                         Icon(
-                            imageVector = if (isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                            imageVector =
+                                if (isFavorite) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_favorite,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                                },
                             contentDescription = "收藏",
                             tint = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary,
                             modifier = Modifier.size(if (isLargeLandscape) 19.dp else 22.dp),

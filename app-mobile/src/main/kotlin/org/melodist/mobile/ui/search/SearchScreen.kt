@@ -38,15 +38,6 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.selectAll
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.DeleteOutline
-import androidx.compose.material.icons.rounded.Favorite
-import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.MoreVert
-import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -78,6 +69,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -121,6 +113,7 @@ import org.melodist.model.UserSummary
 import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackManager
 import org.melodist.playback.QueuePaginationSource
+import org.melodist.core.ui.R as CoreUiR
 
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class, FlowPreview::class)
 @Composable
@@ -859,7 +852,7 @@ fun SearchScreen(
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                                     contentDescription = "返回",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(20.dp),
@@ -868,7 +861,7 @@ fun SearchScreen(
                         } else {
                             Spacer(modifier = Modifier.width(10.dp))
                             Icon(
-                                imageVector = Icons.Rounded.Search,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_search),
                                 contentDescription = "搜索",
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(20.dp),
@@ -912,7 +905,7 @@ fun SearchScreen(
                                 modifier = Modifier.size(36.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.Clear,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_clear),
                                     contentDescription = "清除",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(18.dp),
@@ -1262,7 +1255,14 @@ fun SearchScreen(
                 coverShape = RoundedCornerShape(8.dp),
                 shareText = shareText,
                 primaryActionLabel = if (isFavorited) "取消收藏歌单" else "收藏歌单",
-                primaryActionIcon = if (isFavorited) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                primaryActionIcon =
+                    if (isFavorited) {
+                        ImageVector.vectorResource(
+                            CoreUiR.drawable.ic_rounded_favorite,
+                        )
+                    } else {
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                    },
                 isPrimaryDestructive = isFavorited,
                 onPrimaryAction = {
                     if (!UserSession.isLoggedIn) {
@@ -1306,7 +1306,14 @@ fun SearchScreen(
                 coverShape = RoundedCornerShape(8.dp),
                 shareText = shareText,
                 primaryActionLabel = if (isFavorited) "取消收藏专辑" else "收藏专辑",
-                primaryActionIcon = if (isFavorited) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                primaryActionIcon =
+                    if (isFavorited) {
+                        ImageVector.vectorResource(
+                            CoreUiR.drawable.ic_rounded_favorite,
+                        )
+                    } else {
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                    },
                 isPrimaryDestructive = isFavorited,
                 onPrimaryAction = {
                     if (!UserSession.isLoggedIn) {
@@ -1346,7 +1353,14 @@ fun SearchScreen(
                 coverShape = CircleShape,
                 shareText = shareText,
                 primaryActionLabel = if (isFollowed) "取消关注" else "关注歌手",
-                primaryActionIcon = if (isFollowed) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                primaryActionIcon =
+                    if (isFollowed) {
+                        ImageVector.vectorResource(
+                            CoreUiR.drawable.ic_rounded_favorite,
+                        )
+                    } else {
+                        ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                    },
                 isPrimaryDestructive = isFollowed,
                 onPrimaryAction = {
                     if (!UserSession.isLoggedIn) {

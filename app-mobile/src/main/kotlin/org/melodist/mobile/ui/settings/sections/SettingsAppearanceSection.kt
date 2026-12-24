@@ -27,14 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.BrightnessAuto
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.ColorLens
-import androidx.compose.material.icons.rounded.Colorize
-import androidx.compose.material.icons.rounded.Contrast
-import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -51,6 +43,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,6 +58,7 @@ import org.melodist.mobile.ui.settings.SettingsGroupTitle
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.mobile.ui.theme.parseHexColor
+import org.melodist.core.ui.R as CoreUiR
 
 @Composable
 fun SettingsAppearanceSection(
@@ -86,7 +81,7 @@ fun SettingsAppearanceSection(
 
             // 动态取色开关 (Material You)
             SettingsSwitchRow(
-                icon = Icons.Rounded.ColorLens,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_color_lens),
                 title = "动态取色 (Material You)",
                 subtitle = if (isDynamicColorSupported) null else "需 Android 12+",
                 checked = isDynamicColorActive,
@@ -116,7 +111,7 @@ fun SettingsAppearanceSection(
             // AMOLED 纯黑背景
             val isCurrentDark = isAppInDarkTheme()
             SettingsSwitchRow(
-                icon = Icons.Rounded.Contrast,
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_contrast),
                 title = "AMOLED 纯黑背景",
                 subtitle = if (isCurrentDark) null else "深色模式下生效",
                 checked = settings.amoledDark,
@@ -149,9 +144,9 @@ private fun ThemeModeSelector(
     val modes =
         remember {
             listOf(
-                Triple(ThemeMode.System, "跟随系统", Icons.Rounded.BrightnessAuto),
-                Triple(ThemeMode.Light, "浅色", Icons.Rounded.LightMode),
-                Triple(ThemeMode.Dark, "深色", Icons.Rounded.DarkMode),
+                Triple(ThemeMode.System, "跟随系统", CoreUiR.drawable.ic_rounded_brightness_auto),
+                Triple(ThemeMode.Light, "浅色", CoreUiR.drawable.ic_rounded_light_mode),
+                Triple(ThemeMode.Dark, "深色", CoreUiR.drawable.ic_rounded_dark_mode),
             )
         }
     val selectedIndex = modes.indexOfFirst { it.first == selectedMode }.coerceAtLeast(0)
@@ -193,7 +188,7 @@ private fun ThemeModeSelector(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
             ) {
-                modes.forEach { (mode, label, icon) ->
+                modes.forEach { (mode, label, iconRes) ->
                     val isSelected = mode == selectedMode
                     val contentColor by animateColorAsState(
                         targetValue =
@@ -220,7 +215,7 @@ private fun ThemeModeSelector(
                             horizontalArrangement = Arrangement.Center,
                         ) {
                             Icon(
-                                imageVector = icon,
+                                imageVector = ImageVector.vectorResource(iconRes),
                                 contentDescription = null,
                                 tint = contentColor,
                                 modifier = Modifier.size(18.dp),
@@ -329,14 +324,14 @@ private fun PresetPaletteSelector(
                     ) {
                         if (isSelected) {
                             Icon(
-                                imageVector = Icons.Rounded.Check,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_check),
                                 contentDescription = null,
                                 tint = Color.White,
                                 modifier = Modifier.size(20.dp),
                             )
                         } else if (theme == AppColorTheme.Custom) {
                             Icon(
-                                imageVector = Icons.Rounded.Colorize,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_colorize),
                                 contentDescription = null,
                                 tint = Color.White.copy(alpha = 0.85f),
                                 modifier = Modifier.size(18.dp),

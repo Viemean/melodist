@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -29,7 +25,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,6 +45,7 @@ import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.theme.MelodistColors
 import org.melodist.tv.ui.theme.MelodistShapes
 import org.melodist.tv.ui.theme.rememberTvWindowMetrics
+import org.melodist.core.ui.R as CoreUiR
 
 private const val SCROLL_PAGE_STEP = 8
 
@@ -159,7 +158,7 @@ fun PlayerQueueSidebar(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TvNavIconButton(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_back),
                         contentDescription = "上一页",
                         modifier = Modifier.focusRequester(firstRequester),
                         onClick = {
@@ -173,7 +172,7 @@ fun PlayerQueueSidebar(
                     Spacer(modifier = Modifier.width(10.dp))
 
                     TvNavIconButton(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_arrow_forward),
                         contentDescription = "下一页",
                         onClick = {
                             scope.launch {
@@ -417,7 +416,7 @@ private fun TvQueueSongRow(
             ) {
                 if (isPlaying) {
                     Icon(
-                        imageVector = Icons.Filled.Equalizer,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_filled_equalizer),
                         contentDescription = "正在播放",
                         modifier = Modifier.size(17.dp),
                     )

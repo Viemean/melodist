@@ -14,8 +14,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,7 +31,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +44,7 @@ import org.melodist.api.addSongsToPlaylist
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 通用添加到自建歌单选择器弹窗。
@@ -113,7 +114,7 @@ fun AddToPlaylistBottomSheet(
                     enabled = !isOperating,
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Add,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                         contentDescription = "新建并添加",
                         tint = MaterialTheme.colorScheme.onSurface,
                     )

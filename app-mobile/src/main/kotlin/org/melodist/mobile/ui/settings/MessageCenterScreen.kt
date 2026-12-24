@@ -55,15 +55,6 @@ import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Album
-import androidx.compose.material.icons.rounded.DoneAll
-import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material.icons.rounded.Notifications
-import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
@@ -97,8 +88,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,6 +127,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.abs
+import org.melodist.core.ui.R as CoreUiR
 
 private enum class MessageCenterTab(
     val label: String,
@@ -318,7 +312,7 @@ fun MessageCenterScreen(
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                             contentDescription = "返回",
                             modifier = Modifier.size(24.dp),
                         )
@@ -343,7 +337,7 @@ fun MessageCenterScreen(
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.DoneAll,
+                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_done_all),
                                 contentDescription = null,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -801,7 +795,7 @@ private fun NewSongFeedTabContent(
                                     AvatarImage(
                                         url = firstItem.singerAvatarUrl,
                                         size = 42.dp,
-                                        fallbackIcon = Icons.Rounded.Person,
+                                        fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
@@ -839,7 +833,7 @@ private fun NewSongFeedTabContent(
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
-                                    imageVector = Icons.Rounded.ExpandMore,
+                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_expand_more),
                                     contentDescription = if (isExpanded) "收起" else "展开",
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier =
@@ -902,7 +896,7 @@ private fun NewSongFeedTabContent(
                                                     )
                                                 } else {
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Album,
+                                                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_album),
                                                         contentDescription = null,
                                                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                                     )
@@ -1139,7 +1133,7 @@ private fun NoticeMessageList(
                             AvatarImage(
                                 url = item.user?.avatarUrl?.takeIf { it.isNotBlank() } ?: item.picUrl,
                                 size = 44.dp,
-                                fallbackIcon = Icons.Rounded.Notifications,
+                                fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications),
                             )
                             Spacer(modifier = Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
@@ -1304,7 +1298,7 @@ private fun DirectSessionTabContent(
                                 AvatarImage(
                                     url = session.user?.avatarUrl.orEmpty(),
                                     size = 50.dp,
-                                    fallbackIcon = Icons.Rounded.Person,
+                                    fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                                 )
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
@@ -1363,7 +1357,7 @@ private fun DirectSessionTabContent(
                     .padding(end = 20.dp, bottom = 20.dp),
         ) {
             Icon(
-                imageVector = Icons.Rounded.Add,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                 contentDescription = "发起私信",
             )
         }
@@ -1468,7 +1462,7 @@ private fun PrivateSessionDetailScreen(
             ) {
                 IconButton(onClick = onBack) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
                         contentDescription = "返回",
                     )
                 }
@@ -1476,7 +1470,7 @@ private fun PrivateSessionDetailScreen(
                 AvatarImage(
                     url = session.user?.avatarUrl.orEmpty(),
                     size = 34.dp,
-                    fallbackIcon = Icons.Rounded.Person,
+                    fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -1708,7 +1702,7 @@ private fun ChatMessageBubbleItem(
                 AvatarImage(
                     url = avatarUrl,
                     size = 36.dp,
-                    fallbackIcon = Icons.Rounded.Person,
+                    fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
             }
@@ -1793,7 +1787,7 @@ private fun ChatMessageBubbleItem(
                 AvatarImage(
                     url = avatarUrl,
                     size = 36.dp,
-                    fallbackIcon = Icons.Rounded.Person,
+                    fallbackIcon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
                 )
             }
         }
@@ -1862,7 +1856,7 @@ private fun ChatInputBar(
             modifier = Modifier.size(42.dp),
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.Send,
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_send),
                 contentDescription = "发送",
                 modifier = Modifier.size(20.dp),
             )

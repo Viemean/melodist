@@ -13,14 +13,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Cast
-import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.History
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Smartphone
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,6 +22,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -40,6 +34,7 @@ import org.melodist.connect.model.ConnectDevice
 import org.melodist.connect.model.DeviceType
 import org.melodist.mobile.connect.ActiveControlTarget
 import org.melodist.mobile.connect.dlna.DlnaDevice
+import org.melodist.core.ui.R as CoreUiR
 
 /**
  * 局域网发现设备（Melodist Connect 与 DLNA）及记忆配对历史列表条目扩展
@@ -77,7 +72,7 @@ fun LazyListScope.remoteDeviceListSection(
                 onClick = onRequestRefresh,
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
             ) {
-                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(15.dp))
+                Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh), contentDescription = null, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(2.dp))
                 Text("刷新", fontSize = 12.sp, maxLines = 1, softWrap = false)
             }
@@ -124,7 +119,14 @@ fun LazyListScope.remoteDeviceListSection(
             val sessionState = sessionsState[device.id]
             val isConnected = sessionState is MobileConnectionState.Paired
             val isActive = isConnected && activeControlTarget is ActiveControlTarget.Connect && activeControlTarget.deviceId == device.id
-            val deviceIcon = if (device.type == DeviceType.MOBILE) Icons.Rounded.Smartphone else Icons.Rounded.Tv
+            val deviceIcon =
+                if (device.type ==
+                    DeviceType.MOBILE
+                ) {
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
+                } else {
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
+                }
 
             Surface(
                 onClick = {
@@ -246,7 +248,14 @@ fun LazyListScope.remoteDeviceListSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
-                            imageVector = if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast,
+                            imageVector =
+                                if (isCasting) {
+                                    ImageVector.vectorResource(
+                                        CoreUiR.drawable.ic_rounded_cast_connected,
+                                    )
+                                } else {
+                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cast)
+                                },
                             contentDescription = null,
                             tint = if (isCasting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -312,7 +321,14 @@ fun LazyListScope.remoteDeviceListSection(
             val sessionState = sessionsState[device.id]
             val isConnected = sessionState is MobileConnectionState.Paired
             val isActive = isConnected && activeControlTarget is ActiveControlTarget.Connect && activeControlTarget.deviceId == device.id
-            val connectedIcon = if (target.type == DeviceType.MOBILE) Icons.Rounded.Smartphone else Icons.Rounded.Tv
+            val connectedIcon =
+                if (target.type ==
+                    DeviceType.MOBILE
+                ) {
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
+                } else {
+                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
+                }
 
             Surface(
                 onClick = {
@@ -342,7 +358,7 @@ fun LazyListScope.remoteDeviceListSection(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         Icon(
-                            imageVector = if (isConnected) connectedIcon else Icons.Rounded.History,
+                            imageVector = if (isConnected) connectedIcon else ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_history),
                             contentDescription = null,
                             tint = if (isConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -405,7 +421,7 @@ fun LazyListScope.remoteDeviceListSection(
                             modifier = Modifier.size(32.dp),
                         ) {
                             Icon(
-                                Icons.Rounded.Close,
+                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_close),
                                 contentDescription = if (isConnected) "断开设备" else "删除记录",
                                 modifier = Modifier.size(16.dp),
                             )
