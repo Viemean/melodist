@@ -38,6 +38,8 @@ class AudioQualityCoordinator(
     private val blacklistedTiers =
         java.util.concurrent.ConcurrentHashMap
             .newKeySet<AudioQualityTier>()
+
+    @Volatile
     private var blacklistedSongMid: String? = null
 
     fun recordTierFailureForSong(
@@ -125,6 +127,9 @@ class AudioQualityCoordinator(
                             .filter { it.isAvailable && (bypassDeviceCheck || DeviceAudioCapability.isTierSupported(it.tier)) }
                             .map { it.tier }
                             .toSet()
+                    if (currentSongMidProvider() != song.songMid) {
+                        return@launch
+                    }
                     if (available.isNotEmpty()) {
                         _availableTiers.value = available
                         _probedQualityOptions.value =
@@ -141,7 +146,7 @@ class AudioQualityCoordinator(
                             val curSize = probed.find { it.tier == currentTierProvider() }?.sizeBytes ?: 0L
                             if (curSize > 0L) {
                                 val calcKbps = ((curSize * 8L) / 1024L / song.durationSeconds).toInt()
-                                if (calcKbps > 0) {
+                                if (calcKbps > 0 && currentSongMidProvider() == song.songMid) {
                                     onTrackSpecBitrateCalculated(calcKbps)
                                 }
                             }
@@ -150,7 +155,7 @@ class AudioQualityCoordinator(
                         val preferred = preferredTierProvider()
                         val cellularClamped = clampCellularTier(preferred, song, context)
                         val effective =
-                            if (!DeviceAudioCapability.isTierSupported(cellularClamped)) {
+                            if (!bypassDeviceCheck && !DeviceAudioCapability.isTierSupported(cellularClamped)) {
                                 AudioQualityTier.HQ
                             } else {
                                 cellularClamped

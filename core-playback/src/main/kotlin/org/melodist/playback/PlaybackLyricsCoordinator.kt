@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.api.LyricParser
 import org.melodist.api.MusicApiService
 import org.melodist.api.getLyrics
@@ -52,9 +53,8 @@ class PlaybackLyricsCoordinator(
                         if (currentSongProvider()?.songMid == song.songMid && baseLyrics.isNotEmpty()) {
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
                             if (LyricCacheManager.isBetterQuality(baseLyrics, current)) {
-                                onLyricsUpdated(baseLyrics)
                                 LyricCacheManager.saveLyrics(song.songMid, baseLyrics)
-                                onLyricsLoadedBroadcast(song to baseLyrics)
+                                deliverLyricsIfCurrent(song, baseLyrics)
                             }
                         }
                         val server = WebDavManager.getActiveServer()
@@ -70,25 +70,22 @@ class PlaybackLyricsCoordinator(
                         val effectiveSong = matched?.updatedSong ?: song
                         if (matched?.updatedSong != null && currentSongProvider()?.songMid == song.songMid) {
                             Log.i("MelodistPlayback", "Applied auto-matched metadata/cover for WebDAV song: ${effectiveSong.name}")
-                            onSongMetadataUpdated(effectiveSong)
+                            deliverSongMetadataIfCurrent(song.songMid, effectiveSong)
                         }
                         val matchedLyrics = matched?.lyrics
                         if (matchedLyrics != null && matchedLyrics.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
                             Log.i("MelodistPlayback", "Applied auto-matched lyrics for WebDAV song: ${effectiveSong.name}")
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
                             if (LyricCacheManager.isBetterQuality(matchedLyrics, current)) {
-                                onLyricsUpdated(matchedLyrics)
                                 LyricCacheManager.saveLyrics(song.songMid, matchedLyrics)
-                                onLyricsLoadedBroadcast(effectiveSong to matchedLyrics)
+                                deliverLyricsIfCurrent(effectiveSong, matchedLyrics)
                             }
                         }
                         if (!LyricCacheManager.hasLyricOffsetRecord(song.songMid)) {
                             val calibratedOffset = LocalLyricAutoMatcher.calibrateOffsetAsync(song, validFile)
-                            if (currentSongProvider()?.songMid == song.songMid) {
-                                onOffsetCalibrated(calibratedOffset)
-                            }
-                        } else if (currentSongProvider()?.songMid == song.songMid) {
-                            onOffsetCalibrated(LyricCacheManager.getLyricOffsetMs(song.songMid))
+                            deliverOffsetIfCurrent(song.songMid, calibratedOffset)
+                        } else {
+                            deliverOffsetIfCurrent(song.songMid, LyricCacheManager.getLyricOffsetMs(song.songMid))
                         }
                     } else if (!song.localFilePath.isNullOrBlank() || song.isLocal) {
                         val lrcText = LocalMusicManager.getSongLyrics(song)
@@ -101,9 +98,8 @@ class PlaybackLyricsCoordinator(
                         if (currentSongProvider()?.songMid == song.songMid && baseLyrics.isNotEmpty()) {
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
                             if (LyricCacheManager.isBetterQuality(baseLyrics, current)) {
-                                onLyricsUpdated(baseLyrics)
                                 LyricCacheManager.saveLyrics(song.songMid, baseLyrics)
-                                onLyricsLoadedBroadcast(song to baseLyrics)
+                                deliverLyricsIfCurrent(song, baseLyrics)
                             }
                         }
                         val path = song.localFilePath
@@ -113,25 +109,22 @@ class PlaybackLyricsCoordinator(
                         val effectiveSong = matched?.updatedSong ?: song
                         if (matched?.updatedSong != null && currentSongProvider()?.songMid == song.songMid) {
                             Log.i("MelodistPlayback", "Applied auto-matched metadata/cover for local song: ${effectiveSong.name}")
-                            onSongMetadataUpdated(effectiveSong)
+                            deliverSongMetadataIfCurrent(song.songMid, effectiveSong)
                         }
                         val matchedLyrics = matched?.lyrics
                         if (matchedLyrics != null && matchedLyrics.isNotEmpty() && currentSongProvider()?.songMid == song.songMid) {
                             Log.i("MelodistPlayback", "Applied auto-matched lyrics for local song: ${effectiveSong.name}")
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
                             if (LyricCacheManager.isBetterQuality(matchedLyrics, current)) {
-                                onLyricsUpdated(matchedLyrics)
                                 LyricCacheManager.saveLyrics(song.songMid, matchedLyrics)
-                                onLyricsLoadedBroadcast(effectiveSong to matchedLyrics)
+                                deliverLyricsIfCurrent(effectiveSong, matchedLyrics)
                             }
                         }
                         if (!LyricCacheManager.hasLyricOffsetRecord(song.songMid)) {
                             val calibratedOffset = LocalLyricAutoMatcher.calibrateOffsetAsync(song, validFile)
-                            if (currentSongProvider()?.songMid == song.songMid) {
-                                onOffsetCalibrated(calibratedOffset)
-                            }
-                        } else if (currentSongProvider()?.songMid == song.songMid) {
-                            onOffsetCalibrated(LyricCacheManager.getLyricOffsetMs(song.songMid))
+                            deliverOffsetIfCurrent(song.songMid, calibratedOffset)
+                        } else {
+                            deliverOffsetIfCurrent(song.songMid, LyricCacheManager.getLyricOffsetMs(song.songMid))
                         }
                     } else {
                         val onlineLyrics =
@@ -144,9 +137,8 @@ class PlaybackLyricsCoordinator(
                         if (currentSongProvider()?.songMid == song.songMid && onlineLyrics.isNotEmpty()) {
                             val current = LyricCacheManager.getLyrics(song.songMid).orEmpty()
                             if (current.isEmpty() || LyricCacheManager.isBetterQuality(onlineLyrics, current)) {
-                                onLyricsUpdated(onlineLyrics)
                                 LyricCacheManager.saveLyrics(song.songMid, onlineLyrics)
-                                onLyricsLoadedBroadcast(song to onlineLyrics)
+                                deliverLyricsIfCurrent(song, onlineLyrics)
                             }
                         }
                     }
@@ -209,6 +201,40 @@ class PlaybackLyricsCoordinator(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w("MelodistPlayback", "Error prefetching lyrics for ${song.name}", e)
+        }
+    }
+
+    private suspend fun deliverLyricsIfCurrent(
+        song: Song,
+        lyrics: List<LyricLine>,
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            if (currentSongProvider()?.songMid == song.songMid) {
+                onLyricsUpdated(lyrics)
+                onLyricsLoadedBroadcast(song to lyrics)
+            }
+        }
+    }
+
+    private suspend fun deliverSongMetadataIfCurrent(
+        songMid: String,
+        updatedSong: Song,
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            if (currentSongProvider()?.songMid == songMid) {
+                onSongMetadataUpdated(updatedSong)
+            }
+        }
+    }
+
+    private suspend fun deliverOffsetIfCurrent(
+        songMid: String,
+        offsetMs: Long,
+    ) {
+        withContext(Dispatchers.Main.immediate) {
+            if (currentSongProvider()?.songMid == songMid) {
+                onOffsetCalibrated(offsetMs)
+            }
         }
     }
 

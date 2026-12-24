@@ -128,8 +128,12 @@ object PlaybackMediaLoader {
                 )
             }
             val completedDownload =
-                org.melodist.data.download.DownloadManager
-                    .getCompletedDownload(song.songMid)
+                if (forceTrial) {
+                    null
+                } else {
+                    org.melodist.data.download.DownloadManager
+                        .getCompletedDownload(song.songMid)
+                }
             if (completedDownload != null) {
                 val (downloadFile, downloadTier) = completedDownload
                 if (downloadFile.name.endsWith(".flac", ignoreCase = true) && !AudioCodecDetector.isFlacSupported) {
@@ -251,7 +255,10 @@ object PlaybackMediaLoader {
                     )
                 } else {
                     val cachedInfo =
-                        if (!forceTrial && prefetchedUrlInfo?.first == song.songMid) {
+                        if (!forceTrial &&
+                            prefetchedUrlInfo?.first == song.songMid &&
+                            prefetchedUrlInfo.second.tier == targetTier
+                        ) {
                             val candidate = prefetchedUrlInfo.second
                             val isFresh = candidate.expiresAtMs <= 0L || System.currentTimeMillis() < candidate.expiresAtMs
                             if (isFresh) candidate else null

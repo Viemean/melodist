@@ -84,6 +84,7 @@ interface PlaybackEventListener {
 object PlaybackManager {
     var playbackInterceptor: PlaybackInterceptor? = null
     var onCustomStreamEndedInterceptor: (() -> Boolean)? = null
+    var onPlayerInstanceChanged: ((ExoPlayer) -> Unit)? = null
     private val playbackEventListeners = java.util.concurrent.CopyOnWriteArrayList<PlaybackEventListener>()
 
     fun addPlaybackEventListener(listener: PlaybackEventListener) {
@@ -155,6 +156,12 @@ object PlaybackManager {
                 playSong(song, forceTier = forceTier, seekToMs = seekToMs, isQueueAdvance = true)
             },
             onStopPlaybackRequest = {
+                playJob?.cancel()
+                retryJob?.cancel()
+                switchQualityJob?.cancel()
+                _isSwitchingQuality.value = false
+                _isLoading.value = false
+                _isTransitioning.value = false
                 progressTracker.flushActivePlaybackSession()
                 exoPlayer?.stop()
                 exoPlayer?.clearMediaItems()
@@ -549,7 +556,7 @@ object PlaybackManager {
             setCurrentTier = { _currentTier.value = it },
             getCurrentPositionMs = { _currentPositionMs.value },
             getDurationMs = { _durationMs.value },
-            setDurationMs = { _durationMs.value = it },
+            setDurationMs = { dur -> _durationMs.value = resolveEffectiveDurationMs(dur) },
             setIsPlaying = { _isPlaying.value = it },
             setIsLoading = { _isLoading.value = it },
             setIsTransitioning = { _isTransitioning.value = it },
@@ -582,8 +589,9 @@ object PlaybackManager {
             getContext = { appContext },
             usbRouter = usbRouter,
             playerListener = playerEventBridge.listener,
-            onPlayerCreated = {
+            onPlayerCreated = { newPlayer ->
                 progressTracker.start()
+                onPlayerInstanceChanged?.invoke(newPlayer)
             },
         )
 
@@ -620,7 +628,7 @@ object PlaybackManager {
             getDurationMs = { _durationMs.value },
             isSongFavorite = { mid -> isSongFavorite(mid) },
             onPositionUpdated = { pos -> _currentPositionMs.value = pos },
-            onDurationUpdated = { dur -> _durationMs.value = dur },
+            onDurationUpdated = { dur -> _durationMs.value = resolveEffectiveDurationMs(dur) },
             onBufferedPositionUpdated = { buf -> _bufferedPositionMs.value = maxOf(_bufferedPositionMs.value, buf) },
             onFileCacheFractionUpdated = { frac -> _fileCacheFraction.value = frac },
             onTrackFromCacheConfirmed = { _isCurrentTrackFromCache.value = true },
@@ -1826,11 +1834,13 @@ object PlaybackManager {
         val isPlayerValid = exoPlayer?.currentMediaItem != null
 
         // 保持当前音频流，后台预加载新音质
+        playJob?.cancel()
         switchQualityJob?.cancel()
         _isSwitchingQuality.value = true
 
         switchQualityJob =
             scope.launch {
+                var handedOffToPlayer = false
                 try {
                     val isTargetFullyCached = MediaCacheManager.isSongTierFullyCached(current.songMid, effectiveTier)
                     val playUrlInfo =
@@ -1884,6 +1894,7 @@ object PlaybackManager {
                             player.setMediaItem(mediaItem)
                         }
                         _bufferedPositionMs.value = livePositionMs
+                        handedOffToPlayer = true
                         player.prepare()
                         if (isPlayerPlaying || player.playWhenReady) {
                             player.play()
@@ -1906,8 +1917,11 @@ object PlaybackManager {
                     }
                 } catch (e: Exception) {
                     if (e is kotlinx.coroutines.CancellationException) throw e
-                    _isSwitchingQuality.value = false
                     Log.e("MelodistPlayback", "Unexpected error during seamless quality switch to $effectiveTier", e)
+                } finally {
+                    if (!handedOffToPlayer) {
+                        _isSwitchingQuality.value = false
+                    }
                 }
             }
     }
@@ -2030,6 +2044,15 @@ object PlaybackManager {
         }
     }
 
+    private fun resolveEffectiveDurationMs(playerDurationMs: Long): Long {
+        val current = _currentSong.value ?: return playerDurationMs.coerceAtLeast(0L)
+        if (policyCoordinator.isTrialActive(current)) {
+            val policyDuration = policyCoordinator.resolveDurationMs(current)
+            return if (playerDurationMs > 0L) minOf(playerDurationMs, policyDuration) else policyDuration
+        }
+        return playerDurationMs.coerceAtLeast(0L)
+    }
+
     /**
      * 释放底层 ExoPlayer 播放器管线、注销硬件音频监听并取消活跃协程任务。
      */
@@ -2040,6 +2063,13 @@ object PlaybackManager {
         savePlaybackState()
         progressTracker.stop()
         playJob?.cancel()
+        retryJob?.cancel()
+        switchQualityJob?.cancel()
+        deferredEngineInitJob?.cancel()
+        loudnessObserverJob?.cancel()
+        audioFocusObserverJob?.cancel()
+        qualityCoordinator.cancel()
+        lyricsCoordinator.cancel()
         preloadCoordinator.release()
         playerPipeline.release()
         _isPlaying.value = false

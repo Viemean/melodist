@@ -140,4 +140,59 @@ class PlaybackQueuePrefetchTest {
         assertTrue(snapshot.hasNext)
         assertTrue(snapshot.hasPrevious)
     }
+
+    @Test
+    fun `discards stale paginated results when pagination source changes mid-load`() =
+        runBlocking {
+            val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
+            val queueManager =
+                PlaybackQueueManager(
+                    scope = scope,
+                    apiService = MusicApiService(),
+                    onStateChanged = {},
+                    onPlaySongRequest = { _, _, _ -> },
+                    onStopPlaybackRequest = {},
+                )
+
+            val slowOldSource =
+                object : QueuePaginationSource {
+                    override val hasMore: Boolean = true
+                    override var isLoadingMore: Boolean = false
+
+                    override suspend fun loadMore(): List<Song> {
+                        // Simulate switching playlist while loadMore is in flight
+                        queueManager.setPlaylist(
+                            songs = listOf(createDummySong("new_playlist_1")),
+                            startIndex = 0,
+                            paginationSource = null,
+                        )
+                        return listOf(createDummySong("stale_old_page_1"))
+                    }
+                }
+
+            // Use 5 songs with startIndex=0 so setPlaylist does not auto-trigger prefetch before loadMoreForQueue()
+            queueManager.setPlaylist(
+                songs =
+                    listOf(
+                        createDummySong("old_1"),
+                        createDummySong("old_2"),
+                        createDummySong("old_3"),
+                        createDummySong("old_4"),
+                        createDummySong("old_5"),
+                    ),
+                startIndex = 0,
+                paginationSource = slowOldSource,
+            )
+
+            val loaded = queueManager.loadMoreForQueue()
+            assertFalse(loaded)
+            assertEquals(listOf("new_playlist_1"), queueManager.playlist.value.map { it.songMid })
+        }
+
+    @Test
+    fun `shuffle queue restore ignores empty totalCount without crashing`() {
+        val shuffle = ShuffleQueueManager()
+        shuffle.restore("not_a_number", 0, 0)
+        assertTrue(shuffle.shuffledIndices.isEmpty())
+    }
 }

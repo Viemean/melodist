@@ -18,6 +18,7 @@ class ResilientFlacExtractor(
     private val delegate: Extractor = FlacExtractor(),
 ) : Extractor {
     private var pendingSeekResync = false
+    private var consecutiveResyncCount = 0
 
     override fun sniff(input: ExtractorInput): Boolean = delegate.sniff(input)
 
@@ -35,16 +36,28 @@ class ResilientFlacExtractor(
         }
 
         try {
-            return delegate.read(input, seekPosition)
+            val result = delegate.read(input, seekPosition)
+            consecutiveResyncCount = 0
+            return result
         } catch (e: Exception) {
             if (e is ParserException) {
                 val len = input.length
                 val pos = input.position
 
-                if (len > 0L && (pos >= len - 65536L || pos.toFloat() / len >= 0.95f)) {
+                val isNearEnd =
+                    len > 0L &&
+                        pos > 0L &&
+                        ((len > TAIL_TOLERANCE_BYTES && pos >= len - TAIL_TOLERANCE_BYTES) || pos.toFloat() / len >= 0.95f)
+                if (isNearEnd) {
                     Log.i(TAG, "Tolerating trailing malformed frame at position $pos of $len; ending stream")
                     return Extractor.RESULT_END_OF_INPUT
                 }
+
+                if (consecutiveResyncCount >= MAX_CONSECUTIVE_RESYNCS) {
+                    Log.w(TAG, "Exceeded max consecutive FLAC resync attempts ($MAX_CONSECUTIVE_RESYNCS) at pos=$pos")
+                    throw e
+                }
+                consecutiveResyncCount++
 
                 try {
                     input.skipFully(1)
@@ -72,6 +85,7 @@ class ResilientFlacExtractor(
     ) {
         delegate.seek(position, timeUs)
         pendingSeekResync = timeUs > 0L
+        consecutiveResyncCount = 0
     }
 
     override fun release() {
@@ -122,5 +136,7 @@ class ResilientFlacExtractor(
 
     companion object {
         private const val TAG = "ResilientFlacExtractor"
+        private const val TAIL_TOLERANCE_BYTES = 65536L
+        private const val MAX_CONSECUTIVE_RESYNCS = 32
     }
 }

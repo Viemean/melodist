@@ -26,6 +26,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.data.AppSettingsManager
 
 class PlaybackService : MediaSessionService() {
@@ -54,29 +55,42 @@ class PlaybackService : MediaSessionService() {
                                 intent.getParcelableExtra(android.hardware.usb.UsbManager.EXTRA_DEVICE)
                             }
                         if (device != null) {
-                            PlaybackManager.pause()
                             val usbAudio =
                                 org.melodist.playback.usb.UsbAudioDevice
                                     .getInstance(context)
-                            usbAudio.onDeviceDetached(device)
-                            PlaybackManager.onUsbDeviceDisconnected()
-                            PlaybackManager.reloadAudioPipeline(forcePause = true)
+                            val activeDev = usbAudio.activeDevice
+                            val isActiveUsbAudio =
+                                activeDev != null &&
+                                    (activeDev.deviceId == device.deviceId || activeDev.deviceName == device.deviceName)
+                            if (isActiveUsbAudio) {
+                                PlaybackManager.pause()
+                                usbAudio.onDeviceDetached(device)
+                                PlaybackManager.onUsbDeviceDisconnected()
+                                PlaybackManager.reloadAudioPipeline(forcePause = true)
+                            }
                         }
                     }
 
                     android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
-                        val usbAudio =
-                            org.melodist.playback.usb.UsbAudioDevice
-                                .getInstance(context)
-                        val dac = usbAudio.findUsbAudioDevice()
-                        if (dac != null) {
-                            if (usbAudio.hasPermission(dac)) {
-                                usbAudio.openDevice(dac)
-                                PlaybackManager.updateUsbBitPerfectStatus(
-                                    isConnected = true,
-                                    deviceName = dac.productName ?: "USB 音频设备",
-                                )
-                                PlaybackManager.reloadAudioPipeline()
+                        val appCtx = context.applicationContext
+                        serviceScope.launch(Dispatchers.IO) {
+                            val usbAudio =
+                                org.melodist.playback.usb.UsbAudioDevice
+                                    .getInstance(appCtx)
+                            val dac = usbAudio.findUsbAudioDevice()
+                            if (dac != null && usbAudio.hasPermission(dac)) {
+                                val opened = usbAudio.openDevice(dac)
+                                if (opened != null) {
+                                    withContext(Dispatchers.Main) {
+                                        if (usbAudio.isOpened && usbAudio.activeDevice?.deviceId == dac.deviceId) {
+                                            PlaybackManager.updateUsbBitPerfectStatus(
+                                                isConnected = true,
+                                                deviceName = dac.productName ?: "USB 音频设备",
+                                            )
+                                            PlaybackManager.reloadAudioPipeline()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -184,6 +198,12 @@ class PlaybackService : MediaSessionService() {
                 .build()
         mediaSession = session
         addSession(session)
+
+        PlaybackManager.onPlayerInstanceChanged = { newPlayer ->
+            val updatedForwarding = MelodistForwardingPlayer(newPlayer)
+            forwardingPlayer = updatedForwarding
+            mediaSession?.setPlayer(updatedForwarding)
+        }
 
         serviceScope.launch {
             combine(PlaybackManager.currentSong, PlaybackManager.favoriteSongMids) { song, favs ->
@@ -356,6 +376,7 @@ class PlaybackService : MediaSessionService() {
             unregisterReceiver(usbReceiver)
         } catch (_: Exception) {
         }
+        PlaybackManager.onPlayerInstanceChanged = null
         PlaybackManager.legacyMetadataSyncCallback = null
         PlaybackManager.legacySessionEventCallback = null
         unregisterLegacyMetadataGuard()

@@ -7,6 +7,7 @@ import java.util.concurrent.TimeUnit
 class UsbStreamingThread(
     private val usbStream: UsbAudioStream,
     initiallyPaused: Boolean = false,
+    private val onStreamError: (() -> Unit)? = null,
 ) {
     companion object {
         private const val TAG = "UsbStreamingThread"
@@ -67,6 +68,12 @@ class UsbStreamingThread(
                             } finally {
                                 isWriting = false
                             }
+                            if (running && !usbStream.isAlive) {
+                                Log.w(TAG, "Native USB stream stopped unexpectedly during float write")
+                                running = false
+                                onStreamError?.invoke()
+                                break
+                            }
                         }
 
                         is AudioBuffer.RawBuffer -> {
@@ -75,6 +82,12 @@ class UsbStreamingThread(
                                 usbStream.writeRaw(buf.data, buf.bitDepth)
                             } finally {
                                 isWriting = false
+                            }
+                            if (running && !usbStream.isAlive) {
+                                Log.w(TAG, "Native USB stream stopped unexpectedly during raw write")
+                                running = false
+                                onStreamError?.invoke()
+                                break
                             }
                         }
 

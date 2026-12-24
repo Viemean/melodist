@@ -16,6 +16,7 @@ class UsbAudioStream(
     maxPacketSize: Int,
 ) {
     private val handleLock = ReentrantReadWriteLock()
+    private val ioLock = Any()
 
     @Volatile
     var nativeHandle: Long = 0L
@@ -50,7 +51,10 @@ class UsbAudioStream(
     fun setAltSetting(altSetting: Int): Boolean =
         handleLock.read {
             if (nativeHandle == 0L) return@read false
-            nativeUsbAudioSetAltSetting(nativeHandle, altSetting)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized false
+                nativeUsbAudioSetAltSetting(nativeHandle, altSetting)
+            }
         }
 
     fun setSampleRate(
@@ -59,19 +63,28 @@ class UsbAudioStream(
     ): Boolean =
         handleLock.read {
             if (nativeHandle == 0L) return@read false
-            nativeUsbAudioSetSampleRate(nativeHandle, sampleRateHz, clockSourceId)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized false
+                nativeUsbAudioSetSampleRate(nativeHandle, sampleRateHz, clockSourceId)
+            }
         }
 
     fun start(): Boolean =
         handleLock.read {
             if (nativeHandle == 0L) return@read false
-            nativeUsbAudioStart(nativeHandle)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized false
+                nativeUsbAudioStart(nativeHandle)
+            }
         }
 
     fun write(pcmBuffer: FloatArray) {
         handleLock.read {
             if (nativeHandle == 0L) return@read
-            nativeUsbAudioWrite(nativeHandle, pcmBuffer)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized
+                nativeUsbAudioWrite(nativeHandle, pcmBuffer)
+            }
         }
     }
 
@@ -81,7 +94,10 @@ class UsbAudioStream(
     ) {
         handleLock.read {
             if (nativeHandle == 0L) return@read
-            nativeUsbAudioWriteRaw(nativeHandle, pcmBuffer, inputBitDepth)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized
+                nativeUsbAudioWriteRaw(nativeHandle, pcmBuffer, inputBitDepth)
+            }
         }
     }
 
@@ -93,22 +109,30 @@ class UsbAudioStream(
     }
 
     fun stop() {
-        val handle = nativeHandle
-        if (handle == 0L) return
-        nativeUsbAudioStop(handle)
+        handleLock.read {
+            val handle = nativeHandle
+            if (handle == 0L) return@read
+            nativeUsbAudioStop(handle)
+        }
     }
 
     fun flush() {
         handleLock.read {
             if (nativeHandle == 0L) return@read
-            nativeFlush(nativeHandle)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized
+                nativeFlush(nativeHandle)
+            }
         }
     }
 
     fun drainUrbs(): Int =
         handleLock.read {
             if (nativeHandle == 0L) return@read 0
-            nativeDrainUrbs(nativeHandle)
+            synchronized(ioLock) {
+                if (nativeHandle == 0L) return@synchronized 0
+                nativeDrainUrbs(nativeHandle)
+            }
         }
 
     fun release() {

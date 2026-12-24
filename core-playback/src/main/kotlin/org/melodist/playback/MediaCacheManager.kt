@@ -292,12 +292,7 @@ object MediaCacheManager : MediaCacheExporter {
             val metadata = cache.getContentMetadata(cacheKey)
             val contentLength = ContentMetadata.getContentLength(metadata)
             if (contentLength <= 0L) return false
-            if (cache.isCached(cacheKey, 0L, contentLength)) return true
-            // 尾部容差判定
-            val cachedBytes = cache.getCachedBytes(cacheKey, 0L, contentLength)
-            val isContinuousFromZero = cache.isCached(cacheKey, 0L, cachedBytes)
-            val isTailGapTolerated = (contentLength - cachedBytes) in 1..65536L || (cachedBytes.toFloat() / contentLength >= 0.995f)
-            isContinuousFromZero && isTailGapTolerated
+            cache.isCached(cacheKey, 0L, contentLength)
         } catch (e: Exception) {
             Log.w(TAG, "Failed to inspect full cache status for key: $cacheKey", e)
             false
@@ -327,12 +322,7 @@ object MediaCacheManager : MediaCacheExporter {
             val contentLength = ContentMetadata.getContentLength(metadata)
             if (contentLength > 0L) {
                 val cachedBytes = cache.getCachedBytes(key, 0L, contentLength)
-                val isFullyCached =
-                    cache.isCached(key, 0L, contentLength) ||
-                        (
-                            cache.isCached(key, 0L, cachedBytes) &&
-                                ((contentLength - cachedBytes) in 1..65536L || (cachedBytes.toFloat() / contentLength >= 0.995f))
-                        )
+                val isFullyCached = cache.isCached(key, 0L, contentLength)
                 val fraction = if (isFullyCached) 1f else (cachedBytes.toFloat() / contentLength).coerceIn(0f, 1f)
                 FileCacheProgress(cachedBytes, contentLength, fraction, isFullyCached)
             } else {
@@ -694,22 +684,50 @@ object MediaCacheManager : MediaCacheExporter {
         tier: org.melodist.model.AudioQualityTier? = null,
     ) {
         if (songMid.isBlank()) return
+        if (tier == null || cachedSongTiers[songMid] == tier) {
+            cachedSongTiers.remove(songMid)
+        }
         val cache = simpleCache ?: return
         scope.launch {
-            try {
-                val keysToEvict =
-                    if (tier != null) {
-                        listOf(getCacheKey(songMid, tier))
-                    } else {
-                        cache.keys.filter { it.contains(songMid) }
-                    }
-                for (key in keysToEvict) {
-                    cache.removeResource(key)
-                    Log.i(TAG, "Evicted incomplete cache span for key: $key")
+            evictCacheResourceInternal(cache, songMid, tier)
+        }
+    }
+
+    /**
+     * 同步挂起清理指定曲目的磁盘缓存与内存档位记录，供失败回退路径在重试前等待完成。
+     */
+    suspend fun evictIncompleteCache(
+        songMid: String,
+        tier: org.melodist.model.AudioQualityTier? = null,
+    ) {
+        if (songMid.isBlank()) return
+        if (tier == null || cachedSongTiers[songMid] == tier) {
+            cachedSongTiers.remove(songMid)
+        }
+        val cache = simpleCache ?: return
+        withContext(Dispatchers.IO) {
+            evictCacheResourceInternal(cache, songMid, tier)
+        }
+    }
+
+    private fun evictCacheResourceInternal(
+        cache: SimpleCache,
+        songMid: String,
+        tier: org.melodist.model.AudioQualityTier?,
+    ) {
+        try {
+            val keysToEvict =
+                if (tier != null) {
+                    listOf(getCacheKey(songMid, tier))
+                } else {
+                    cache.keys.filter { it.contains(songMid) }
                 }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to evict incomplete cache for songMid=$songMid", e)
+            for (key in keysToEvict) {
+                cache.removeResource(key)
+                Log.i(TAG, "Evicted incomplete cache span for key: $key")
             }
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to evict incomplete cache for songMid=$songMid", e)
         }
     }
 

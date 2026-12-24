@@ -129,6 +129,81 @@ class ResilientFlacExtractorTest {
         assertEquals(2, callCount)
     }
 
+    @Test
+    fun `does not silently end stream on parser error at offset 0 of small file`() {
+        val data = ByteArray(1024) // <= 64KB with no FLAC sync codes
+        val fakeInput = TestExtractorInput(data)
+        val fakeDelegate =
+            object : Extractor {
+                override fun sniff(input: ExtractorInput): Boolean = true
+
+                override fun init(output: ExtractorOutput) {}
+
+                override fun seek(
+                    position: Long,
+                    timeUs: Long,
+                ) {}
+
+                override fun release() {}
+
+                override fun read(
+                    input: ExtractorInput,
+                    seekPosition: PositionHolder,
+                ): Int = throw ParserException.createForMalformedContainer("Corrupt header", null)
+            }
+
+        val extractor = ResilientFlacExtractor(fakeDelegate)
+        var threw = false
+        try {
+            extractor.read(fakeInput, PositionHolder())
+        } catch (_: ParserException) {
+            threw = true
+        }
+        assertTrue(threw)
+    }
+
+    @Test
+    fun `throws ParserException after exceeding max consecutive resync attempts`() {
+        val data = ByteArray(200_000)
+        for (i in 10_000 until 20_000 step 4) {
+            data[i] = 0xFF.toByte()
+            data[i + 1] = 0xF8.toByte()
+        }
+        val fakeInput = TestExtractorInput(data)
+        fakeInput.skipFully(10_000)
+
+        val fakeDelegate =
+            object : Extractor {
+                override fun sniff(input: ExtractorInput): Boolean = true
+
+                override fun init(output: ExtractorOutput) {}
+
+                override fun seek(
+                    position: Long,
+                    timeUs: Long,
+                ) {}
+
+                override fun release() {}
+
+                override fun read(
+                    input: ExtractorInput,
+                    seekPosition: PositionHolder,
+                ): Int = throw ParserException.createForMalformedContainer("Repeated bad sync", null)
+            }
+
+        val extractor = ResilientFlacExtractor(fakeDelegate)
+        var threw = false
+        repeat(40) {
+            if (threw) return@repeat
+            try {
+                extractor.read(fakeInput, PositionHolder())
+            } catch (_: ParserException) {
+                threw = true
+            }
+        }
+        assertTrue(threw)
+    }
+
     private class TestExtractorInput(
         private val data: ByteArray,
     ) : ExtractorInput {

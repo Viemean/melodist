@@ -37,20 +37,18 @@ class PlaybackExoPlayerPipeline(
         }
 
     fun buildExoPlayer(context: Context): ExoPlayer =
-        PlaybackEngineFactory
-            .buildExoPlayer(
-                context = context,
-                listener = playerListener,
-                analyticsListener = analyticsListener,
-            ).also {
-                updateUsbExclusiveRouting()
-            }
+        PlaybackEngineFactory.buildExoPlayer(
+            context = context,
+            listener = playerListener,
+            analyticsListener = analyticsListener,
+        )
 
     fun getOrCreatePlayer(context: Context): ExoPlayer =
         exoPlayer ?: synchronized(this) {
             exoPlayer ?: buildExoPlayer(context).also {
                 exoPlayer = it
                 onPlayerCreated(it)
+                updateUsbExclusiveRouting()
             }
         }
 
@@ -61,8 +59,9 @@ class PlaybackExoPlayerPipeline(
         val wasPlaying = p?.isPlaying == true
         val item = p?.currentMediaItem
 
+        exoPlayer = null
         p?.release()
-        exoPlayer =
+        val newPlayer =
             buildExoPlayer(context).apply {
                 if (restoreMediaItem && item != null) {
                     setMediaItem(item, pos)
@@ -72,7 +71,8 @@ class PlaybackExoPlayerPipeline(
                     }
                 }
             }
-        onPlayerCreated(exoPlayer!!)
+        exoPlayer = newPlayer
+        onPlayerCreated(newPlayer)
         updateUsbExclusiveRouting()
         Log.i("MelodistPlayback", "Player pipeline reset with updated audio configuration (restoreMediaItem=$restoreMediaItem)")
     }
@@ -84,8 +84,8 @@ class PlaybackExoPlayerPipeline(
         val wasPlaying = p?.playWhenReady == true
         val item = p?.currentMediaItem
 
-        p?.release()
         exoPlayer = null
+        p?.release()
 
         try {
             usbAudioDevice.closeDevice()
@@ -93,7 +93,7 @@ class PlaybackExoPlayerPipeline(
             Log.w("MelodistPlayback", "Failed to close USB device during pipeline reset", e)
         }
 
-        exoPlayer =
+        val newPlayer =
             buildExoPlayer(context).apply {
                 if (item != null) {
                     setMediaItem(item, pos)
@@ -103,7 +103,8 @@ class PlaybackExoPlayerPipeline(
                     }
                 }
             }
-        onPlayerCreated(exoPlayer!!)
+        exoPlayer = newPlayer
+        onPlayerCreated(newPlayer)
         updateUsbExclusiveRouting()
         Log.i("MelodistPlayback", "Player pipeline reset with device cleanup complete (wasPlaying=$wasPlaying)")
     }

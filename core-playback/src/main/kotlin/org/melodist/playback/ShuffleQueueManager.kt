@@ -11,20 +11,25 @@ class ShuffleQueueManager(
     private val random: Random = Random.Default,
 ) {
     private val _shuffledIndices = mutableListOf<Int>()
-    val shuffledIndices: List<Int> get() = _shuffledIndices
+    val shuffledIndices: List<Int>
+        @Synchronized get() = _shuffledIndices.toList()
 
     private var _pointer: Int = 0
-    val pointer: Int get() = _pointer
+    val pointer: Int
+        @Synchronized get() = _pointer
 
-    val isNearEnd: Boolean get() = _shuffledIndices.isNotEmpty() && _pointer >= _shuffledIndices.size - 3
-    val isAtEnd: Boolean get() = _shuffledIndices.isNotEmpty() && _pointer >= _shuffledIndices.size - 1
+    val isNearEnd: Boolean
+        @Synchronized get() = _shuffledIndices.isNotEmpty() && _pointer >= _shuffledIndices.size - 3
+    val isAtEnd: Boolean
+        @Synchronized get() = _shuffledIndices.isNotEmpty() && _pointer >= _shuffledIndices.size - 1
 
     val currentOriginalIndex: Int?
-        get() = _shuffledIndices.getOrNull(_pointer)
+        @Synchronized get() = _shuffledIndices.getOrNull(_pointer)
 
     /**
      * 获取当前已播及下一首预告的索引切片（截取至 pointer + 2）
      */
+    @Synchronized
     fun getVisibleIndices(): List<Int> {
         if (_shuffledIndices.isEmpty()) return emptyList()
         val takeCount = (_pointer + 2).coerceAtMost(_shuffledIndices.size)
@@ -34,6 +39,7 @@ class ShuffleQueueManager(
     /**
      * 以当前播放歌曲为首项，生成一个完整的洗牌队列
      */
+    @Synchronized
     fun reset(
         totalCount: Int,
         currentOriginalIndex: Int = 0,
@@ -69,6 +75,7 @@ class ShuffleQueueManager(
     /**
      * 切换至下一首曲目
      */
+    @Synchronized
     fun next(songs: List<Song> = emptyList()): Int {
         if (_shuffledIndices.isEmpty()) return -1
         if (_shuffledIndices.size == 1) return _shuffledIndices[0]
@@ -88,6 +95,7 @@ class ShuffleQueueManager(
     /**
      * 切上一首：精确回溯刚才播放过的歌曲
      */
+    @Synchronized
     fun previous(): Int {
         if (_shuffledIndices.isEmpty()) return -1
         if (_shuffledIndices.size == 1) return _shuffledIndices[0]
@@ -102,6 +110,7 @@ class ShuffleQueueManager(
     /**
      * 预览下一首索引，不推进指针
      */
+    @Synchronized
     fun peekNext(): Int? {
         if (_shuffledIndices.isEmpty()) return null
         if (_shuffledIndices.size == 1) return _shuffledIndices[0]
@@ -112,6 +121,7 @@ class ShuffleQueueManager(
     /**
      * 预览上一首索引，不推进指针
      */
+    @Synchronized
     fun peekPrevious(): Int? {
         if (_shuffledIndices.isEmpty()) return null
         if (_shuffledIndices.size == 1) return _shuffledIndices[0]
@@ -122,6 +132,7 @@ class ShuffleQueueManager(
     /**
      * 将新追加的歌曲索引打乱后拼接至洗牌队列尾部，保持已有播放历史与指针。
      */
+    @Synchronized
     fun appendItems(
         oldSize: Int,
         newSize: Int,
@@ -148,6 +159,7 @@ class ShuffleQueueManager(
     /**
      * 用户手动在列表中点播某首歌曲时，同步洗牌队列指针
      */
+    @Synchronized
     fun syncTo(
         originalIndex: Int,
         totalCount: Int,
@@ -168,6 +180,7 @@ class ShuffleQueueManager(
     /**
      * 将指定原始索引的歌曲提升至当前指针后一位，确保下一首必然播放该曲目
      */
+    @Synchronized
     fun promoteToNext(originalIndex: Int) {
         if (_shuffledIndices.size <= 1) return
         val existingIndex = _shuffledIndices.indexOf(originalIndex)
@@ -184,17 +197,19 @@ class ShuffleQueueManager(
     /**
      * 序列化状态
      */
+    @Synchronized
     fun serialize(): String = _shuffledIndices.joinToString(",")
 
     /**
      * 反序列化状态
      */
+    @Synchronized
     fun restore(
         serialized: String?,
         restoredPointer: Int,
         totalCount: Int,
     ) {
-        if (serialized.isNullOrBlank()) return
+        if (totalCount <= 0 || serialized.isNullOrBlank()) return
         try {
             val list = serialized.split(",").mapNotNull { it.trim().toIntOrNull() }
             if (list.size == totalCount && list.toSet().size == totalCount) {

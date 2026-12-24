@@ -88,4 +88,37 @@ class PlaybackMediaLoaderTest {
             val failure = result as PlaybackTargetResult.Failure
             assertEquals(false, failure.allowRetry)
         }
+
+    @Test
+    fun `resolveTarget ignores prefetchedUrlInfo when cached tier mismatches targetTier`() =
+        runBlocking {
+            val song =
+                Song(
+                    songId = 3L,
+                    songMid = "online_mismatch_mid",
+                    name = "Online Song",
+                    singer = "Artist",
+                    isUnavailable = true,
+                )
+            val mismatchedPrefetch =
+                song.songMid to
+                    org.melodist.api.QualityResult(
+                        url = "https://example.com/hq.mp3",
+                        tier = AudioQualityTier.HQ,
+                        badge = "HQ",
+                    )
+
+            val result =
+                PlaybackMediaLoader.resolveTarget(
+                    context = null,
+                    song = song,
+                    targetTier = AudioQualityTier.HiRes,
+                    apiService = fakeApiService,
+                    isSongFavorite = { false },
+                    prefetchedUrlInfo = mismatchedPrefetch,
+                )
+
+            // Because prefetched HQ tier mismatches requested HiRes tier, it must fall through to unavailable check
+            assertTrue(result is PlaybackTargetResult.Failure)
+        }
 }

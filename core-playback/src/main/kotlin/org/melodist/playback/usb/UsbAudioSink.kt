@@ -15,6 +15,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import org.melodist.playback.AntiClippingSurroundDownmixer
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicLong
 
 @OptIn(UnstableApi::class)
 class UsbAudioSink(
@@ -30,8 +31,10 @@ class UsbAudioSink(
     @Volatile
     private var usbStreamingThread: UsbStreamingThread? = null
     private var volumeObserver: android.database.ContentObserver? = null
-    private val detachedListener: () -> Unit = { tearDownUsbPipeline() }
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val detachedListener: () -> Unit = { onUsbDeviceDetached() }
     private val volumeControlListener: (Boolean) -> Unit = { updateUsbVolume() }
+    private val detachGeneration = AtomicLong(0L)
     private val silentHeartbeat = SilentAudioTrackHeartbeat(context)
     private val downmixEngine = AntiClippingSurroundDownmixer.SpatialDownmixEngine()
 
@@ -50,7 +53,15 @@ class UsbAudioSink(
     private var currentEncoding: Int = 0
     private var currentSourceBitDepth: Int = 16
     private var handleBufferCallCount = 0L
+
+    @Volatile
     private var isMutedOnDetached = false
+
+    @Volatile
+    private var pendingDelegateResetOnDetach = false
+
+    @Volatile
+    private var usbStreamFailed = false
 
     private val usbAudioDevice: UsbAudioDevice by lazy {
         UsbAudioDevice.getInstance(context)
@@ -61,7 +72,7 @@ class UsbAudioSink(
         org.melodist.data.AppSettingsManager.onUsbVolumeControlChangedListener = volumeControlListener
         try {
             val observer =
-                object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                object : android.database.ContentObserver(mainHandler) {
                     override fun onChange(selfChange: Boolean) {
                         super.onChange(selfChange)
                         updateUsbVolume()
@@ -80,6 +91,8 @@ class UsbAudioSink(
 
     override fun configure(audioSinkConfig: AudioSink.AudioSinkConfig) {
         isMutedOnDetached = false
+        pendingDelegateResetOnDetach = false
+        usbStreamFailed = false
         isEndOfStreamHandled = false
         basePresentationTimeUs = C.TIME_UNSET
         startFramesWritten = 0L
@@ -93,10 +106,10 @@ class UsbAudioSink(
             if (device != null && usbAudioDevice.hasPermission(device)) {
                 configureUsbBitPerfect(sampleRate, channelCount, pcmEncoding)
             } else {
-                tearDownUsbPipeline()
+                tearDownUsbPipeline(isReleasing = false, isDeviceDetached = false)
             }
         } else {
-            tearDownUsbPipeline()
+            tearDownUsbPipeline(isReleasing = false, isDeviceDetached = false)
         }
 
         super.configure(audioSinkConfig)
@@ -115,6 +128,7 @@ class UsbAudioSink(
         if (sampleRate <= 0 || channelCount <= 0) return
 
         if (usbAudioStream != null &&
+            usbAudioStream?.isAlive == true &&
             currentSampleRate == sampleRate &&
             currentChannels == 2 &&
             inputChannels == channelCount &&
@@ -123,8 +137,9 @@ class UsbAudioSink(
             return
         }
 
-        tearDownUsbPipeline()
+        tearDownUsbPipeline(isReleasing = false, isDeviceDetached = false)
 
+        val generation = detachGeneration.get()
         val device = usbAudioDevice.findUsbAudioDevice() ?: return
         val info = usbAudioDevice.openDevice(device) ?: return
 
@@ -139,23 +154,28 @@ class UsbAudioSink(
 
         // Match the optimal alt setting and hardware bit depth on the DAC
         val (targetAlt, dacBitDepth) = usbAudioDevice.findAltSettingForBitDepth(sourceBitDepth)
+        val altEndpoints = usbAudioDevice.getEndpointInfoForAltSetting(targetAlt)
+        val epOut = altEndpoints?.first ?: info.endpointOutAddress
+        val epFb = altEndpoints?.second ?: info.endpointFeedbackAddress
+        val maxPkt = altEndpoints?.third ?: info.maxPacketSize
 
         Log.i(
             TAG,
             "Opening direct USB audio: ${info.deviceName}, rate=$sampleRate, inputCh=$channelCount, hwCh=2, " +
-                "sourceBitDepth=$sourceBitDepth, dacBitDepth=$dacBitDepth, targetAlt=$targetAlt",
+                "sourceBitDepth=$sourceBitDepth, dacBitDepth=$dacBitDepth, targetAlt=$targetAlt, " +
+                "epOut=0x${epOut.toString(16)}, maxPkt=$maxPkt",
         )
 
         val stream =
             UsbAudioStream(
                 fd = info.fd,
                 interfaceId = info.interfaceId,
-                endpointOut = info.endpointOutAddress,
-                endpointFeedback = info.endpointFeedbackAddress,
+                endpointOut = epOut,
+                endpointFeedback = epFb,
                 sampleRate = sampleRate,
                 channelCount = 2,
                 bitDepth = dacBitDepth,
-                maxPacketSize = info.maxPacketSize,
+                maxPacketSize = maxPkt,
             )
 
         if (!stream.isReady) {
@@ -175,20 +195,40 @@ class UsbAudioSink(
             return
         }
 
+        var abortedByDetach = false
         synchronized(pipelineLock) {
-            usbAudioStream = stream
-            currentSampleRate = sampleRate
-            currentChannels = 2
-            inputChannels = channelCount
-            currentEncoding = pcmEncoding
-            currentSourceBitDepth = sourceBitDepth
-            handleBufferCallCount = 0L
-            downmixEngine.configure(sampleRate)
+            if (detachGeneration.get() != generation) {
+                abortedByDetach = true
+            } else {
+                usbStreamFailed = false
+                usbAudioStream = stream
+                currentSampleRate = sampleRate
+                currentChannels = 2
+                inputChannels = channelCount
+                currentEncoding = pcmEncoding
+                currentSourceBitDepth = sourceBitDepth
+                handleBufferCallCount = 0L
+                downmixEngine.configure(sampleRate)
 
-            usbStreamingThread =
-                UsbStreamingThread(stream, initiallyPaused = !isPlaying).also {
-                    it.start()
-                }
+                usbStreamingThread =
+                    UsbStreamingThread(
+                        usbStream = stream,
+                        initiallyPaused = !isPlaying,
+                        onStreamError = {
+                            isMutedOnDetached = true
+                            usbStreamFailed = true
+                        },
+                    ).also {
+                        it.start()
+                    }
+            }
+        }
+        if (abortedByDetach) {
+            Log.w(TAG, "USB device detached during configureUsbBitPerfect; releasing newly created stream")
+            stream.stop()
+            stream.drainUrbs()
+            stream.release()
+            return
         }
         silentHeartbeat.start()
         if (isPlaying) {
@@ -212,13 +252,21 @@ class UsbAudioSink(
         presentationTimeUs: Long,
         encodedAccessUnitCount: Int,
     ): Boolean {
+        applyPendingDelegateResetIfNeeded()
+        if (usbStreamFailed) {
+            usbStreamFailed = false
+            handleUnexpectedUsbStreamDeath()
+        }
         val thread: UsbStreamingThread?
         val stream: UsbAudioStream?
         synchronized(pipelineLock) {
             thread = usbStreamingThread
             stream = usbAudioStream
         }
-        if (thread == null || stream == null) {
+        if (thread == null || stream == null || !stream.isAlive) {
+            if (stream != null && !stream.isAlive) {
+                handleUnexpectedUsbStreamDeath()
+            }
             if (isMutedOnDetached) {
                 buffer.position(buffer.limit())
                 return true
@@ -328,6 +376,7 @@ class UsbAudioSink(
     }
 
     override fun play() {
+        applyPendingDelegateResetIfNeeded()
         isMutedOnDetached = false
         isPlaying = true
         delegate.play()
@@ -344,6 +393,7 @@ class UsbAudioSink(
     }
 
     override fun pause() {
+        applyPendingDelegateResetIfNeeded()
         isPlaying = false
         delegate.pause()
         silentHeartbeat.pause()
@@ -357,24 +407,28 @@ class UsbAudioSink(
     }
 
     override fun flush() {
-        isPlaying = false
+        applyPendingDelegateResetIfNeeded()
         isEndOfStreamHandled = false
         basePresentationTimeUs = C.TIME_UNSET
         startFramesWritten = 0L
         downmixEngine.reset()
         delegate.flush()
-        silentHeartbeat.pause()
+        if (!isPlaying) {
+            silentHeartbeat.pause()
+        }
         usbStreamingThread?.flush()
         usbAudioStream?.flush()
     }
 
     override fun reset() {
+        pendingDelegateResetOnDetach = false
+        isPlaying = false
         isEndOfStreamHandled = false
         basePresentationTimeUs = C.TIME_UNSET
         startFramesWritten = 0L
         downmixEngine.reset()
         delegate.reset()
-        tearDownUsbPipeline()
+        tearDownUsbPipeline(isReleasing = false, isDeviceDetached = false)
     }
 
     override fun release() {
@@ -396,7 +450,44 @@ class UsbAudioSink(
         super.release()
     }
 
-    private fun tearDownUsbPipeline(isReleasing: Boolean = false) {
+    private fun handleUnexpectedUsbStreamDeath() {
+        Log.w(TAG, "Active USB stream died unexpectedly; muting delegate and pausing playback")
+        tearDownUsbPipeline(isReleasing = false, isDeviceDetached = true)
+        mainHandler.post {
+            org.melodist.playback.PlaybackManager
+                .pause()
+        }
+    }
+
+    /**
+     * Called from USB BroadcastReceiver (Main thread): tears down ONLY the native USB pipeline
+     * and defers delegate [DefaultAudioSink] mutations to ExoPlayer's playback thread.
+     */
+    private fun onUsbDeviceDetached() {
+        detachGeneration.incrementAndGet()
+        val hadUsbPipeline = tearDownUsbNativePipelineOnly()
+        if (hadUsbPipeline) {
+            isMutedOnDetached = true
+            pendingDelegateResetOnDetach = true
+        }
+        val device = usbAudioDevice.findUsbAudioDevice()
+        val hasPerm = device != null && usbAudioDevice.hasPermission(device)
+        org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
+            isConnected = hasPerm,
+            deviceName = if (hasPerm) device.productName else null,
+            isStreaming = false,
+        )
+    }
+
+    private fun applyPendingDelegateResetIfNeeded() {
+        if (!pendingDelegateResetOnDetach) return
+        pendingDelegateResetOnDetach = false
+        clearDelegateDevice()
+        delegate.flush()
+        delegate.pause()
+    }
+
+    private fun tearDownUsbNativePipelineOnly(): Boolean {
         val threadToStop: UsbStreamingThread?
         val streamToRelease: UsbAudioStream?
         val hadUsbPipeline: Boolean
@@ -407,6 +498,7 @@ class UsbAudioSink(
             usbStreamingThread = null
             usbAudioStream = null
             isPlaying = false
+            usbStreamFailed = false
             basePresentationTimeUs = C.TIME_UNSET
             startFramesWritten = 0L
             currentSampleRate = 0
@@ -422,12 +514,20 @@ class UsbAudioSink(
             stream.drainUrbs()
             stream.release()
         }
+        return hadUsbPipeline
+    }
+
+    private fun tearDownUsbPipeline(
+        isReleasing: Boolean = false,
+        isDeviceDetached: Boolean = false,
+    ) {
+        val hadUsbPipeline = tearDownUsbNativePipelineOnly()
 
         if (isReleasing) return
 
         clearDelegateDevice()
         delegate.flush()
-        if (hadUsbPipeline) {
+        if (isDeviceDetached && hadUsbPipeline) {
             delegate.pause()
             isMutedOnDetached = true
         }

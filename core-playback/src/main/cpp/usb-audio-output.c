@@ -162,12 +162,15 @@ static void freeRing(UsbAudioContext *ctx) {
 // ── USB helpers ─────────────────────────────────────────────────────
 
 static double readFeedback(int fd, int ep) {
-  uint8_t fb[4] = {0};
-  size_t sz =
+  size_t urbSz =
       sizeof(struct usbdevfs_urb) + sizeof(struct usbdevfs_iso_packet_desc);
-  struct usbdevfs_urb *u = (struct usbdevfs_urb *)calloc(1, sz);
-  if (!u)
+  // Allocate URB + 4-byte feedback buffer together on the heap so the kernel
+  // never references stack memory if discard completion is delayed.
+  uint8_t *rawMem = (uint8_t *)calloc(1, urbSz + 4);
+  if (!rawMem)
     return 0;
+  struct usbdevfs_urb *u = (struct usbdevfs_urb *)rawMem;
+  uint8_t *fb = rawMem + urbSz;
   u->type = USBDEVFS_URB_TYPE_ISO;
   u->flags = USBDEVFS_URB_ISO_ASAP;
   u->endpoint = (unsigned char)ep;
@@ -176,15 +179,32 @@ static double readFeedback(int fd, int ep) {
   u->number_of_packets = 1;
   u->iso_frame_desc[0].length = 4;
   if (ioctl(fd, USBDEVFS_SUBMITURB, u) < 0) {
-    free(u);
+    free(rawMem);
     return 0;
   }
   struct usbdevfs_urb *c = NULL;
   usleep(2000);
   if (ioctl(fd, USBDEVFS_REAPURBNDELAY, &c) < 0) {
     ioctl(fd, USBDEVFS_DISCARDURB, u);
-    ioctl(fd, USBDEVFS_REAPURBNDELAY, &c);
-    free(u);
+    bool reaped = false;
+    for (int i = 0; i < 200; i++) {
+      int ret = ioctl(fd, USBDEVFS_REAPURBNDELAY, &c);
+      if (ret == 0 && c == u) {
+        reaped = true;
+        break;
+      }
+      if (ret < 0 && errno != EAGAIN) {
+        reaped = true; // Device gone (ENODEV/ESHUTDOWN), safe to free
+        break;
+      }
+      usleep(100);
+    }
+    if (reaped) {
+      free(rawMem);
+    } else {
+      LOGW("readFeedback: timed out waiting for discarded URB completion; "
+           "skipping free to avoid kernel UAF");
+    }
     return 0;
   }
   double r = 0;
@@ -193,7 +213,7 @@ static double readFeedback(int fd, int ep) {
                    ((uint32_t)fb[2] << 16) | ((uint32_t)fb[3] << 24);
     r = raw / 65536.0;
   }
-  free(u);
+  free(rawMem);
   return r;
 }
 
@@ -411,8 +431,21 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
     ioctl(ctx->fd, USBDEVFS_DISCARDURB, ctx->feedbackUrb);
     struct usbdevfs_urb *c = NULL;
     for (int i = 0; i < 50; i++) {
-      if (ioctl(ctx->fd, USBDEVFS_REAPURBNDELAY, &c) == 0 &&
-          c == ctx->feedbackUrb) {
+      int ret = ioctl(ctx->fd, USBDEVFS_REAPURBNDELAY, &c);
+      if (ret == 0 && c != NULL) {
+        if (c == ctx->feedbackUrb) {
+          break;
+        }
+        // Account for any audio URB that completed before the discarded feedback URB
+        if (ctx->urbsInFlight > 0) {
+          ctx->reapIdx = (ctx->reapIdx + 1) % USB_AUDIO_NUM_URBS;
+          ctx->urbsInFlight--;
+          drained++;
+        }
+        c = NULL;
+        continue;
+      }
+      if (ret < 0 && errno != EAGAIN) {
         break;
       }
       usleep(100);
@@ -494,7 +527,7 @@ void padInt16ToInt32(const uint8_t *src, uint8_t *dst, int numSamples) {
   int32_t *out = (int32_t *)dst;
   const int16_t *in16 = (const int16_t *)src;
   for (int i = 0; i < numSamples; i++)
-    out[i] = (int32_t)in16[i] << 16;
+    out[i] = (int32_t)((uint32_t)(int32_t)in16[i] << 16);
 }
 
 // int32 (24-bit sign-extended from libFLAC) → 32-bit: shift left 8
@@ -502,7 +535,7 @@ void shiftInt32From24(const uint8_t *src, uint8_t *dst, int numSamples) {
   int32_t *out = (int32_t *)dst;
   const int32_t *in32 = (const int32_t *)src;
   for (int i = 0; i < numSamples; i++)
-    out[i] = in32[i] << 8;
+    out[i] = (int32_t)((uint32_t)in32[i] << 8);
 }
 
 // 24-bit packed (3 bytes/sample) → 32-bit: read 3 bytes, sign-extend, shift
@@ -510,11 +543,48 @@ void shiftInt32From24(const uint8_t *src, uint8_t *dst, int numSamples) {
 void padInt24ToInt32(const uint8_t *src, uint8_t *dst, int numSamples) {
   int32_t *out = (int32_t *)dst;
   for (int i = 0; i < numSamples; i++) {
-    int32_t s = (int32_t)src[i * 3] | ((int32_t)src[i * 3 + 1] << 8) |
-                ((int32_t)src[i * 3 + 2] << 16);
-    if (s & 0x800000)
-      s |= (int32_t)0xFF000000; // sign-extend from 24 to 32 bits
-    out[i] = s << 8;            // shift to fill 32-bit range
+    uint32_t s = (uint32_t)src[i * 3] | ((uint32_t)src[i * 3 + 1] << 8) |
+                 ((uint32_t)src[i * 3 + 2] << 16);
+    if (s & 0x800000U)
+      s |= 0xFF000000U; // sign-extend from 24 to 32 bits
+    out[i] = (int32_t)(s << 8); // shift to fill 32-bit range
+  }
+}
+
+// 16-bit → 24-bit packed (3 bytes/sample): zero-pad LSB
+static void padInt16ToInt24(const uint8_t *src, uint8_t *dst, int numSamples) {
+  for (int i = 0; i < numSamples; i++) {
+    dst[i * 3] = 0;
+    dst[i * 3 + 1] = src[i * 2];
+    dst[i * 3 + 2] = src[i * 2 + 1];
+  }
+}
+
+// 24-bit packed → 16-bit: take top 2 bytes
+static void truncateInt24ToInt16(const uint8_t *src, uint8_t *dst,
+                                 int numSamples) {
+  for (int i = 0; i < numSamples; i++) {
+    dst[i * 2] = src[i * 3 + 1];
+    dst[i * 2 + 1] = src[i * 3 + 2];
+  }
+}
+
+// 32-bit → 24-bit packed: take top 3 bytes
+static void truncateInt32ToInt24(const uint8_t *src, uint8_t *dst,
+                                 int numSamples) {
+  for (int i = 0; i < numSamples; i++) {
+    dst[i * 3] = src[i * 4 + 1];
+    dst[i * 3 + 1] = src[i * 4 + 2];
+    dst[i * 3 + 2] = src[i * 4 + 3];
+  }
+}
+
+// 32-bit → 16-bit: take top 2 bytes
+static void truncateInt32ToInt16(const uint8_t *src, uint8_t *dst,
+                                 int numSamples) {
+  for (int i = 0; i < numSamples; i++) {
+    dst[i * 2] = src[i * 4 + 2];
+    dst[i * 2 + 1] = src[i * 4 + 3];
   }
 }
 
@@ -612,6 +682,16 @@ void submitPcmToUrbs(UsbAudioContext *ctx, const uint8_t *pcmData,
       }
     }
 
+    if (urbBytes <= 0 || urbBytes > USB_AUDIO_URB_BUFFER_SIZE) {
+      LOGE("submitPcmToUrbs: urbBytes %d exceeds USB_AUDIO_URB_BUFFER_SIZE %d "
+           "(rate=%d ch=%d bits=%d), stopping stream",
+           urbBytes, USB_AUDIO_URB_BUFFER_SIZE, ctx->sampleRate,
+           ctx->channelCount, ctx->bitDepth);
+      atomic_store(&ctx->running, false);
+      free(mergedBuf);
+      return;
+    }
+
     UrbSlot *slot = &ctx->ring[ctx->submitIdx];
     memcpy(slot->buffer, data + offset, urbBytes);
 
@@ -666,8 +746,8 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioCreate(
   atomic_store(&ctx->running, false);
   ctx->transferBuffer = NULL;
   ctx->transferBufferCapacity = 0;
-  ctx->framesWritten = 0;
-  ctx->volume = 1.0f;
+  atomic_store(&ctx->framesWritten, 0);
+  atomic_store(&ctx->volume, 1.0f);
   ctx->interfaceClaimed = true;
   ctx->submitIdx = 0;
   ctx->reapIdx = 0;
@@ -739,7 +819,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioStart(JNIEnv *env,
   if (!ctx)
     return JNI_FALSE;
   atomic_store(&ctx->running, true);
-  ctx->framesWritten = 0;
+  atomic_store(&ctx->framesWritten, 0);
   ctx->submitIdx = 0;
   ctx->reapIdx = 0;
   ctx->urbsInFlight = 0;
@@ -841,8 +921,9 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWrite(
   }
   (*env)->ReleaseFloatArrayElements(env, pcm, f, JNI_ABORT);
 
-  if (ctx->volume < 0.999f) {
-    float gain = ctx->volume * ctx->volume;
+  float currentVolume = atomic_load(&ctx->volume);
+  if (currentVolume < 0.999f) {
+    float gain = currentVolume * currentVolume;
     if (ctx->bitDepth == 16) {
       applyVolumeInt16((int16_t *)ctx->transferBuffer, totalSamples, gain);
     } else if (ctx->bitDepth == 32) {
@@ -855,7 +936,8 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWrite(
   // Submit converted PCM to USB pipeline (shared with raw path)
   submitPcmToUrbs(ctx, ctx->transferBuffer, totalBytes);
 
-  ctx->framesWritten += totalFrames;
+  int64_t written =
+      atomic_fetch_add(&ctx->framesWritten, totalFrames) + totalFrames;
 
   clock_gettime(CLOCK_MONOTONIC, &writeEnd);
   long writeUs = (writeEnd.tv_sec - writeStart.tv_sec) * 1000000L +
@@ -868,11 +950,10 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWrite(
   }
 
   // Periodic logging (~once per second)
-  if (ctx->framesWritten % ctx->sampleRate < (int64_t)totalFrames) {
+  if (ctx->sampleRate > 0 && written % ctx->sampleRate < (int64_t)totalFrames) {
     LOGI("Write: %lld frames (~%.0f sec) inflight=%d fpmf=%.4f (%.1f Hz)",
-         (long long)ctx->framesWritten,
-         (double)ctx->framesWritten / ctx->sampleRate, ctx->urbsInFlight,
-         ctx->calibratedFpmf, ctx->calibratedFpmf * 8000.0);
+         (long long)written, (double)written / ctx->sampleRate,
+         ctx->urbsInFlight, ctx->calibratedFpmf, ctx->calibratedFpmf * 8000.0);
   }
 }
 
@@ -886,8 +967,8 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioStop(JNIEnv *env,
   if (!ctx)
     return;
   atomic_store(&ctx->running, false);
-  LOGI("Stop: %lld frames, %d URBs in flight", (long long)ctx->framesWritten,
-       ctx->urbsInFlight);
+  LOGI("Stop: %lld frames, %d URBs in flight",
+       (long long)atomic_load(&ctx->framesWritten), ctx->urbsInFlight);
 }
 
 JNIEXPORT void JNICALL
@@ -901,7 +982,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeFlush(JNIEnv *env,
     return;
   ctx->frameAccumulator = 0.0;
   ctx->residualBytes = 0;
-  ctx->framesWritten = 0;
+  atomic_store(&ctx->framesWritten, 0);
   LOGI("Flush: frameAccumulator, residual, and framesWritten reset");
 }
 
@@ -928,7 +1009,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioDestroy(
     return;
   atomic_store(&ctx->running, false);
 
-  if (ctx->urbsInFlight > 0) {
+  if (ctx->urbsInFlight > 0 || ctx->feedbackInFlight) {
     drainAllUrbs(ctx);
   }
 
@@ -936,7 +1017,8 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioDestroy(
   free(ctx->feedbackUrb);
   ctx->feedbackUrb = NULL;
   free(ctx->transferBuffer);
-  LOGI("Destroy: %lld frames total", (long long)ctx->framesWritten);
+  LOGI("Destroy: %lld frames total",
+       (long long)atomic_load(&ctx->framesWritten));
   free(ctx);
 }
 
@@ -960,7 +1042,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeGetFramesWritten(
   UsbAudioContext *ctx = (UsbAudioContext *)(uintptr_t)h;
   if (!ctx)
     return 0;
-  return (jlong)ctx->framesWritten;
+  return (jlong)atomic_load(&ctx->framesWritten);
 }
 
 JNIEXPORT void JNICALL
@@ -975,7 +1057,7 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeSetVolume(
     volume = 0.0f;
   if (volume > 1.0f)
     volume = 1.0f;
-  ctx->volume = volume;
+  atomic_store(&ctx->volume, volume);
 }
 
 JNIEXPORT jint JNICALL
@@ -1028,6 +1110,9 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
     return;
   }
   int totalSamples = inputBytes / inputBps;
+  if (totalSamples <= 0 || ctx->channelCount <= 0 || ctx->bytesPerSample <= 0) {
+    return;
+  }
   int totalFrames = totalSamples / ctx->channelCount;
   int outputBytes = totalSamples * ctx->bytesPerSample;
 
@@ -1050,19 +1135,23 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
   if (!rawData)
     return;
 
-  // Bit-depth matching: pad input to DAC's bit depth (lossless integer ops)
+  // Bit-depth matching: convert input to DAC's bit depth (integer ops only)
   if (inputBitDepth == ctx->bitDepth) {
-    // Same bit depth: zero-copy
-    memcpy(ctx->transferBuffer, rawData, inputBytes);
+    // Copy exact aligned outputBytes (<= inputBytes) to prevent buffer overflow
+    memcpy(ctx->transferBuffer, rawData, outputBytes);
   } else if (inputBitDepth == 16 && ctx->bitDepth == 32) {
     padInt16ToInt32((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
+  } else if (inputBitDepth == 16 && ctx->bitDepth == 24) {
+    padInt16ToInt24((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
   } else if (inputBitDepth == 24 && ctx->bitDepth == 32) {
     // 24-bit packed (3 bytes/sample) → 32-bit: sign-extend + shift left 8
     padInt24ToInt32((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
-  } else if (inputBitDepth == 32 && ctx->bitDepth == 32) {
-    // libFLAC 24-bit → PCM_32BIT (sign-extended): shift left 8 to fill 32-bit
-    // range
-    shiftInt32From24((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
+  } else if (inputBitDepth == 24 && ctx->bitDepth == 16) {
+    truncateInt24ToInt16((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
+  } else if (inputBitDepth == 32 && ctx->bitDepth == 24) {
+    truncateInt32ToInt24((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
+  } else if (inputBitDepth == 32 && ctx->bitDepth == 16) {
+    truncateInt32ToInt16((uint8_t *)rawData, ctx->transferBuffer, totalSamples);
   } else {
     LOGE("WriteRaw: unsupported bit-depth conversion %d → %d", inputBitDepth,
          ctx->bitDepth);
@@ -1072,8 +1161,9 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
 
   (*env)->ReleaseByteArrayElements(env, pcm, rawData, JNI_ABORT);
 
-  if (ctx->volume < 0.999f) {
-    float gain = ctx->volume * ctx->volume;
+  float currentVolume = atomic_load(&ctx->volume);
+  if (currentVolume < 0.999f) {
+    float gain = currentVolume * currentVolume;
     if (ctx->bitDepth == 16) {
       applyVolumeInt16((int16_t *)ctx->transferBuffer, totalSamples, gain);
     } else if (ctx->bitDepth == 32) {
@@ -1086,13 +1176,14 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioWriteRaw(
   // Submit to USB pipeline
   submitPcmToUrbs(ctx, ctx->transferBuffer, outputBytes);
 
-  ctx->framesWritten += totalFrames;
-  if (ctx->framesWritten % ctx->sampleRate < (int64_t)totalFrames) {
+  int64_t written =
+      atomic_fetch_add(&ctx->framesWritten, totalFrames) + totalFrames;
+  if (ctx->sampleRate > 0 && written % ctx->sampleRate < (int64_t)totalFrames) {
     LOGI("WriteRaw: %lld frames (~%.0f sec) inflight=%d inputBits=%d fpmf=%.4f "
          "fb#%lld",
-         (long long)ctx->framesWritten,
-         (double)ctx->framesWritten / ctx->sampleRate, ctx->urbsInFlight,
-         inputBitDepth, ctx->calibratedFpmf, (long long)ctx->feedbackCount);
+         (long long)written, (double)written / ctx->sampleRate,
+         ctx->urbsInFlight, inputBitDepth, ctx->calibratedFpmf,
+         (long long)ctx->feedbackCount);
   }
 }
 

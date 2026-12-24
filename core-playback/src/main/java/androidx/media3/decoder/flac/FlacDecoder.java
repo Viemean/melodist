@@ -59,17 +59,34 @@ public final class FlacDecoder
       throws FlacDecoderException {
     super(new DecoderInputBuffer[numInputBuffers], new SimpleDecoderOutputBuffer[numOutputBuffers]);
     if (initializationData.size() != 1) {
+      super.release();
       throw new FlacDecoderException("Initialization data must be of length 1");
     }
-    decoderJni = new FlacDecoderJni();
-    decoderJni.setData(ByteBuffer.wrap(initializationData.get(0)));
+    FlacDecoderJni jni = null;
     try {
-      streamMetadata = decoderJni.decodeStreamMetadata();
+      jni = new FlacDecoderJni();
+      jni.setData(ByteBuffer.wrap(initializationData.get(0)));
+      streamMetadata = jni.decodeStreamMetadata();
+      decoderJni = jni;
     } catch (ParserException e) {
+      if (jni != null) {
+        jni.release();
+      }
+      super.release();
       throw new FlacDecoderException("Failed to decode StreamInfo", e);
     } catch (IOException e) {
+      if (jni != null) {
+        jni.release();
+      }
+      super.release();
       // Never happens.
       throw new IllegalStateException(e);
+    } catch (Throwable t) {
+      if (jni != null) {
+        jni.release();
+      }
+      super.release();
+      throw t;
     }
 
     int initialInputBufferSize =

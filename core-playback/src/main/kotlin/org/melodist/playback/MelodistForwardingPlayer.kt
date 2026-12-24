@@ -209,38 +209,22 @@ class MelodistForwardingPlayer(
         }
 
     override fun play() {
-        if (isRemoteVirtual || (super.getCurrentMediaItem() == null && PlaybackManager.currentSong.value != null)) {
-            PlaybackManager.togglePlayPause()
-        } else {
-            super.play()
-        }
+        PlaybackManager.play()
     }
 
     override fun pause() {
-        if (isRemoteVirtual) {
-            PlaybackManager.pause()
-        } else {
-            super.pause()
-        }
+        PlaybackManager.pause()
     }
 
     override fun seekTo(positionMs: Long) {
-        if (isRemoteVirtual) {
-            PlaybackManager.seekTo(positionMs)
-        } else {
-            super.seekTo(positionMs)
-        }
+        PlaybackManager.seekTo(positionMs)
     }
 
     override fun seekTo(
         mediaItemIndex: Int,
         positionMs: Long,
     ) {
-        if (isRemoteVirtual) {
-            PlaybackManager.seekTo(positionMs)
-        } else {
-            super.seekTo(mediaItemIndex, positionMs)
-        }
+        PlaybackManager.seekTo(positionMs)
     }
 
     override fun seekToNext() {

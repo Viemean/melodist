@@ -71,8 +71,8 @@ typedef struct UsbAudioContext {
   uint8_t *transferBuffer;
   int32_t transferBufferCapacity;
 
-  int64_t framesWritten;
-  float volume;
+  _Atomic(int64_t) framesWritten;
+  _Atomic(float) volume;
   bool interfaceClaimed;
 
   // ── Ring buffer ─────────────────────────────────────────────

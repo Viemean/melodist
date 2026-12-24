@@ -41,6 +41,8 @@ class UsbAudioDevice private constructor(
     private var claimedInterface: UsbInterface? = null
     private var activeControlInterface: UsbInterface? = null
     private var activeStreamingInterface: UsbInterface? = null
+    private var activePermissionReceiver: BroadcastReceiver? = null
+    private var altEndpointInfoMap: Map<Int, Triple<Int, Int, Int>> = emptyMap()
 
     val isOpened: Boolean get() = connection != null
     val activeDevice: UsbDevice? get() = currentDevice
@@ -140,7 +142,7 @@ class UsbAudioDevice private constructor(
                 context,
                 0,
                 intent,
-                PendingIntent.FLAG_MUTABLE,
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 
         val receiver =
@@ -152,11 +154,21 @@ class UsbAudioDevice private constructor(
                     if (intent.action == context.packageName + ACTION_USB_PERMISSION_SUFFIX) {
                         val granted = intent.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED, false)
                         Log.i(TAG, "USB permission result: granted=$granted for ${device.productName}")
-                        context.unregisterReceiver(this)
+                        unregisterPermissionReceiver(this)
                         callback(granted)
                     }
                 }
             }
+
+        synchronized(deviceLock) {
+            activePermissionReceiver?.let { previous ->
+                try {
+                    context.unregisterReceiver(previous)
+                } catch (_: IllegalArgumentException) {
+                }
+            }
+            activePermissionReceiver = receiver
+        }
 
         val filter = IntentFilter(context.packageName + ACTION_USB_PERMISSION_SUFFIX)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -167,6 +179,25 @@ class UsbAudioDevice private constructor(
 
         usbManager.requestPermission(device, permissionIntent)
         Log.i(TAG, "Permission requested for ${device.productName}")
+    }
+
+    private fun unregisterPermissionReceiver(target: BroadcastReceiver? = null) {
+        val toUnregister =
+            synchronized(deviceLock) {
+                val current = activePermissionReceiver
+                if (target == null || current === target) {
+                    activePermissionReceiver = null
+                    current
+                } else {
+                    target
+                }
+            }
+        if (toUnregister != null) {
+            try {
+                context.unregisterReceiver(toUnregister)
+            } catch (_: IllegalArgumentException) {
+            }
+        }
     }
 
     /** Cached device info from the last successful openDevice() call. */
@@ -199,51 +230,58 @@ class UsbAudioDevice private constructor(
 
             var ownershipTransferred = false
             try {
-                // Find the AudioStreaming interface and its endpoints
+                // Find the playback AudioStreaming interface (must have an ISO OUT endpoint)
                 var streamingInterface: UsbInterface? = null
                 var endpointOut = -1
                 var endpointFeedback = -1
                 var maxPacketSize = 0
                 var altSettingCount = 0
+                val endpointMap = mutableMapOf<Int, Triple<Int, Int, Int>>()
 
-                // Count alternate settings for the streaming interface
                 for (i in 0 until device.interfaceCount) {
                     val iface = device.getInterface(i)
                     if (iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
-                        iface.interfaceSubclass == 2
+                        iface.interfaceSubclass == 2 &&
+                        iface.endpointCount > 0
                     ) {
-                        altSettingCount++
-
-                        // Look for endpoints in non-zero alt settings
-                        if (iface.endpointCount > 0 && streamingInterface == null) {
-                            streamingInterface = iface
-
-                            for (e in 0 until iface.endpointCount) {
-                                val ep = iface.getEndpoint(e)
-                                when {
-                                    // Isochronous OUT endpoint (audio data)
-                                    ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
-                                        ep.direction == UsbConstants.USB_DIR_OUT -> {
-                                        endpointOut = ep.address
-                                        maxPacketSize = ep.maxPacketSize
-                                        Log.i(
-                                            TAG,
-                                            "Found ISO OUT endpoint: address=0x${ep.address.toString(16)}, " +
-                                                "maxPacket=$maxPacketSize, interval=${ep.interval}",
-                                        )
-                                    }
-
-                                    // Isochronous IN endpoint (feedback)
-                                    ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
-                                        ep.direction == UsbConstants.USB_DIR_IN -> {
-                                        endpointFeedback = ep.address
-                                        Log.i(
-                                            TAG,
-                                            "Found ISO IN (feedback) endpoint: address=0x${ep.address.toString(16)}, " +
-                                                "interval=${ep.interval}",
-                                        )
-                                    }
+                        var candidateOut = -1
+                        var candidateFb = -1
+                        var candidateMaxPkt = 0
+                        for (e in 0 until iface.endpointCount) {
+                            val ep = iface.getEndpoint(e)
+                            when {
+                                ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
+                                    ep.direction == UsbConstants.USB_DIR_OUT -> {
+                                    candidateOut = ep.address
+                                    candidateMaxPkt = ep.maxPacketSize
                                 }
+
+                                ep.type == UsbConstants.USB_ENDPOINT_XFER_ISOC &&
+                                    ep.direction == UsbConstants.USB_DIR_IN -> {
+                                    candidateFb = ep.address
+                                }
+                            }
+                        }
+                        if (candidateOut >= 0) {
+                            if (streamingInterface == null) {
+                                streamingInterface = iface
+                                endpointOut = candidateOut
+                                endpointFeedback = candidateFb
+                                maxPacketSize = candidateMaxPkt
+                                Log.i(
+                                    TAG,
+                                    "Found ISO OUT endpoint: iface=${iface.id}, alt=${iface.alternateSetting}, " +
+                                        "address=0x${endpointOut.toString(16)}, maxPacket=$maxPacketSize",
+                                )
+                                if (endpointFeedback >= 0) {
+                                    Log.i(
+                                        TAG,
+                                        "Found ISO IN (feedback) endpoint: address=0x${endpointFeedback.toString(16)}",
+                                    )
+                                }
+                            }
+                            if (iface.id == streamingInterface.id) {
+                                endpointMap[iface.alternateSetting] = Triple(candidateOut, candidateFb, candidateMaxPkt)
                             }
                         }
                     }
@@ -253,6 +291,18 @@ class UsbAudioDevice private constructor(
                     Log.e(TAG, "No suitable AudioStreaming interface/endpoint found")
                     return@synchronized null
                 }
+
+                val targetStreamingId = streamingInterface.id
+                for (i in 0 until device.interfaceCount) {
+                    val iface = device.getInterface(i)
+                    if (iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
+                        iface.interfaceSubclass == 2 &&
+                        iface.id == targetStreamingId
+                    ) {
+                        altSettingCount++
+                    }
+                }
+                altEndpointInfoMap = endpointMap
 
                 // Claim the AudioControl interface (0) with force=true to disconnect kernel driver
                 val controlInterface =
@@ -282,13 +332,15 @@ class UsbAudioDevice private constructor(
                 activeControlInterface = controlInterface
                 activeStreamingInterface = streamingInterface
 
-                // Force alt=0 to stop any streaming left by kernel driver
+                // Force alt=0 on the playback streaming interface to stop any streaming left by kernel driver
                 val zeroAlt =
                     (0 until device.interfaceCount)
                         .map { device.getInterface(it) }
                         .firstOrNull {
                             it.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
-                                it.interfaceSubclass == 2 && it.alternateSetting == 0
+                                it.interfaceSubclass == 2 &&
+                                it.id == targetStreamingId &&
+                                it.alternateSetting == 0
                         }
                 if (zeroAlt != null) {
                     conn.setInterface(zeroAlt)
@@ -325,7 +377,7 @@ class UsbAudioDevice private constructor(
 
                 // Auto-detect Clock Source ID and best alt setting from USB descriptors
                 val clockSourceId = parseClockSourceId(conn)
-                val (bestAlt, bestBits) = parseBestAltSetting(conn)
+                val (bestAlt, bestBits) = parseBestAltSetting(conn, interfaceId)
                 Log.i(
                     TAG,
                     "Auto-detected: clockSourceId=0x${clockSourceId.toString(16)}, " +
@@ -453,7 +505,10 @@ class UsbAudioDevice private constructor(
      *
      * @return Pair(altSetting, bitDepth), or Pair(1, 16) as default.
      */
-    private fun parseBestAltSetting(conn: UsbDeviceConnection): Pair<Int, Int> {
+    private fun parseBestAltSetting(
+        conn: UsbDeviceConnection,
+        targetInterfaceId: Int = -1,
+    ): Pair<Int, Int> {
         val raw = conn.rawDescriptors ?: return Pair(1, 16)
         val altSettings = mutableListOf<Pair<Int, Int>>()
 
@@ -472,10 +527,12 @@ class UsbAudioDevice private constructor(
 
             // Interface descriptor (0x04)
             if (bDescriptorType == 0x04 && bLength >= 9) {
+                val bInterfaceNumber = raw[i + 2].toInt() and 0xFF
                 val bInterfaceClass = raw[i + 5].toInt() and 0xFF
                 val bInterfaceSubClass = raw[i + 6].toInt() and 0xFF
                 val bAlternateSetting = raw[i + 3].toInt() and 0xFF
-                inAudioStreaming = (bInterfaceClass == 1 && bInterfaceSubClass == 2)
+                val matchesTarget = targetInterfaceId < 0 || bInterfaceNumber == targetInterfaceId
+                inAudioStreaming = (bInterfaceClass == 1 && bInterfaceSubClass == 2 && matchesTarget)
                 if (inAudioStreaming) currentAlt = bAlternateSetting
             }
 
@@ -547,11 +604,22 @@ class UsbAudioDevice private constructor(
     }
 
     /**
+     * Returns (endpointOut, endpointFeedback, maxPacketSize) for the given alternate setting
+     * of the active playback streaming interface, if discovered during [openDevice].
+     */
+    fun getEndpointInfoForAltSetting(altSetting: Int): Triple<Int, Int, Int>? =
+        synchronized(deviceLock) {
+            altEndpointInfoMap[altSetting]
+        }
+
+    /**
      * Close the USB device and release all resources.
      */
     fun closeDevice() =
         synchronized(deviceLock) {
+            unregisterPermissionReceiver()
             cachedDeviceInfo = null
+            altEndpointInfoMap = emptyMap()
             val conn = connection
             val fd = conn?.fileDescriptor ?: -1
             val cIfno = activeControlInterface?.id ?: -1
@@ -603,8 +671,12 @@ class UsbAudioDevice private constructor(
      * Handle USB device detachment event.
      */
     fun onDeviceDetached(device: UsbDevice) {
-        val curr = currentDevice
-        if (curr != null && (curr.deviceId == device.deviceId || curr.deviceName == device.deviceName)) {
+        val shouldDetach =
+            synchronized(deviceLock) {
+                val curr = currentDevice
+                curr != null && (curr.deviceId == device.deviceId || curr.deviceName == device.deviceName)
+            }
+        if (shouldDetach) {
             Log.i(TAG, "Current USB audio device detached: ${device.productName}, stopping stream before closing")
             onDeviceDetachedListener?.invoke()
             closeDevice()
@@ -869,11 +941,14 @@ class UsbAudioDevice private constructor(
         val conn = connection ?: return false
         val device = currentDevice ?: return false
 
-        // Find the UsbInterface with the matching alt setting
+        val targetStreamingId = activeStreamingInterface?.id ?: cachedDeviceInfo?.interfaceId ?: -1
+
+        // Find the UsbInterface with the matching playback interface ID and alt setting
         for (i in 0 until device.interfaceCount) {
             val iface = device.getInterface(i)
             if (iface.interfaceClass == UsbConstants.USB_CLASS_AUDIO &&
                 iface.interfaceSubclass == 2 &&
+                (targetStreamingId < 0 || iface.id == targetStreamingId) &&
                 iface.alternateSetting == altSetting
             ) {
                 val result = conn.setInterface(iface)

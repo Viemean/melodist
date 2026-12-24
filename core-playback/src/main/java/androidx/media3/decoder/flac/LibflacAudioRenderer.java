@@ -95,8 +95,12 @@ public final class LibflacAudioRenderer extends DecoderAudioRenderer<FlacDecoder
           Util.getPcmFormat(C.ENCODING_PCM_16BIT, format.channelCount, format.sampleRate);
     } else {
       int streamMetadataOffset = STREAM_MARKER_SIZE + METADATA_BLOCK_HEADER_SIZE;
+      byte[] initData = format.initializationData.get(0);
+      if (initData == null || initData.length < streamMetadataOffset + 34) {
+        return C.FORMAT_UNSUPPORTED_SUBTYPE;
+      }
       FlacStreamMetadata streamMetadata =
-          new FlacStreamMetadata(format.initializationData.get(0), streamMetadataOffset);
+          new FlacStreamMetadata(initData, streamMetadataOffset);
       outputFormat = getOutputFormat(streamMetadata);
     }
     if (!sinkSupportsFormat(outputFormat)) {

@@ -66,6 +66,7 @@ internal class PlaybackPlayerEventBridge(
     private var currentSongRetryCount = 0
     private var consecutiveErrorCount = 0
     private var audioTrackRetryCount = 0
+    private var dummyUriRetryCount = 0
     private var networkRetryCount = 0
     private var isWaitingForNetworkRecovery = false
     private var bufferingStallSinceMs = 0L
@@ -73,6 +74,7 @@ internal class PlaybackPlayerEventBridge(
     fun resetCurrentSongRetries() {
         currentSongRetryCount = 0
         audioTrackRetryCount = 0
+        dummyUriRetryCount = 0
         networkRetryCount = 0
         isWaitingForNetworkRecovery = false
         bufferingStallSinceMs = 0L
@@ -85,6 +87,7 @@ internal class PlaybackPlayerEventBridge(
     fun resetAllRetries() {
         currentSongRetryCount = 0
         audioTrackRetryCount = 0
+        dummyUriRetryCount = 0
         consecutiveErrorCount = 0
         networkRetryCount = 0
         isWaitingForNetworkRecovery = false
@@ -279,10 +282,16 @@ internal class PlaybackPlayerEventBridge(
                 Log.w(TAG, "In listen together room, skip local error auto-advance.")
                 return
             }
-            scope.launch {
-                delay(3000L)
-                onPlayNext()
-            }
+            val failedSongMid = curr?.songMid
+            getRetryJob()?.cancel()
+            val job =
+                scope.launch {
+                    delay(3000L)
+                    if (getCurrentSong()?.songMid == failedSongMid) {
+                        onPlayNext()
+                    }
+                }
+            setRetryJob(job)
         }
     }
 
@@ -405,18 +414,24 @@ internal class PlaybackPlayerEventBridge(
                     audioTrackRetryCount++
                     Log.w(TAG, "AudioTrack/AudioSink error encountered (${error.errorCodeName}). Resetting audio pipeline and retrying...")
                     setErrorMessage("音频驱动重置中，正在重试播放...")
-                    scope.launch {
-                        delay(300L)
-                        onResetPlayerPipeline()
-                        if (current != null) {
-                            val custom = getLastCustomStreamArgs()
-                            if (custom != null && custom.first.songMid == current.songMid) {
-                                onPlayCustomStream(custom.first, custom.second, custom.third, getCurrentPositionMs())
-                            } else {
-                                onPlaySong(current, curTier, getCurrentPositionMs())
+                    getRetryJob()?.cancel()
+                    val job =
+                        scope.launch {
+                            delay(300L)
+                            if (current != null && getCurrentSong()?.songMid != current.songMid) {
+                                return@launch
+                            }
+                            onResetPlayerPipeline()
+                            if (current != null && getCurrentSong()?.songMid == current.songMid) {
+                                val custom = getLastCustomStreamArgs()
+                                if (custom != null && custom.first.songMid == current.songMid) {
+                                    onPlayCustomStream(custom.first, custom.second, custom.third, getCurrentPositionMs())
+                                } else {
+                                    onPlaySong(current, curTier, getCurrentPositionMs())
+                                }
                             }
                         }
-                    }
+                    setRetryJob(job)
                     return
                 }
 
@@ -429,13 +444,19 @@ internal class PlaybackPlayerEventBridge(
                                 ?.uri
                                 ?.host == "cache.melodist.internal"
                         )
-                if (isDummyUriFailure) {
+                if (isDummyUriFailure && dummyUriRetryCount < 1) {
+                    dummyUriRetryCount++
                     Log.w(TAG, "Local cache playback failed for ${current.name}, evicting cache and falling back to network")
-                    MediaCacheManager.evictIncompleteCacheAsync(current.songMid, curTier)
-                    scope.launch {
-                        delay(200L)
-                        onPlaySong(current, curTier, getCurrentPositionMs())
-                    }
+                    getRetryJob()?.cancel()
+                    val job =
+                        scope.launch {
+                            MediaCacheManager.evictIncompleteCache(current.songMid, curTier)
+                            delay(200L)
+                            if (getCurrentSong()?.songMid == current.songMid) {
+                                onPlaySong(current, curTier, getCurrentPositionMs())
+                            }
+                        }
+                    setRetryJob(job)
                     return
                 }
 
@@ -448,10 +469,15 @@ internal class PlaybackPlayerEventBridge(
                     Log.w(TAG, "Playback failed at tier $curTier, falling back to $fallback")
                     qualityCoordinator.recordTierFailureForSong(current.songMid, curTier)
                     setErrorMessage("当前音质播放失败，已自动降级为 ${AudioQualityTier.getBadge(fallback)}")
-                    scope.launch {
-                        delay(500L)
-                        onSwitchTier(fallback, true)
-                    }
+                    getRetryJob()?.cancel()
+                    val job =
+                        scope.launch {
+                            delay(500L)
+                            if (getCurrentSong()?.songMid == current.songMid) {
+                                onSwitchTier(fallback, true)
+                            }
+                        }
+                    setRetryJob(job)
                 } else {
                     handlePlaybackFailure("播放失败: ${error.errorCodeName}")
                 }

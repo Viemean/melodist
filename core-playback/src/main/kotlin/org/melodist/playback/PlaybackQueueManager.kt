@@ -225,7 +225,9 @@ class PlaybackQueueManager(
                 if (idx in _playlist.value.indices) _playlist.value[idx].songMid else null
             }
         val restoredIndex =
-            if (currentSongMid != null) {
+            if (backup.isEmpty()) {
+                -1
+            } else if (currentSongMid != null) {
                 backup.indexOfFirst { it.songMid == currentSongMid }.takeIf { it >= 0 }
                     ?: backupIndexBeforeSimilar.coerceIn(backup.indices)
             } else {
@@ -239,8 +241,8 @@ class PlaybackQueueManager(
         backupPlaylistBeforeSimilar = null
         backupSourceContext = null
         backupPaginationSource = null
-        if (_loopMode.value == PlaybackLoopMode.Shuffle) {
-            shuffleQueue.reset(backup.size, restoredIndex, backup)
+        if (_loopMode.value == PlaybackLoopMode.Shuffle && backup.isNotEmpty()) {
+            shuffleQueue.reset(backup.size, restoredIndex.coerceAtLeast(0), backup)
         }
         onStateChanged()
         return true
@@ -271,7 +273,7 @@ class PlaybackQueueManager(
                 _currentIndex.value >= currentList.size - 3
             }
         if (currentList.isNotEmpty() && isNearEnd) {
-            scope.launch(Dispatchers.IO) {
+            scope.launch {
                 loadMoreForQueue()
             }
         }
@@ -284,10 +286,12 @@ class PlaybackQueueManager(
      */
     suspend fun loadMoreForQueue(): Boolean {
         val source = _paginationSource.value ?: return false
-        if (!source.hasMore || source.isLoadingMore || _isLoadingMoreForQueue.value) return false
-        _isLoadingMoreForQueue.value = true
+        if (!source.hasMore || source.isLoadingMore || !_isLoadingMoreForQueue.compareAndSet(false, true)) return false
         return try {
-            val newSongs = source.loadMore()
+            val newSongs = withContext(Dispatchers.IO) { source.loadMore() }
+            if (_paginationSource.value !== source) {
+                return false
+            }
             if (newSongs.isNotEmpty()) {
                 appendPlaylist(newSongs)
                 true
@@ -531,7 +535,9 @@ class PlaybackQueueManager(
                     val moreSongs = fetchRadioRefillSongs()
                     if (moreSongs.isNotEmpty()) {
                         withContext(Dispatchers.Main) {
-                            appendPlaylist(moreSongs)
+                            if (_isRadioMode.value) {
+                                appendPlaylist(moreSongs)
+                            }
                         }
                     }
                 } catch (e: Exception) {
@@ -810,6 +816,7 @@ class PlaybackQueueManager(
                     try {
                         val moreSongs = fetchRadioRefillSongs()
                         withContext(Dispatchers.Main) {
+                            if (!_isRadioMode.value) return@withContext
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
                             }
@@ -837,6 +844,7 @@ class PlaybackQueueManager(
                     try {
                         val moreSongs = fetchRadioRefillSongs()
                         withContext(Dispatchers.Main) {
+                            if (!_isRadioMode.value) return@withContext
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
                                 val updated = _playlist.value
