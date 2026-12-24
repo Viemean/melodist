@@ -221,13 +221,19 @@ fun SearchTvScreen(
 
     LaunchedEffect(Unit) {
         if (!hasSearched) {
-            searchFieldRequester.requestFocus()
+            try {
+                searchFieldRequester.requestFocus()
+            } catch (_: Exception) {
+            }
         }
     }
 
     BackHandler {
         if (isContentFocused) {
-            searchFieldRequester.requestFocus()
+            try {
+                searchFieldRequester.requestFocus()
+            } catch (_: Exception) {
+            }
         } else {
             onBack()
         }
@@ -413,7 +419,10 @@ fun SearchTvScreen(
                                         currentPage = 1
                                         hasMore = true
                                         hasSearched = false
-                                        searchFieldRequester.requestFocus()
+                                        try {
+                                            searchFieldRequester.requestFocus()
+                                        } catch (_: Exception) {
+                                        }
                                     },
                             contentAlignment = Alignment.Center,
                         ) {

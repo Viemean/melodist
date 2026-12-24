@@ -78,15 +78,9 @@ fun PlaylistTvLyricsOverlay(
     ) {
         if (lyrics.isNotEmpty()) {
             val currentSong by PlaybackManager.currentSong.collectAsState()
-            val lyricsCurrentPositionMs =
-                if (visible) {
-                    PlaybackManager.currentPositionMs.collectAsState().value
-                } else {
-                    0L
-                }
             CenterAlignedKaraokeLyricsView(
                 lyrics = lyrics,
-                currentPositionMs = lyricsCurrentPositionMs,
+                isActive = visible,
                 highlightColor = themeHighlightColor,
                 songMid = currentSong?.songMid.orEmpty(),
             )
@@ -208,7 +202,10 @@ fun PlaylistTvFullscreenRestoreOverlay(
     if (visible) {
         val restoreRequester = remember { FocusRequester() }
         LaunchedEffect(Unit) {
-            restoreRequester.requestFocus()
+            try {
+                restoreRequester.requestFocus()
+            } catch (_: Exception) {
+            }
         }
         Box(
             modifier =

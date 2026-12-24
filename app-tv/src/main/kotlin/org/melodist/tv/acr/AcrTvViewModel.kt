@@ -1,9 +1,11 @@
 package org.melodist.tv.acr
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -47,6 +49,7 @@ class AcrTvViewModel(
 
     val audioEnergy: StateFlow<Float> = recordingManager.audioEnergy
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var recognitionJob: Job? = null
     private var recordStartRealtimeMs: Long = 0L
 
@@ -80,7 +83,7 @@ class AcrTvViewModel(
 
         recognitionJob?.cancel()
         recognitionJob =
-            viewModelScope.launch {
+            scope.launch {
                 val startTime = System.currentTimeMillis()
                 val sessionUniqueId = startTime
                 var nextProbeIndex = 0
@@ -178,9 +181,15 @@ class AcrTvViewModel(
         _uiState.value = AcrUiState.Idle
     }
 
+    fun dispose() {
+        recognitionJob?.cancel()
+        recognitionJob = null
+        recordingManager.stop()
+        scope.cancel()
+    }
+
     override fun onCleared() {
         super.onCleared()
-        recognitionJob?.cancel()
-        recordingManager.stop()
+        dispose()
     }
 }

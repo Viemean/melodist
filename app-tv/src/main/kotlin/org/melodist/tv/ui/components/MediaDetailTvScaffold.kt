@@ -637,7 +637,7 @@ fun MediaDetailTvScaffold(
                                 ) {
                                     itemsIndexed(
                                         items = songs,
-                                        key = { _, song -> song.songMid.ifBlank { song.songId.toString() } },
+                                        key = { index, song -> "${song.songMid.ifBlank { song.songId.toString() }}_$index" },
                                     ) { index, itemSong ->
                                         val isRightEntryTarget = index == rightEntrySongIndex
                                         val isTarget = index == pageTargetFocusIndex
@@ -780,16 +780,11 @@ fun MediaDetailTvScaffold(
                 contentAlignment = Alignment.Center,
             ) {
                 if (lyrics.isNotEmpty()) {
-                    val lyricsCurrentPositionMs =
-                        if (isPlayerVisible) {
-                            PlaybackManager.currentPositionMs.collectAsState().value
-                        } else {
-                            0L
-                        }
                     CenterAlignedKaraokeLyricsView(
                         lyrics = lyrics,
-                        currentPositionMs = lyricsCurrentPositionMs,
+                        isActive = isPlayerVisible,
                         highlightColor = themeHighlightColor,
+                        songMid = currentPlayingSong?.songMid.orEmpty(),
                     )
                 } else if (isPlaybackLoading) {
                     Text(
@@ -900,7 +895,7 @@ fun MediaDetailTvScaffold(
             if (screenMode == MediaDetailScreenMode.Player && isControlsHidden) {
                 val restoreRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
-                    restoreRequester.requestFocus()
+                    restoreRequester.requestFocusSafely("MediaDetailScreenMode")
                 }
                 Box(
                     modifier =

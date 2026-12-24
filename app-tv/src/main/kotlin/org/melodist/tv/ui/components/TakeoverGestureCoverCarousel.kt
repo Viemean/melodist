@@ -35,10 +35,12 @@ import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import kotlinx.coroutines.delay
 import org.melodist.connect.model.GestureSwipeState
+import org.melodist.model.CoverUrlResolver
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.connect.TakeoverGestureState
 import org.melodist.tv.ui.theme.MelodistColors
+import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
 import kotlin.math.abs
 
 /**
@@ -54,6 +56,7 @@ fun TakeoverGestureCoverCarousel(
     onClick: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val isLowPerformanceTv = rememberIsLowPerformanceTv()
     val gesturePayload by TakeoverGestureState.gestureFlow.collectAsState()
 
     val playlist by PlaybackManager.playlist.collectAsState()
@@ -83,12 +86,25 @@ fun TakeoverGestureCoverCarousel(
         }
 
         val imageLoader = SingletonImageLoader.get(context)
+        val targetDimension = if (isLowPerformanceTv) 800 else 1200
         prevSong?.coverUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            val req = ImageRequest.Builder(context).data(url).build()
+            val upgraded =
+                if (url.startsWith("/") || url.startsWith("file://")) {
+                    url
+                } else {
+                    CoverUrlResolver.upgradeTvCoverUrl(url, targetDimension)
+                }
+            val req = ImageRequest.Builder(context).data(upgraded).build()
             imageLoader.enqueue(req)
         }
         nextSong?.coverUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            val req = ImageRequest.Builder(context).data(url).build()
+            val upgraded =
+                if (url.startsWith("/") || url.startsWith("file://")) {
+                    url
+                } else {
+                    CoverUrlResolver.upgradeTvCoverUrl(url, targetDimension)
+                }
+            val req = ImageRequest.Builder(context).data(upgraded).build()
             imageLoader.enqueue(req)
         }
     }
@@ -100,8 +116,25 @@ fun TakeoverGestureCoverCarousel(
         mutableStateOf(listOf(actualCurrentSong, nextSong, prevSong))
     }
     var pendingTargetSongMid by remember { mutableStateOf<String?>(null) }
+    var isGestureActive by remember { mutableStateOf(false) }
 
-    LaunchedEffect(actualCurrentSong, prevSong?.songMid, nextSong?.songMid, centerSlotIndex) {
+    // 超时兜底：若远程切歌失败或切到其他曲目，自动释放 pendingTargetSongMid 防止封面槽位永久锁死
+    LaunchedEffect(pendingTargetSongMid) {
+        if (pendingTargetSongMid != null) {
+            delay(3_000L)
+            pendingTargetSongMid = null
+        }
+    }
+
+    LaunchedEffect(
+        actualCurrentSong,
+        prevSong?.songMid,
+        nextSong?.songMid,
+        centerSlotIndex,
+        pendingTargetSongMid,
+        isGestureActive,
+    ) {
+        if (isGestureActive) return@LaunchedEffect
         val target = pendingTargetSongMid
         if (target != null) {
             if (actualCurrentSong?.songMid == target) {
@@ -125,9 +158,9 @@ fun TakeoverGestureCoverCarousel(
         }
     }
 
-    // 歌曲切歌完成后重置动画偏移
+    // 歌曲切歌完成后重置动画偏移（手势进行中不打断）
     LaunchedEffect(actualCurrentSong?.songMid) {
-        if (animFraction.value != 0f) {
+        if (!isGestureActive && animFraction.value != 0f) {
             animFraction.snapTo(0f)
         }
     }
@@ -136,6 +169,7 @@ fun TakeoverGestureCoverCarousel(
     LaunchedEffect(gesturePayload) {
         when (gesturePayload.state) {
             GestureSwipeState.DRAGGING -> {
+                isGestureActive = true
                 animFraction.snapTo(gesturePayload.fraction)
                 // 超时看门狗：400ms 内未收到后续手势帧或指令则复位
                 delay(400L)
@@ -148,43 +182,72 @@ fun TakeoverGestureCoverCarousel(
                                 stiffness = Spring.StiffnessLow,
                             ),
                     )
-                    TakeoverGestureState.reset()
                 }
+                isGestureActive = false
+                TakeoverGestureState.reset()
             }
 
             GestureSwipeState.SETTLING -> {
                 val target = gesturePayload.targetFraction
-                val dur = gesturePayload.durationMs.toInt().coerceIn(120, 350)
-                animFraction.animateTo(
-                    targetValue = target,
-                    animationSpec = tween(durationMillis = dur, easing = LinearEasing),
-                )
-                if (target <= -0.9f) {
-                    val targetSong = nextSong
-                    pendingTargetSongMid = targetSong?.songMid
-                    centerSlotIndex = (centerSlotIndex + 1).floorMod(3)
+                val wasDragging = isGestureActive || animFraction.value != 0f
+                val targetSlot =
+                    when {
+                        target <= -0.9f -> (centerSlotIndex + 1).floorMod(3)
+                        target >= 0.9f -> (centerSlotIndex - 1).floorMod(3)
+                        else -> centerSlotIndex
+                    }
+                val centerSlotSong = slotSongs.getOrNull(centerSlotIndex)
+                // 若此前无拖动且中心槽位已经更新为当前曲目，跳过无意义的旋转动画以免切到错误邻槽
+                if (!wasDragging && targetSlot != centerSlotIndex && actualCurrentSong?.songMid == centerSlotSong?.songMid) {
                     animFraction.snapTo(0f)
-                } else if (target >= 0.9f) {
-                    val targetSong = prevSong
-                    pendingTargetSongMid = targetSong?.songMid
-                    centerSlotIndex = (centerSlotIndex - 1).floorMod(3)
-                    animFraction.snapTo(0f)
+                    isGestureActive = false
+                    pendingTargetSongMid = null
+                    TakeoverGestureState.reset()
+                    return@LaunchedEffect
                 }
-                TakeoverGestureState.reset()
+                isGestureActive = true
+                try {
+                    val frozenTargetSong = slotSongs.getOrNull(targetSlot)
+                    val dur = gesturePayload.durationMs.toInt().coerceIn(120, 350)
+                    animFraction.animateTo(
+                        targetValue = target,
+                        animationSpec = tween(durationMillis = dur, easing = LinearEasing),
+                    )
+                    if (targetSlot != centerSlotIndex) {
+                        val targetMid = frozenTargetSong?.songMid
+                        pendingTargetSongMid =
+                            if (targetMid != null && actualCurrentSong?.songMid != targetMid) {
+                                targetMid
+                            } else {
+                                null
+                            }
+                        centerSlotIndex = targetSlot
+                        animFraction.snapTo(0f)
+                    }
+                    TakeoverGestureState.reset()
+                } finally {
+                    isGestureActive = false
+                }
             }
 
             GestureSwipeState.CANCEL -> {
-                animFraction.animateTo(
-                    targetValue = 0f,
-                    animationSpec =
-                        spring(
-                            dampingRatio = Spring.DampingRatioMediumBouncy,
-                            stiffness = Spring.StiffnessLow,
-                        ),
-                )
+                isGestureActive = true
+                try {
+                    animFraction.animateTo(
+                        targetValue = 0f,
+                        animationSpec =
+                            spring(
+                                dampingRatio = Spring.DampingRatioMediumBouncy,
+                                stiffness = Spring.StiffnessLow,
+                            ),
+                    )
+                } finally {
+                    isGestureActive = false
+                }
             }
 
             GestureSwipeState.IDLE -> {
+                isGestureActive = false
                 if (animFraction.value != 0f) {
                     animFraction.snapTo(0f)
                 }
@@ -231,66 +294,8 @@ fun TakeoverGestureCoverCarousel(
                     val slotSong = slotSongs.getOrNull(slotIndex)
 
                     if (slotSong != null) {
-                        val f = animFraction.value
                         val isCenter = relativeStep == 0
                         val isNext = relativeStep == 1
-
-                        val cardTranslationX =
-                            when {
-                                isCenter -> f * widthPx
-                                isNext -> (1f + f) * widthPx
-                                else -> (-1f + f) * widthPx
-                            }
-
-                        val cardScale =
-                            when {
-                                isCenter -> {
-                                    val absF = abs(f)
-                                    (1f - 0.12f * absF).coerceIn(0.88f, 1f)
-                                }
-
-                                isNext -> {
-                                    if (f < -0.001f) {
-                                        val absFrac = -f
-                                        (0.88f + 0.12f * absFrac).coerceIn(0.88f, 1f)
-                                    } else {
-                                        0.88f
-                                    }
-                                }
-
-                                else -> {
-                                    if (f > 0.001f) {
-                                        (0.88f + 0.12f * f).coerceIn(0.88f, 1f)
-                                    } else {
-                                        0.88f
-                                    }
-                                }
-                            }
-
-                        val cardAlpha =
-                            when {
-                                isCenter -> {
-                                    val absF = abs(f)
-                                    (1f - 0.35f * absF).coerceIn(0.65f, 1f)
-                                }
-
-                                isNext -> {
-                                    if (f < -0.001f) {
-                                        val absFrac = -f
-                                        (0.60f + 0.40f * absFrac).coerceIn(0.60f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                }
-
-                                else -> {
-                                    if (f > 0.001f) {
-                                        (0.60f + 0.40f * f).coerceIn(0.60f, 1f)
-                                    } else {
-                                        0f
-                                    }
-                                }
-                            }
 
                         MelodistElevatedCover(
                             coverUrl = slotSong.coverUrl,
@@ -310,6 +315,61 @@ fun TakeoverGestureCoverCarousel(
                                 Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
+                                        val f = animFraction.value
+                                        val cardTranslationX =
+                                            when {
+                                                isCenter -> f * widthPx
+                                                isNext -> (1f + f) * widthPx
+                                                else -> (-1f + f) * widthPx
+                                            }
+                                        val cardScale =
+                                            when {
+                                                isCenter -> {
+                                                    val absF = abs(f)
+                                                    (1f - 0.12f * absF).coerceIn(0.88f, 1f)
+                                                }
+
+                                                isNext -> {
+                                                    if (f < -0.001f) {
+                                                        val absFrac = -f
+                                                        (0.88f + 0.12f * absFrac).coerceIn(0.88f, 1f)
+                                                    } else {
+                                                        0.88f
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    if (f > 0.001f) {
+                                                        (0.88f + 0.12f * f).coerceIn(0.88f, 1f)
+                                                    } else {
+                                                        0.88f
+                                                    }
+                                                }
+                                            }
+                                        val cardAlpha =
+                                            when {
+                                                isCenter -> {
+                                                    val absF = abs(f)
+                                                    (1f - 0.35f * absF).coerceIn(0.65f, 1f)
+                                                }
+
+                                                isNext -> {
+                                                    if (f < -0.001f) {
+                                                        val absFrac = -f
+                                                        (0.60f + 0.40f * absFrac).coerceIn(0.60f, 1f)
+                                                    } else {
+                                                        0f
+                                                    }
+                                                }
+
+                                                else -> {
+                                                    if (f > 0.001f) {
+                                                        (0.60f + 0.40f * f).coerceIn(0.60f, 1f)
+                                                    } else {
+                                                        0f
+                                                    }
+                                                }
+                                            }
                                         translationX = cardTranslationX
                                         scaleX = cardScale
                                         scaleY = cardScale

@@ -44,10 +44,14 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.tv.material3.*
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import org.melodist.api.MusicApiService
+import org.melodist.data.AppSettings
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.ScreenSaverBrightness
 import org.melodist.data.ScreenSaverTimeout
+import org.melodist.model.LyricLine
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.components.Button
 import org.melodist.tv.ui.theme.MelodistColors
@@ -416,27 +420,6 @@ fun ScreenSaverOverlay(
     }
 
     val currentSong by PlaybackManager.currentSong.collectAsState()
-    val lyrics by PlaybackManager.lyrics.collectAsState()
-    val currentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-    val lyricOffsetMs by PlaybackManager.currentLyricOffsetMs.collectAsState()
-
-    val effectivePositionMs = currentPositionMs + lyricOffsetMs
-    val activeLine =
-        remember(lyrics, effectivePositionMs) {
-            if (lyrics.isEmpty()) {
-                null
-            } else {
-                lyrics.lastOrNull { it.timestampMs <= effectivePositionMs }
-            }
-        }
-    val currentLineElapsedMs =
-        remember(activeLine, effectivePositionMs) {
-            if (activeLine != null) {
-                (effectivePositionMs - activeLine.timestampMs).coerceAtLeast(0L)
-            } else {
-                0L
-            }
-        }
 
     var canDismiss by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -643,7 +626,6 @@ fun ScreenSaverOverlay(
 
                     // 当前正在播放的曲目信息
                     if (song != null) {
-                        val currentActiveLine = activeLine
                         val showLyricsSlot = settings.enableScreenSaverLyrics
                         Spacer(modifier = Modifier.height(if (showLyricsSlot) 34.dp else 44.dp))
                         Row(
@@ -687,81 +669,126 @@ fun ScreenSaverOverlay(
 
                         if (showLyricsSlot) {
                             Spacer(modifier = Modifier.height(28.dp))
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .fillMaxWidth(0.92f)
-                                        .heightIn(min = 108.dp)
-                                        .padding(horizontal = 12.dp),
-                                contentAlignment = Alignment.TopCenter,
-                            ) {
-                                if (currentActiveLine != null) {
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.fillMaxWidth(),
-                                    ) {
-                                        val fontSp = settings.effectiveLyricTitleSp.sp
-                                        val transFontSp = (settings.effectiveLyricTitleSp * 0.75f).sp
-                                        val lineHeightSp = (settings.effectiveLyricTitleSp * 1.40f).sp
-                                        val transLineHeightSp = (settings.effectiveLyricTitleSp * 1.05f).sp
-
-                                        if (currentActiveLine.isWordSynced && settings.enableWordByWordAnim) {
-                                            ContinuousKaraokeText(
-                                                line = currentActiveLine,
-                                                currentLineElapsedMs = currentLineElapsedMs,
-                                                highlightColor = animatedLyricHighlightColor,
-                                                defaultTextColor = Color.White.copy(alpha = 0.60f),
-                                                fontSize = fontSp,
-                                                lineHeight = lineHeightSp,
-                                                textAlign = TextAlign.Center,
-                                                fontWeight = FontWeight.Bold,
-                                            )
-                                        } else {
-                                            SmartWrappedLyricText(
-                                                text = currentActiveLine.text,
-                                                color = animatedLyricHighlightColor,
-                                                fontSize = fontSp,
-                                                fontWeight = FontWeight.Bold,
-                                                textAlign = TextAlign.Center,
-                                                lineHeight = lineHeightSp,
-                                            )
-                                        }
-
-                                        if (currentActiveLine.hasRomaji && settings.showRomajiLyrics) {
-                                            Text(
-                                                text = currentActiveLine.romaText,
-                                                color = animatedLyricHighlightColor.copy(alpha = 0.68f),
-                                                fontSize = (transFontSp.value * 0.92f).sp,
-                                                fontWeight = FontWeight.Normal,
-                                                textAlign = TextAlign.Center,
-                                                lineHeight = (transLineHeightSp.value * 0.92f).sp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-
-                                        if (currentActiveLine.hasTranslation && settings.showBilingualLyrics) {
-                                            Text(
-                                                text = currentActiveLine.transText,
-                                                color = animatedLyricHighlightColor.copy(alpha = 0.80f),
-                                                fontSize = transFontSp,
-                                                fontWeight = FontWeight.SemiBold,
-                                                textAlign = TextAlign.Center,
-                                                lineHeight = transLineHeightSp,
-                                                maxLines = 2,
-                                                overflow = TextOverflow.Ellipsis,
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                            ScreenSaverLyricSlot(
+                                settings = settings,
+                                highlightColor = animatedLyricHighlightColor,
+                            )
                         }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun ScreenSaverLyricSlot(
+    settings: AppSettings,
+    highlightColor: Color,
+) {
+    val activeLine by remember {
+        combine(
+            PlaybackManager.lyrics,
+            PlaybackManager.currentPositionMs,
+            PlaybackManager.currentLyricOffsetMs,
+        ) { lyrics, posMs, offsetMs ->
+            if (lyrics.isEmpty()) {
+                null
+            } else {
+                val effective = posMs + offsetMs
+                lyrics.lastOrNull { it.timestampMs <= effective }
+            }
+        }.distinctUntilChanged()
+    }.collectAsState(initial = null)
+
+    Box(
+        modifier =
+            Modifier
+                .fillMaxWidth(0.92f)
+                .heightIn(min = 108.dp)
+                .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        val currentActiveLine = activeLine
+        if (currentActiveLine != null) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val fontSp = settings.effectiveLyricTitleSp.sp
+                val transFontSp = (settings.effectiveLyricTitleSp * 0.75f).sp
+                val lineHeightSp = (settings.effectiveLyricTitleSp * 1.40f).sp
+                val transLineHeightSp = (settings.effectiveLyricTitleSp * 1.05f).sp
+
+                if (currentActiveLine.isWordSynced && settings.enableWordByWordAnim) {
+                    ScreenSaverWordSyncedLyricText(
+                        line = currentActiveLine,
+                        highlightColor = highlightColor,
+                        fontSize = fontSp,
+                        lineHeight = lineHeightSp,
+                    )
+                } else {
+                    SmartWrappedLyricText(
+                        text = currentActiveLine.text,
+                        color = highlightColor,
+                        fontSize = fontSp,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        lineHeight = lineHeightSp,
+                    )
+                }
+
+                if (currentActiveLine.hasRomaji && settings.showRomajiLyrics) {
+                    Text(
+                        text = currentActiveLine.romaText,
+                        color = highlightColor.copy(alpha = 0.68f),
+                        fontSize = (transFontSp.value * 0.92f).sp,
+                        fontWeight = FontWeight.Normal,
+                        textAlign = TextAlign.Center,
+                        lineHeight = (transLineHeightSp.value * 0.92f).sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (currentActiveLine.hasTranslation && settings.showBilingualLyrics) {
+                    Text(
+                        text = currentActiveLine.transText,
+                        color = highlightColor.copy(alpha = 0.80f),
+                        fontSize = transFontSp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        lineHeight = transLineHeightSp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ScreenSaverWordSyncedLyricText(
+    line: LyricLine,
+    highlightColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
+) {
+    val currentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
+    val lyricOffsetMs by PlaybackManager.currentLyricOffsetMs.collectAsState()
+    val currentLineElapsedMs = (currentPositionMs + lyricOffsetMs - line.timestampMs).coerceAtLeast(0L)
+    ContinuousKaraokeText(
+        line = line,
+        currentLineElapsedMs = currentLineElapsedMs,
+        highlightColor = highlightColor,
+        defaultTextColor = Color.White.copy(alpha = 0.60f),
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        textAlign = TextAlign.Center,
+        fontWeight = FontWeight.Bold,
+    )
 }
 
 internal data class ScreenSaverPalette(

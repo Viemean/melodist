@@ -37,6 +37,7 @@ class MelodistTvApp :
         org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->
             org.melodist.data.cache.MemoryCacheRegistry
                 .trimMemory(level)
+            TclBeidouBridge.clearCachedArt()
             try {
                 SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
             } catch (e: Exception) {

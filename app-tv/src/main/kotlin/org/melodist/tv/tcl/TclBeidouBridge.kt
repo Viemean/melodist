@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
@@ -29,6 +30,8 @@ object TclBeidouBridge {
     private const val EVENT_ON_LYRIC_ROW_CHANGE = "onLyricRowChange"
     private const val KEY_LYRIC_CONTENT = "lyricContent"
 
+    private const val MAX_ART_SIDE_PX = 256
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     @Volatile
@@ -40,12 +43,31 @@ object TclBeidouBridge {
     @Volatile
     private var cachedArtBitmap: Bitmap? = null
 
+    fun clearCachedArt() {
+        cachedArtMid = null
+        cachedArtBitmap = null
+    }
+
     fun init() {
         if (initialized) return
         initialized = true
 
         PlaybackMediaItemFactory.extraMetadataProvider = { song, lyrics ->
             buildBeidouExtras(song, lyrics)
+        }
+
+        // 后台异步预解码本地封面并限制尺寸，避免主线程 I/O 与 Binder 事务超限
+        scope.launch {
+            PlaybackManager.currentSong
+                .map { song -> song?.let { it.songMid to it.coverUrl } }
+                .distinctUntilChanged()
+                .collect { pair ->
+                    if (pair == null) return@collect
+                    val (songMid, coverUrl) = pair
+                    if (!coverUrl.startsWith("file://")) return@collect
+                    if (cachedArtMid == songMid && cachedArtBitmap?.isRecycled == false) return@collect
+                    decodeAndRefreshMetadata(songMid, coverUrl)
+                }
         }
 
         // 同步秒级播放进度至灵控桌面音乐卡片
@@ -100,14 +122,44 @@ object TclBeidouBridge {
                 putString(META_DATA_ALBUM_PIC, coverUrl)
                 putString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI, coverUrl)
             } else if (coverUrl.startsWith("file://")) {
-                loadLocalBitmap(song.songMid, coverUrl)?.let { bitmap ->
+                getCachedLocalBitmap(song.songMid, coverUrl)?.let { bitmap ->
                     putParcelable(KEY_SONG_PIC_BITMAP, bitmap)
                 }
             }
             putLong(KEY_HAS_LYRICS, if (lyrics.isNotEmpty()) 1L else 0L)
         }
 
-    private fun loadLocalBitmap(
+    private fun getCachedLocalBitmap(
+        songMid: String,
+        fileUri: String,
+    ): Bitmap? {
+        if (cachedArtMid == songMid && cachedArtBitmap?.isRecycled == false) {
+            return cachedArtBitmap
+        }
+        scope.launch {
+            decodeAndRefreshMetadata(songMid, fileUri)
+        }
+        return null
+    }
+
+    private suspend fun decodeAndRefreshMetadata(
+        songMid: String,
+        fileUri: String,
+    ) {
+        val decoded =
+            withContext(Dispatchers.IO) {
+                decodeLocalBitmapBounded(songMid, fileUri)
+            } ?: return
+        if (decoded.isRecycled) return
+        withContext(Dispatchers.Main) {
+            val currentSong = PlaybackManager.currentSong.value ?: return@withContext
+            if (currentSong.songMid == songMid) {
+                PlaybackManager.updateCurrentMediaMetadata(currentSong)
+            }
+        }
+    }
+
+    private fun decodeLocalBitmapBounded(
         songMid: String,
         fileUri: String,
     ): Bitmap? {
@@ -122,12 +174,33 @@ object TclBeidouBridge {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(path, bounds)
         val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
-        val sampleSize = if (maxSide > 512) (maxSide / 512).coerceAtLeast(1) else 1
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
-        return BitmapFactory.decodeFile(path, opts)?.also { bmp ->
-            cachedArtMid = songMid
-            cachedArtBitmap = bmp
+        if (maxSide <= 0) return null
+        var sampleSize = 1
+        while (maxSide / sampleSize > MAX_ART_SIDE_PX * 2) {
+            sampleSize *= 2
         }
+        val opts =
+            BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+        val decoded = BitmapFactory.decodeFile(path, opts) ?: return null
+        val finalBitmap =
+            if (maxOf(decoded.width, decoded.height) > MAX_ART_SIDE_PX) {
+                val scale = MAX_ART_SIDE_PX.toFloat() / maxOf(decoded.width, decoded.height).toFloat()
+                val targetW = (decoded.width * scale).toInt().coerceAtLeast(1)
+                val targetH = (decoded.height * scale).toInt().coerceAtLeast(1)
+                Bitmap.createScaledBitmap(decoded, targetW, targetH, true).also { scaled ->
+                    if (scaled !== decoded) {
+                        decoded.recycle()
+                    }
+                }
+            } else {
+                decoded
+            }
+        cachedArtMid = songMid
+        cachedArtBitmap = finalBitmap
+        return finalBitmap
     }
 
     private fun findCurrentLyricLine(

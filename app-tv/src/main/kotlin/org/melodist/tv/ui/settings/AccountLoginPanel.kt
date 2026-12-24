@@ -31,7 +31,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import org.melodist.api.ApiLogger
 import org.melodist.api.LoginApiService
 import org.melodist.api.MusicApiService
@@ -197,7 +199,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                 statusText = "请使用 QQ / 微信 / QQ 音乐扫描二维码"
             }
 
-            while (isPolling) {
+            while (isActive && isPolling) {
                 delay(250L)
                 val poll = loginService.pollOfficialAppQrStatus(qrInfo.identifier)
                 when (poll.status) {
@@ -214,6 +216,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                         try {
                             MusicApiService().refreshCurrentUserProfile()
                         } catch (e: Exception) {
+                            if (e is CancellationException) throw e
                             ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after login", e)
                         }
                         UserSessionManager.save(context)
@@ -235,10 +238,12 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
 
                     QrStatus.Error -> {
                         statusText = poll.message
+                        delay(1750L)
                     }
                 }
             }
         } catch (e: Exception) {
+            if (e is CancellationException) throw e
             statusText = "拉取二维码失败: ${e.message ?: "网络异常"}"
         }
     }

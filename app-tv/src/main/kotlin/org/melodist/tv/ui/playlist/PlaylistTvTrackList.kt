@@ -312,7 +312,7 @@ fun PlaylistTvTrackList(
                 ) {
                     itemsIndexed(
                         items = playlistSongs,
-                        key = { index, song -> song.songMid.ifBlank { "${song.songId}_$index" } },
+                        key = { index, song -> "${song.songMid.ifBlank { song.songId.toString() }}_$index" },
                     ) { index, song ->
                         val isRightEntryTarget = index == rightEntrySongIndex
                         val isTarget = index == pageTargetFocusIndex

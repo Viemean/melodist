@@ -23,6 +23,8 @@ import coil3.compose.AsyncImage
 import coil3.compose.AsyncImagePainter
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
 import org.melodist.api.getSongVisualMid
 import org.melodist.model.CoverUrlResolver
@@ -48,12 +50,28 @@ fun MelodistAsyncImage(
     contentScale: ContentScale = ContentScale.Crop,
     filterQuality: FilterQuality = FilterQuality.High,
     preferRawCover: Boolean = false,
+    decodeSizePx: Int? = null,
     errorContent: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val isLowPerformanceTv = rememberIsLowPerformanceTv()
     var dynamicVisualMid by remember(songMid) { mutableStateOf("") }
     var lastSuccessPainter by remember { mutableStateOf<Painter?>(null) }
+    var resolvedRawLocalCover by remember(coverUrl, preferRawCover) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(coverUrl, preferRawCover) {
+        val isLocalFile = coverUrl.startsWith("/") || coverUrl.startsWith("file://")
+        resolvedRawLocalCover =
+            if (preferRawCover && isLocalFile && coverUrl.isNotBlank()) {
+                val normalized = if (coverUrl.startsWith("/")) "file://$coverUrl" else coverUrl
+                withContext(Dispatchers.IO) {
+                    org.melodist.data.RawCoverHelper
+                        .findMatchingRawCoverUrl(normalized)
+                }
+            } else {
+                null
+            }
+    }
 
     LaunchedEffect(songMid, coverUrl, albumMid, visualMid) {
         if (coverUrl.isBlank() &&
@@ -73,18 +91,14 @@ fun MelodistAsyncImage(
     val effectiveVisualMid = visualMid.ifBlank { dynamicVisualMid }
 
     val candidates =
-        remember(coverUrl, albumMid, artistMid, effectiveVisualMid, preferRawCover, isLowPerformanceTv) {
+        remember(coverUrl, albumMid, artistMid, effectiveVisualMid, resolvedRawLocalCover, isLowPerformanceTv) {
             val list = mutableListOf<String>()
             val isLocalFile = coverUrl.startsWith("/") || coverUrl.startsWith("file://")
             if (isLocalFile && coverUrl.isNotBlank()) {
                 val normalized = if (coverUrl.startsWith("/")) "file://$coverUrl" else coverUrl
-                if (preferRawCover) {
-                    val rawCandidate =
-                        org.melodist.data.RawCoverHelper
-                            .findMatchingRawCoverUrl(normalized)
-                    if (!rawCandidate.isNullOrBlank() && rawCandidate != normalized) {
-                        list.add(rawCandidate)
-                    }
+                val rawCandidate = resolvedRawLocalCover
+                if (!rawCandidate.isNullOrBlank() && rawCandidate != normalized) {
+                    list.add(rawCandidate)
                 }
                 list.add(normalized)
             } else {
@@ -135,22 +149,27 @@ fun MelodistAsyncImage(
             }
 
         val imageRequest =
-            remember(currentUrl) {
+            remember(currentUrl, decodeSizePx) {
                 ImageRequest
                     .Builder(context)
                     .data(currentUrl)
-                    .size(700, 700)
-                    .crossfade(false)
+                    .apply {
+                        if (decodeSizePx != null && decodeSizePx > 0) {
+                            size(decodeSizePx, decodeSizePx)
+                        }
+                    }.crossfade(false)
                     .precision(coil3.size.Precision.INEXACT)
                     .build()
             }
+
+        var isCurrentLoaded by remember(currentUrl) { mutableStateOf(false) }
 
         Box(
             modifier = finalModifier,
             contentAlignment = Alignment.Center,
         ) {
             val previous = lastSuccessPainter
-            if (previous != null) {
+            if (!isCurrentLoaded && previous != null) {
                 Image(
                     painter = previous,
                     contentDescription = null,
@@ -169,6 +188,7 @@ fun MelodistAsyncImage(
                     if (state is AsyncImagePainter.State.Success) {
                         (state.result.image as? coil3.BitmapImage)?.bitmap?.setHasMipMap(true)
                         lastSuccessPainter = state.painter
+                        isCurrentLoaded = true
                     } else if (state is AsyncImagePainter.State.Error) {
                         if (candidateIndex + 1 < candidates.size) {
                             candidateIndex++

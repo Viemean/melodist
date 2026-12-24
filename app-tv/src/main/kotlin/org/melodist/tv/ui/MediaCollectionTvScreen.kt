@@ -96,9 +96,12 @@ fun MediaCollectionTvScreen(
         }
     }
 
-    LaunchedEffect(playlists, albums) {
-        if (playlists.isNotEmpty() || albums.isNotEmpty()) {
-            firstItemRequester.requestFocus()
+    LaunchedEffect(playlists, albums, isLoading) {
+        if (!isLoading && (playlists.isNotEmpty() || albums.isNotEmpty())) {
+            try {
+                firstItemRequester.requestFocus()
+            } catch (_: Exception) {
+            }
         }
     }
 

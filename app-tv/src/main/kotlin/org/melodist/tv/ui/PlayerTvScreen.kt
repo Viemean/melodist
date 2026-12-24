@@ -192,10 +192,8 @@ fun PlayerTvScreen(
         },
         rightContent = {
             if (lyrics.isNotEmpty()) {
-                val lyricsCurrentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
                 CenterAlignedKaraokeLyricsView(
                     lyrics = lyrics,
-                    currentPositionMs = lyricsCurrentPositionMs,
                     highlightColor = themeHighlightColor,
                     songMid = activeSong?.songMid.orEmpty(),
                 )
@@ -280,7 +278,10 @@ fun PlayerTvScreen(
             if (isControlsHidden) {
                 val restoreRequester = remember { FocusRequester() }
                 LaunchedEffect(Unit) {
-                    restoreRequester.requestFocus()
+                    try {
+                        restoreRequester.requestFocus()
+                    } catch (_: Exception) {
+                    }
                 }
                 Box(
                     modifier =

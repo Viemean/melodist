@@ -84,8 +84,11 @@ fun PlaylistTvScreen(
         }
         lastBackHandledTime = now
         if (!isPlayAllFocused) {
-            playAllRequester.requestFocus()
-            isPlayAllFocused = true
+            if (playAllRequester.requestFocusSafely(logFailure = false)) {
+                isPlayAllFocused = true
+            } else {
+                onBack()
+            }
         } else {
             onBack()
         }
@@ -199,20 +202,28 @@ fun PlaylistTvScreen(
                                 val res = apiService.getFavoriteSongsDetail(page = p, pageSize = 100)
                                 if (res.songs.isNotEmpty()) {
                                     withContext(Dispatchers.Main) {
-                                        playlistSongs = playlistSongs + res.songs
+                                        val existingMids = playlistSongs.map { it.songMid }.toSet()
+                                        val toAdd =
+                                            res.songs
+                                                .filter { it.songMid.isBlank() || it.songMid !in existingMids }
+                                                .distinctBy { it.songMid.ifBlank { it.songId.toString() } }
+                                        if (toAdd.isNotEmpty()) {
+                                            playlistSongs = playlistSongs + toAdd
+                                        }
                                         currentPage = p
                                         hasMore = res.hasMore
                                         saveToCache(playlistSongs, totalCount, hasMore)
 
                                         val curQueue = PlaybackManager.playlist.value
-                                        if (PlaybackManager.queueTag.value == cacheKey &&
+                                        if (toAdd.isNotEmpty() &&
+                                            PlaybackManager.queueTag.value == cacheKey &&
                                             curQueue.isNotEmpty() &&
                                             playlistSongs.any {
                                                 it.songMid == curQueue.firstOrNull()?.songMid ||
                                                     it.songMid == PlaybackManager.currentSong.value?.songMid
                                             }
                                         ) {
-                                            PlaybackManager.appendPlaylist(res.songs, targetTag = cacheKey)
+                                            PlaybackManager.appendPlaylist(toAdd, targetTag = cacheKey)
                                         }
                                         PlaybackManager.addFavoriteSongMids(res.songs.map { it.songMid })
                                     }
@@ -240,19 +251,27 @@ fun PlaylistTvScreen(
                                         )
                                     if (moreSongs.isNotEmpty()) {
                                         withContext(Dispatchers.Main) {
-                                            playlistSongs = playlistSongs + moreSongs
+                                            val existingMids = playlistSongs.map { it.songMid }.toSet()
+                                            val toAdd =
+                                                moreSongs
+                                                    .filter { it.songMid.isBlank() || it.songMid !in existingMids }
+                                                    .distinctBy { it.songMid.ifBlank { it.songId.toString() } }
+                                            if (toAdd.isNotEmpty()) {
+                                                playlistSongs = playlistSongs + toAdd
+                                            }
                                             currentPage = p
                                             hasMore = moreSongs.size >= 100
                                             saveToCache(playlistSongs, totalCount, hasMore)
 
                                             val curQueue = PlaybackManager.playlist.value
-                                            if (curQueue.isNotEmpty() &&
+                                            if (toAdd.isNotEmpty() &&
+                                                curQueue.isNotEmpty() &&
                                                 playlistSongs.any {
                                                     it.songMid == curQueue.firstOrNull()?.songMid ||
                                                         it.songMid == PlaybackManager.currentSong.value?.songMid
                                                 }
                                             ) {
-                                                PlaybackManager.appendPlaylist(moreSongs)
+                                                PlaybackManager.appendPlaylist(toAdd)
                                             }
                                         }
                                         p++
@@ -279,16 +298,23 @@ fun PlaylistTvScreen(
     }
 
     fun loadMoreSongs() {
-        if (!hasMore || isLoading || isLoadingMore || !UserSession.isLoggedIn) return
+        if (!hasMore || isLoading || isLoadingMore || syncJob?.isActive == true || !UserSession.isLoggedIn) return
         isLoadingMore = true
         coroutineScope.launch {
             try {
                 when (categoryId) {
                     "favorites" -> {
                         val nextPage = currentPage + 1
-                        val favResult = apiService.getFavoriteSongsDetail(page = nextPage, pageSize = 50)
+                        val favResult = apiService.getFavoriteSongsDetail(page = nextPage, pageSize = 100)
                         if (favResult.songs.isNotEmpty()) {
-                            playlistSongs = playlistSongs + favResult.songs
+                            val existingMids = playlistSongs.map { it.songMid }.toSet()
+                            val toAdd =
+                                favResult.songs
+                                    .filter { it.songMid.isBlank() || it.songMid !in existingMids }
+                                    .distinctBy { it.songMid.ifBlank { it.songId.toString() } }
+                            if (toAdd.isNotEmpty()) {
+                                playlistSongs = playlistSongs + toAdd
+                            }
                             PlaybackManager.addFavoriteSongMids(favResult.songs.map { it.songMid })
                             currentPage = nextPage
                             hasMore = favResult.hasMore
@@ -325,19 +351,27 @@ fun PlaylistTvScreen(
                                     pageSize = 100,
                                 )
                             if (moreSongs.isNotEmpty()) {
-                                playlistSongs = playlistSongs + moreSongs
+                                val existingMids = playlistSongs.map { it.songMid }.toSet()
+                                val toAdd =
+                                    moreSongs
+                                        .filter { it.songMid.isBlank() || it.songMid !in existingMids }
+                                        .distinctBy { it.songMid.ifBlank { it.songId.toString() } }
+                                if (toAdd.isNotEmpty()) {
+                                    playlistSongs = playlistSongs + toAdd
+                                }
                                 currentPage = nextPage
                                 hasMore = moreSongs.size >= 100
                                 saveToCache(playlistSongs, totalCount, hasMore)
 
                                 val curQueue = PlaybackManager.playlist.value
-                                if (curQueue.isNotEmpty() &&
+                                if (toAdd.isNotEmpty() &&
+                                    curQueue.isNotEmpty() &&
                                     playlistSongs.any {
                                         it.songMid == curQueue.firstOrNull()?.songMid ||
                                             it.songMid == PlaybackManager.currentSong.value?.songMid
                                     }
                                 ) {
-                                    PlaybackManager.appendPlaylist(moreSongs)
+                                    PlaybackManager.appendPlaylist(toAdd)
                                 }
                             } else {
                                 hasMore = false

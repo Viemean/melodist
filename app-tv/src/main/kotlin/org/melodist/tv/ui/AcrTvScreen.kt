@@ -31,12 +31,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,6 +48,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.tv.material3.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.StateFlow
 import org.melodist.model.AudioQualityTier
 import org.melodist.playback.PlaybackManager
 import org.melodist.tv.acr.AcrTvViewModel
@@ -73,12 +77,9 @@ fun AcrTvScreen(
     val metrics = rememberTvWindowMetrics()
 
     val uiState by viewModel.uiState.collectAsState()
-    val audioEnergy by viewModel.audioEnergy.collectAsState()
 
     val currentSong by PlaybackManager.currentSong.collectAsState()
     val lyrics by PlaybackManager.lyrics.collectAsState()
-    val lyricsCurrentPositionMs by PlaybackManager.currentPositionMs.collectAsState()
-    val isMuted by PlaybackManager.isMuted.collectAsState()
     val favoriteSongMids by PlaybackManager.favoriteSongMids.collectAsState()
     val isLoadingLyrics by PlaybackManager.isLoading.collectAsState()
     val isPlaying by PlaybackManager.isPlaying.collectAsState()
@@ -104,6 +105,7 @@ fun AcrTvScreen(
 
     // 是否已点击静音按钮转正进入播放控制态（原地动画过渡）
     var hasUnmutedToPlayer by remember { mutableStateOf(false) }
+    var isControlsHidden by remember { mutableStateOf(false) }
     var isPlaybackRestored by remember { mutableStateOf(false) }
     var showQualityDialog by remember { mutableStateOf(false) }
     var showTimerDialog by remember { mutableStateOf(false) }
@@ -145,10 +147,10 @@ fun AcrTvScreen(
         }
     }
 
-    // 离开界面时重置识别流，并在未转正播放识别歌曲时恢复原曲目与播放状态
+    // 离开界面时释放识别 ViewModel 协程作用域，并在未转正播放识别歌曲时恢复原曲目与播放状态
     DisposableEffect(Unit) {
         onDispose {
-            viewModel.reset()
+            viewModel.dispose()
             if (!hasUnmutedToPlayer) {
                 restoreOriginalPlayback()
             } else if (PlaybackManager.isMuted.value) {
@@ -221,6 +223,7 @@ fun AcrTvScreen(
     fun unmuteAndShowPlayerControls() {
         PlaybackManager.setMuted(false)
         hasUnmutedToPlayer = true
+        isControlsHidden = false
     }
 
     // 重新识别
@@ -231,6 +234,7 @@ fun AcrTvScreen(
         }
         syncedSongMid = null
         hasUnmutedToPlayer = false
+        isControlsHidden = false
         viewModel.reset()
         checkAndStartRecognition()
     }
@@ -242,6 +246,8 @@ fun AcrTvScreen(
             showTimerDialog = false
         } else if (showQueueSidebar) {
             showQueueSidebar = false
+        } else if (hasUnmutedToPlayer && isControlsHidden) {
+            isControlsHidden = false
         } else {
             if (!hasUnmutedToPlayer) {
                 restoreOriginalPlayback()
@@ -261,8 +267,9 @@ fun AcrTvScreen(
             Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, sat, value)))
         }
 
+    val showBottomControls = hasUnmutedToPlayer && !isControlsHidden
     val contentBottomPadding by animateDpAsState(
-        targetValue = if (hasUnmutedToPlayer) 120.dp else 28.dp,
+        targetValue = if (showBottomControls) 120.dp else 28.dp,
         animationSpec = tween(durationMillis = 350),
         label = "AcrContentBottomPadding",
     )
@@ -407,7 +414,7 @@ fun AcrTvScreen(
                         // 正在识别中的卡片，背景与圆角完全对齐播放界面按钮底色
                         AcrListeningVisualCard(
                             coverSize = metrics.playerCoverSize,
-                            audioEnergy = audioEnergy,
+                            audioEnergyFlow = viewModel.audioEnergy,
                             containerBg = btnContainer,
                         )
 
@@ -524,7 +531,7 @@ fun AcrTvScreen(
                         // Idle
                         AcrListeningVisualCard(
                             coverSize = metrics.playerCoverSize,
-                            audioEnergy = 0f,
+                            audioEnergyFlow = null,
                             containerBg = btnContainer,
                         )
 
@@ -575,8 +582,8 @@ fun AcrTvScreen(
                     if (lyrics.isNotEmpty()) {
                         CenterAlignedKaraokeLyricsView(
                             lyrics = lyrics,
-                            currentPositionMs = lyricsCurrentPositionMs,
                             highlightColor = themeHighlightColor,
+                            songMid = (uiState as? AcrUiState.Success)?.song?.songMid ?: currentSong?.songMid.orEmpty(),
                         )
                     } else if (isLoadingLyrics) {
                         Text(
@@ -603,7 +610,7 @@ fun AcrTvScreen(
         val totalDurationMs = if (durationMs > 0L) durationMs else (activeSong?.durationSeconds?.toLong()?.times(1000L) ?: 240000L)
 
         AnimatedVisibility(
-            visible = hasUnmutedToPlayer,
+            visible = showBottomControls,
             modifier = Modifier.align(Alignment.BottomCenter),
             enter =
                 slideInVertically(
@@ -644,7 +651,7 @@ fun AcrTvScreen(
                         showQualityDialog = true
                     }
                 },
-                onFullscreenClick = { hasUnmutedToPlayer = false },
+                onFullscreenClick = { isControlsHidden = true },
                 onSeekBy = { deltaMs ->
                     val currentPos = PlaybackManager.currentPositionMs.value
                     val targetMs = (currentPos + deltaMs).coerceIn(0L, totalDurationMs)
@@ -653,6 +660,36 @@ fun AcrTvScreen(
                 queueCount = playlist.size,
                 onQueueClick = { showQueueSidebar = true },
                 onDownPress = {},
+            )
+        }
+
+        if (hasUnmutedToPlayer && isControlsHidden) {
+            val restoreRequester = remember { FocusRequester() }
+            LaunchedEffect(Unit) {
+                try {
+                    restoreRequester.requestFocus()
+                } catch (_: Exception) {
+                }
+            }
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .focusRequester(restoreRequester)
+                        .focusable()
+                        .onPreviewKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyDown) {
+                                isControlsHidden = false
+                                true
+                            } else {
+                                true
+                            }
+                        }.clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                        ) {
+                            isControlsHidden = false
+                        },
             )
         }
 
@@ -696,23 +733,9 @@ fun AcrTvScreen(
 @Composable
 private fun AcrListeningVisualCard(
     coverSize: androidx.compose.ui.unit.Dp,
-    audioEnergy: Float,
+    audioEnergyFlow: StateFlow<Float>?,
     containerBg: Color,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "listening_wave")
-    val waveScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = 1.22f,
-        animationSpec =
-            infiniteRepeatable(
-                animation = tween(1200, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse,
-            ),
-        label = "wave_scale",
-    )
-
-    val energyScale = 1.0f + audioEnergy.coerceIn(0f, 1f) * 0.35f
-
     Box(
         modifier =
             Modifier
@@ -722,23 +745,8 @@ private fun AcrListeningVisualCard(
                 .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), MelodistShapes.ButtonCorner),
         contentAlignment = Alignment.Center,
     ) {
-        // 声波脉冲环
-        Box(
-            modifier =
-                Modifier
-                    .size(130.dp)
-                    .scale(waveScale * energyScale)
-                    .background(
-                        Brush.radialGradient(
-                            colors =
-                                listOf(
-                                    MelodistColors.AccentGreen.copy(alpha = 0.35f),
-                                    Color.Transparent,
-                                ),
-                        ),
-                        shape = CircleShape,
-                    ).border(2.dp, MelodistColors.AccentGreen.copy(alpha = 0.5f), CircleShape),
-        )
+        // 声波脉冲环（独立子作用域收集 audioEnergy 并于 graphicsLayer 读取，避免驱动父级重组）
+        AcrPulseRing(audioEnergyFlow = audioEnergyFlow)
 
         // 麦克风核心图标
         Box(
@@ -757,6 +765,51 @@ private fun AcrListeningVisualCard(
             )
         }
     }
+}
+
+@Composable
+private fun AcrPulseRing(audioEnergyFlow: StateFlow<Float>?) {
+    val infiniteTransition = rememberInfiniteTransition(label = "listening_wave")
+    val waveScaleState =
+        infiniteTransition.animateFloat(
+            initialValue = 1.0f,
+            targetValue = 1.22f,
+            animationSpec =
+                infiniteRepeatable(
+                    animation = tween(1200, easing = FastOutSlowInEasing),
+                    repeatMode = RepeatMode.Reverse,
+                ),
+            label = "wave_scale",
+        )
+    val energyState =
+        if (audioEnergyFlow != null) {
+            audioEnergyFlow.collectAsState()
+        } else {
+            remember { mutableFloatStateOf(0f) }
+        }
+    val radialBrush =
+        remember {
+            Brush.radialGradient(
+                colors =
+                    listOf(
+                        MelodistColors.AccentGreen.copy(alpha = 0.35f),
+                        Color.Transparent,
+                    ),
+            )
+        }
+
+    Box(
+        modifier =
+            Modifier
+                .size(130.dp)
+                .graphicsLayer {
+                    val energyScale = 1.0f + energyState.value.coerceIn(0f, 1f) * 0.35f
+                    val combined = waveScaleState.value * energyScale
+                    scaleX = combined
+                    scaleY = combined
+                }.background(radialBrush, shape = CircleShape)
+                .border(2.dp, MelodistColors.AccentGreen.copy(alpha = 0.5f), CircleShape),
+    )
 }
 
 /**

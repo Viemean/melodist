@@ -108,15 +108,20 @@ fun HomeTvScreen(
         derivedStateOf { hasFeedRowFocused || scrollState.value > 80 }
     }
 
-    LaunchedEffect(scrollState.value) {
-        if (scrollState.value > 0 || HomeFocusMemory.hasUserNavigated) {
-            HomeFocusMemory.scrollPosition = scrollState.value
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value }.collect { value ->
+            if (value > 0 || HomeFocusMemory.hasUserNavigated) {
+                HomeFocusMemory.scrollPosition = value
+            }
         }
     }
 
     LaunchedEffect(Unit) {
         if (!HomeFocusMemory.hasUserNavigated) {
-            navTabRequesters.firstOrNull()?.requestFocus()
+            try {
+                navTabRequesters.firstOrNull()?.requestFocus()
+            } catch (_: Exception) {
+            }
         } else {
             try {
                 when (val target = HomeFocusMemory.lastTarget) {
@@ -140,7 +145,10 @@ fun HomeTvScreen(
                     }
                 }
             } catch (_: Exception) {
-                navTabRequesters.firstOrNull()?.requestFocus()
+                try {
+                    navTabRequesters.firstOrNull()?.requestFocus()
+                } catch (_: Exception) {
+                }
             }
         }
     }

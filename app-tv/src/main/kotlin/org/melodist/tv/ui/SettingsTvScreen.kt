@@ -58,7 +58,10 @@ fun SettingsTvScreen(
         }
 
     LaunchedEffect(Unit) {
-        menuFocusRequesters[selectedCategory]?.requestFocus()
+        try {
+            menuFocusRequesters[selectedCategory]?.requestFocus()
+        } catch (_: Exception) {
+        }
     }
 
     val currentMenuRequester = menuFocusRequesters[selectedCategory] ?: FocusRequester.Default

@@ -107,7 +107,10 @@ fun BottomPlayerBar(
 
     LaunchedEffect(autoRequestFocus) {
         if (autoRequestFocus) {
-            playPauseRequester.requestFocus()
+            try {
+                playPauseRequester.requestFocus()
+            } catch (_: Exception) {
+            }
         }
     }
 

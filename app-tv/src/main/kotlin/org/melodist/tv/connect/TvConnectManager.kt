@@ -59,11 +59,11 @@ object TvConnectManager {
     private val _navigateToPlayerEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val navigateToPlayerEvent: SharedFlow<Unit> = _navigateToPlayerEvent.asSharedFlow()
 
-    val connectedDevice: StateFlow<ConnectDevice?>
-        get() = connectServer?.connectedDeviceFlow ?: MutableStateFlow(null)
+    private val _connectedDevice = MutableStateFlow<ConnectDevice?>(null)
+    val connectedDevice: StateFlow<ConnectDevice?> = _connectedDevice.asStateFlow()
 
-    val pairedDevices: StateFlow<List<ConnectDevice>>
-        get() = storageManager?.pairedDevicesFlow ?: MutableStateFlow(emptyList())
+    private val _pairedDevices = MutableStateFlow<List<ConnectDevice>>(emptyList())
+    val pairedDevices: StateFlow<List<ConnectDevice>> = _pairedDevices.asStateFlow()
 
     private const val SERVER_PORT = 8765
     private var appContext: Context? = null
@@ -82,9 +82,11 @@ object TvConnectManager {
         this.appContext = appContext
         val storage = ConnectStorageManager(appContext, DeviceType.TV)
         storageManager = storage
+        _pairedDevices.value = storage.pairedDevicesFlow.value
 
         val server = TvConnectServer(storage, port = SERVER_PORT)
         connectServer = server
+        _connectedDevice.value = server.connectedDeviceFlow.value
 
         val nsd = ConnectNsdHelper(appContext)
         nsdHelper = nsd
@@ -147,7 +149,14 @@ object TvConnectManager {
         }
 
         scope.launch {
+            storage.pairedDevicesFlow.collect { devices ->
+                _pairedDevices.value = devices
+            }
+        }
+
+        scope.launch {
             server.connectedDeviceFlow.collect { dev ->
+                _connectedDevice.value = dev
                 if (dev != null) {
                     broadcastPlayerStateNow()
                     broadcastQueueNow()

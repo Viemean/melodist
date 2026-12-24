@@ -401,7 +401,10 @@ private fun CustomSleepTimerInputDialog(
                 }
 
                 LaunchedEffect(Unit) {
-                    focusRequester.requestFocus()
+                    try {
+                        focusRequester.requestFocus()
+                    } catch (_: Exception) {
+                    }
                 }
 
                 Row(

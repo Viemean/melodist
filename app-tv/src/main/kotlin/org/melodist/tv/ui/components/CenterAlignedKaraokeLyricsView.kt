@@ -18,21 +18,24 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import org.melodist.data.AppSettingsManager
 import org.melodist.model.LyricLine
+import org.melodist.playback.PlaybackManager
 import org.melodist.tv.ui.theme.MelodistColors
 import kotlin.math.abs
 
 @Composable
 fun CenterAlignedKaraokeLyricsView(
     lyrics: List<LyricLine>,
-    currentPositionMs: Long,
+    currentPositionMs: Long? = null,
     modifier: Modifier = Modifier,
     songMid: String = "",
+    isActive: Boolean = true,
     lyricOffsetMs: Long =
-        org.melodist.playback.PlaybackManager.currentLyricOffsetMs
+        PlaybackManager.currentLyricOffsetMs
             .collectAsState()
             .value,
     highlightColor: Color = MelodistColors.AccentGreen,
@@ -59,27 +62,44 @@ fun CenterAlignedKaraokeLyricsView(
     }
 
     val isUntimed = remember(lyrics) { lyrics.all { !it.isTimed } }
-    val effectivePositionMs = currentPositionMs + lyricOffsetMs
 
-    // 定位当前正在演唱的歌词行索引 (结合毫秒校准偏移量)
-    val activeIndex =
-        remember(lyrics, effectivePositionMs, isUntimed) {
-            if (isUntimed) {
-                -1
-            } else {
-                val index = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }
-                if (index == -1) 0 else index
-            }
-        }
-
+    // 仅在活跃行索引变化时重组 LazyColumn，避免 50ms 播放进度更新引发整列重组风暴
     val initialIndex =
-        remember(songMid, lyrics, isUntimed) {
+        remember(songMid, lyrics, isUntimed, lyricOffsetMs, isActive) {
             if (isUntimed) {
                 0
             } else {
-                val index = lyrics.indexOfLast { it.timestampMs <= effectivePositionMs }
+                val initPos = (currentPositionMs ?: PlaybackManager.currentPositionMs.value) + lyricOffsetMs
+                val index = lyrics.indexOfLast { it.timestampMs <= initPos }
                 if (index == -1) 0 else index
             }
+        }
+    val activeIndex by
+        if (currentPositionMs != null) {
+            remember(lyrics, currentPositionMs, lyricOffsetMs, isUntimed) {
+                mutableIntStateOf(
+                    if (isUntimed) {
+                        -1
+                    } else {
+                        val effective = currentPositionMs + lyricOffsetMs
+                        val index = lyrics.indexOfLast { it.timestampMs <= effective }
+                        if (index == -1) 0 else index
+                    },
+                )
+            }
+        } else if (isUntimed) {
+            remember { mutableIntStateOf(-1) }
+        } else if (!isActive) {
+            remember(initialIndex) { mutableIntStateOf(initialIndex) }
+        } else {
+            remember(lyrics, lyricOffsetMs, isActive) {
+                PlaybackManager.currentPositionMs
+                    .map { posMs ->
+                        val effective = posMs + lyricOffsetMs
+                        val index = lyrics.indexOfLast { it.timestampMs <= effective }
+                        if (index == -1) 0 else index
+                    }.distinctUntilChanged()
+            }.collectAsState(initial = initialIndex)
         }
     val listState =
         remember(songMid.ifBlank { lyrics.firstOrNull()?.text.orEmpty() }) {
@@ -88,12 +108,13 @@ fun CenterAlignedKaraokeLyricsView(
                 firstVisibleItemScrollOffset = 0,
             )
         }
-    var isInitialAligned by remember(songMid, lyrics) { mutableStateOf(false) }
+    var isInitialAligned by remember(songMid, lyrics, isActive) { mutableStateOf(false) }
     val takeoverScroll by org.melodist.tv.connect.TakeoverLyricsState.scrollFlow
         .collectAsState()
 
     // 居中滚动至当前行 / 接收接管端歌词滚动同步
-    LaunchedEffect(activeIndex, takeoverScroll, isUntimed) {
+    LaunchedEffect(activeIndex, takeoverScroll, isUntimed, isActive) {
+        if (!isActive) return@LaunchedEffect
         val takeover = takeoverScroll
         if (takeover != null && takeover.isUserScrolling) {
             if (takeover.lineIndex in lyrics.indices) {
@@ -167,7 +188,9 @@ fun CenterAlignedKaraokeLyricsView(
                 line = line,
                 isCurrent = isCurrent,
                 alphaVal = alpha,
-                currentPositionMs = if (isCurrent) effectivePositionMs else 0L,
+                isActive = isActive,
+                explicitPositionMs = if (isCurrent && currentPositionMs != null) currentPositionMs + lyricOffsetMs else null,
+                lyricOffsetMs = lyricOffsetMs,
                 baseFontSize = baseFontSize,
                 enableWordAnim = enableWordAnim,
                 showBilingual = showBilingual,
@@ -185,16 +208,15 @@ private fun LyricLineItem(
     line: LyricLine,
     isCurrent: Boolean,
     alphaVal: Float = 1.0f,
-    currentPositionMs: Long,
+    isActive: Boolean = true,
+    explicitPositionMs: Long? = null,
+    lyricOffsetMs: Long = 0L,
     baseFontSize: Int = 24,
     enableWordAnim: Boolean = true,
     showBilingual: Boolean = true,
     showRomaji: Boolean = false,
     highlightColor: Color = MelodistColors.AccentGreen,
 ) {
-    // 渲染逐字或整行
-    val currentLineElapsedMs = if (isCurrent) (currentPositionMs - line.timestampMs).coerceAtLeast(0) else 0L
-
     // 歌词行切换动画 (graphicsLayer 内读取状态)
     val animatedScale =
         animateFloatAsState(
@@ -230,16 +252,14 @@ private fun LyricLineItem(
                 },
     ) {
         // 歌词原文渲染：当前行逐字使用 core-ui ContinuousKaraokeText 硬件裁切平滑流动，非当前行静态渲染
-        if (isCurrent && line.isWordSynced && enableWordAnim) {
-            org.melodist.ui.lyrics.ContinuousKaraokeText(
+        if (isCurrent && line.isWordSynced && enableWordAnim && isActive) {
+            ActiveWordSyncedLyricText(
                 line = line,
-                currentLineElapsedMs = currentLineElapsedMs,
+                explicitPositionMs = explicitPositionMs,
+                lyricOffsetMs = lyricOffsetMs,
                 highlightColor = highlightColor,
-                defaultTextColor = UnplayedLyricColor,
                 fontSize = fontSp,
                 lineHeight = lineHeightSp,
-                textAlign = TextAlign.Center,
-                fontWeight = FontWeight.Bold,
             )
         } else {
             val color = if (isCurrent) highlightColor else Color.White
@@ -278,4 +298,29 @@ private fun LyricLineItem(
             )
         }
     }
+}
+
+@Composable
+private fun ActiveWordSyncedLyricText(
+    line: LyricLine,
+    explicitPositionMs: Long?,
+    lyricOffsetMs: Long,
+    highlightColor: Color,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
+) {
+    val effectivePosMs =
+        explicitPositionMs
+            ?: (PlaybackManager.currentPositionMs.collectAsState().value + lyricOffsetMs)
+    val currentLineElapsedMs = (effectivePosMs - line.timestampMs).coerceAtLeast(0L)
+    org.melodist.ui.lyrics.ContinuousKaraokeText(
+        line = line,
+        currentLineElapsedMs = currentLineElapsedMs,
+        highlightColor = highlightColor,
+        defaultTextColor = UnplayedLyricColor,
+        fontSize = fontSize,
+        lineHeight = lineHeight,
+        textAlign = TextAlign.Center,
+        fontWeight = FontWeight.Bold,
+    )
 }

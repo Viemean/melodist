@@ -345,7 +345,10 @@ private fun CustomLyricFontSizeDialog(
                 }
 
                 LaunchedEffect(Unit) {
-                    focusRequester.requestFocus()
+                    try {
+                        focusRequester.requestFocus()
+                    } catch (_: Exception) {
+                    }
                 }
 
                 Row(

@@ -62,7 +62,10 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
     var showIpConfigDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
-        refreshButtonRequester.requestFocus()
+        try {
+            refreshButtonRequester.requestFocus()
+        } catch (_: Exception) {
+        }
     }
 
     if (showIpConfigDialog) {
@@ -253,7 +256,10 @@ fun ConnectTvScreen(onBack: () -> Unit = {}) {
         Dialog(onDismissRequest = { TvConnectManager.rejectPairRequest(req.requestId) }) {
             val acceptRequester = remember { FocusRequester() }
             LaunchedEffect(Unit) {
-                acceptRequester.requestFocus()
+                try {
+                    acceptRequester.requestFocus()
+                } catch (_: Exception) {
+                }
             }
             Box(
                 modifier =
