@@ -7,8 +7,11 @@ import android.database.Cursor
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.util.Base64
+import org.melodist.data.cache.CacheDirs
 import java.io.File
 import java.io.FileNotFoundException
+import java.io.IOException
+import java.util.Collections
 
 /**
  * 面向系统控制中心与 OriginOS 原子组件的只读封面图片 ContentProvider。
@@ -77,6 +80,14 @@ class OriginCoverProvider : ContentProvider() {
     companion object {
         private const val SCHEME = "content"
         private const val PATH_PREFIX = "cover"
+        private const val MAX_REGISTERED_COVERS = 512
+        private val ALLOWED_IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "bmp")
+        private val registeredCoverPaths: MutableMap<String, Boolean> =
+            Collections.synchronizedMap(
+                object : LinkedHashMap<String, Boolean>(MAX_REGISTERED_COVERS, 0.75f, true) {
+                    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > MAX_REGISTERED_COVERS
+                },
+            )
 
         /**
          * 将本地封面文件路径编码并构造为外部可访问的 content:// URI。
@@ -89,6 +100,7 @@ class OriginCoverProvider : ContentProvider() {
             packageName: String,
             file: File,
         ): Uri {
+            registerCoverFile(file)
             val authority = "$packageName.origin.cover"
             val absolutePath = file.absolutePath
             val encodedPath =
@@ -104,6 +116,18 @@ class OriginCoverProvider : ContentProvider() {
                 .appendPath(PATH_PREFIX)
                 .appendPath("$encodedPath$ext")
                 .build()
+        }
+
+        internal fun registerCoverFile(file: File) {
+            val canonical =
+                try {
+                    file.canonicalPath
+                } catch (_: IOException) {
+                    return
+                }
+            if (file.extension.lowercase() in ALLOWED_IMAGE_EXTENSIONS) {
+                registeredCoverPaths[canonical] = true
+            }
         }
 
         private fun resolveFileFromUri(
@@ -130,26 +154,46 @@ class OriginCoverProvider : ContentProvider() {
             return null
         }
 
-        private fun isAllowedPath(
+        internal fun isAllowedPath(
             context: Context,
             file: File,
+        ): Boolean =
+            isAllowedPath(
+                file = file,
+                allowedCoverDirs =
+                    listOfNotNull(
+                        context.cacheDir?.let { File(it, CacheDirs.COVERS) },
+                        context.cacheDir?.let { File(it, CacheDirs.LOCAL_COVERS) },
+                        context.externalCacheDir?.let { File(it, CacheDirs.COVERS) },
+                        context.externalCacheDir?.let { File(it, CacheDirs.LOCAL_COVERS) },
+                    ),
+            )
+
+        internal fun isAllowedPath(
+            file: File,
+            allowedCoverDirs: List<File>,
         ): Boolean {
+            if (file.extension.lowercase() !in ALLOWED_IMAGE_EXTENSIONS) return false
             val canonical =
                 try {
                     file.canonicalPath
-                } catch (_: Exception) {
-                    file.absolutePath
+                } catch (_: IOException) {
+                    return false
                 }
-            val allowedRoots =
-                listOfNotNull(
-                    context.cacheDir?.canonicalPath,
-                    context.filesDir?.canonicalPath,
-                    context.getExternalFilesDir(null)?.canonicalPath,
-                    context.externalCacheDir?.canonicalPath,
-                    "/storage/emulated/0",
-                    "/sdcard",
-                )
-            return allowedRoots.any { root -> canonical.startsWith(root) }
+            if (registeredCoverPaths[canonical] == true) {
+                return true
+            }
+            val canonicalDirs =
+                allowedCoverDirs.mapNotNull { dir ->
+                    try {
+                        dir.canonicalPath
+                    } catch (_: IOException) {
+                        null
+                    }
+                }
+            return canonicalDirs.any { root ->
+                canonical == root || canonical.startsWith("$root${File.separator}")
+            }
         }
     }
 }

@@ -97,23 +97,50 @@ class DlnaDmrHttpServer(
             val input = BufferedInputStream(socket.getInputStream())
             val output = socket.getOutputStream()
 
-            val requestLine = readLine(input) ?: return
+            val requestLine =
+                try {
+                    readLine(input) ?: return
+                } catch (_: HttpLineTooLongException) {
+                    writeTextResponse(output, 400, "Bad Request", "text/plain", "Request line too long")
+                    return
+                }
             val parts = requestLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0].uppercase()
             val path = parts[1].substringBefore('?')
 
             val headers = HashMap<String, String>()
+            var headerCount = 0
             while (true) {
-                val line = readLine(input) ?: break
+                val line =
+                    try {
+                        readLine(input) ?: break
+                    } catch (_: HttpLineTooLongException) {
+                        writeTextResponse(output, 431, "Request Header Fields Too Large", "text/plain", "Header too large")
+                        return
+                    }
                 if (line.isEmpty()) break
+                headerCount++
+                if (headerCount > MAX_HEADER_COUNT) {
+                    writeTextResponse(output, 431, "Request Header Fields Too Large", "text/plain", "Too many headers")
+                    return
+                }
                 val idx = line.indexOf(':')
                 if (idx > 0) {
                     headers[line.substring(0, idx).trim().lowercase()] = line.substring(idx + 1).trim()
                 }
             }
 
-            val contentLength = headers["content-length"]?.toIntOrNull()?.coerceIn(0, MAX_BODY_BYTES) ?: 0
+            val rawContentLength = headers["content-length"]?.toLongOrNull() ?: 0L
+            if (rawContentLength < 0L) {
+                writeTextResponse(output, 400, "Bad Request", "text/plain", "Invalid Content-Length")
+                return
+            }
+            if (rawContentLength > MAX_BODY_BYTES.toLong()) {
+                writeTextResponse(output, 413, "Payload Too Large", "text/plain", "Payload Too Large")
+                return
+            }
+            val contentLength = rawContentLength.toInt()
             val bodyBytes =
                 if (contentLength > 0) {
                     val buf = ByteArray(contentLength)
@@ -557,9 +584,16 @@ class DlnaDmrHttpServer(
                 val len = if (arr.isNotEmpty() && arr[arr.size - 1] == '\r'.code.toByte()) arr.size - 1 else arr.size
                 return String(arr, 0, len, Charsets.UTF_8)
             }
+            if (buffer.size() >= MAX_HTTP_LINE_BYTES) {
+                throw HttpLineTooLongException("HTTP line exceeded $MAX_HTTP_LINE_BYTES bytes")
+            }
             buffer.write(b)
         }
     }
+
+    private class HttpLineTooLongException(
+        message: String,
+    ) : IOException(message)
 
     internal data class ParsedSoapRequest(
         val actionName: String,
@@ -570,6 +604,8 @@ class DlnaDmrHttpServer(
     companion object {
         private const val TAG = "DlnaDmrHttpServer"
         private const val MAX_BODY_BYTES = 1024 * 1024
+        private const val MAX_HTTP_LINE_BYTES = 16 * 1024
+        private const val MAX_HEADER_COUNT = 100
 
         fun transportActionsForState(state: DlnaTransportState): String =
             when (state) {

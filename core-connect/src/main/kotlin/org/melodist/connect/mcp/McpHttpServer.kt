@@ -490,37 +490,46 @@ class McpHttpServer(
 
     private fun readChunkedBody(rawInput: InputStream): BodyReadResult {
         val baos = ByteArrayOutputStream()
+        var totalBytes = 0L
         while (true) {
             val sizeLine =
                 readHttpLine(rawInput)
                     ?: return BodyReadResult.Error(400, "Bad Request", "Unexpected EOF while reading chunk size")
             val chunkSizeStr = sizeLine.substringBefore(';').trim()
             val chunkSize =
-                chunkSizeStr.toIntOrNull(16)
+                chunkSizeStr.toLongOrNull(16)
                     ?: return BodyReadResult.Error(400, "Bad Request", "Invalid chunk size: $chunkSizeStr")
-            if (chunkSize < 0) {
+            if (chunkSize < 0L) {
                 return BodyReadResult.Error(400, "Bad Request", "Negative chunk size: $chunkSize")
             }
-            if (chunkSize == 0) {
+            if (chunkSize == 0L) {
+                var trailerCount = 0
                 var trailer = readHttpLine(rawInput)
                 while (!trailer.isNullOrEmpty()) {
+                    trailerCount++
+                    if (trailerCount > MAX_HEADER_COUNT) {
+                        return BodyReadResult.Error(431, "Request Header Fields Too Large", "Too Many Trailer Headers")
+                    }
                     trailer = readHttpLine(rawInput)
                 }
                 break
             }
-            if (baos.size() + chunkSize > MAX_BODY_BYTES) {
+            val remainingAllowed = MAX_BODY_BYTES.toLong() - totalBytes
+            if (chunkSize > remainingAllowed) {
                 return BodyReadResult.Error(413, "Payload Too Large", "Payload exceeds 2MB limit")
             }
-            val chunk = ByteArray(chunkSize)
+            val chunkSizeInt = chunkSize.toInt()
+            val chunk = ByteArray(chunkSizeInt)
             var totalRead = 0
-            while (totalRead < chunkSize) {
-                val read = rawInput.read(chunk, totalRead, chunkSize - totalRead)
+            while (totalRead < chunkSizeInt) {
+                val read = rawInput.read(chunk, totalRead, chunkSizeInt - totalRead)
                 if (read < 0) {
                     return BodyReadResult.Error(400, "Bad Request", "Unexpected EOF inside chunk data")
                 }
                 totalRead += read
             }
             baos.write(chunk, 0, totalRead)
+            totalBytes += totalRead.toLong()
             readHttpLine(rawInput)
         }
         return BodyReadResult.Ok(baos.toString(Charsets.UTF_8.name()))
@@ -653,5 +662,6 @@ class McpHttpServer(
     companion object {
         private const val TAG = "McpHttpServer"
         private const val MAX_BODY_BYTES = 2 * 1024 * 1024
+        private const val MAX_HEADER_COUNT = 100
     }
 }

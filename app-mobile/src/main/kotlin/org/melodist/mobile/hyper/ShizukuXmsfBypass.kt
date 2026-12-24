@@ -124,6 +124,8 @@ internal object ShizukuXmsfBypass {
 
                 if (succeeded && enabled) {
                     markBlocked(appContext, false)
+                } else if (!succeeded && !enabled) {
+                    markBlocked(appContext, false)
                 }
                 succeeded
             }
@@ -244,7 +246,7 @@ internal object ShizukuXmsfBypass {
         context: Context,
         blocked: Boolean,
     ) {
-        prefs(context).edit(commit = true) {
+        prefs(context).edit {
             putBoolean(KEY_BLOCKED, blocked)
         }
     }

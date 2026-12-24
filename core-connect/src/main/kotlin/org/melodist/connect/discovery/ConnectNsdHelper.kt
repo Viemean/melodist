@@ -36,7 +36,7 @@ class ConnectNsdHelper(
     fun registerService(
         port: Int,
         device: ConnectDevice,
-        pinCode: String,
+        @Suppress("UnusedParameter") pinCode: String,
         onRegistered: (String) -> Unit = {},
     ) {
         unregisterService()
@@ -49,8 +49,6 @@ class ConnectNsdHelper(
                 setAttribute("id", device.id)
                 setAttribute("name", device.name)
                 setAttribute("type", device.type.name)
-                setAttribute("token", device.token)
-                setAttribute("pin", pinCode)
                 if (device.host.isNotBlank() && device.host != "127.0.0.1") {
                     setAttribute("host", device.host)
                 }

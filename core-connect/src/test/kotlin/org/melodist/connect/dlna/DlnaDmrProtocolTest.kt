@@ -6,7 +6,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -64,6 +66,32 @@ class DlnaDmrProtocolTest {
         assertEquals(listOf("http://192.168.1.5:9000/notify", "http://10.0.0.2:9001/cb"), urls)
         assertEquals(1800, DlnaGenaRegistry.parseTimeoutSeconds("Second-1800"))
         assertEquals(3600, DlnaGenaRegistry.parseTimeoutSeconds("Second-infinite"))
+    }
+
+    @Test
+    fun `gena registry rejects loopback link-local and public callback urls`() {
+        assertTrue(DlnaGenaRegistry.isSafeCallbackUrl("http://192.168.1.5:9000/notify"))
+        assertTrue(DlnaGenaRegistry.isSafeCallbackUrl("http://10.0.0.2:9001/cb"))
+        assertFalse(DlnaGenaRegistry.isSafeCallbackUrl("http://127.0.0.1:8090/mcp"))
+        assertFalse(DlnaGenaRegistry.isSafeCallbackUrl("http://169.254.169.254/latest/meta-data/"))
+        assertFalse(DlnaGenaRegistry.isSafeCallbackUrl("http://8.8.8.8:80/cb"))
+        assertFalse(DlnaGenaRegistry.isSafeCallbackUrl("http://0.0.0.0:80/cb"))
+
+        val registry = DlnaGenaRegistry()
+        assertNull(registry.subscribe("/dlna/event/AVTransport", "<http://127.0.0.1:8090/mcp>", 300, null))
+    }
+
+    @Test
+    fun `soap response escapes serviceType and sanitizes actionName`() {
+        val xml =
+            DlnaXmlTemplates.buildSoapResponse(
+                serviceType = "urn:test\" injected=\"1",
+                actionName = "Play><evil",
+                bodyXml = "",
+            )
+        assertTrue(xml.contains("xmlns:u=\"urn:test&quot; injected=&quot;1\""))
+        assertTrue(xml.contains("<u:PlayevilResponse "))
+        assertFalse(xml.contains("<evil"))
     }
 
     @Test

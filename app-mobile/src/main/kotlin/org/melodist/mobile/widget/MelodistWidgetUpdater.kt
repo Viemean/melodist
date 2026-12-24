@@ -73,8 +73,13 @@ private data class WidgetSystemTheme(
 private data class CachedWidgetArtwork(
     val roundedCover: Bitmap,
     val acrylicSource: Bitmap,
-    var lightAcrylic: Bitmap? = null,
-    var darkAcrylic: Bitmap? = null,
+    @Volatile var lightAcrylic: Bitmap? = null,
+    @Volatile var darkAcrylic: Bitmap? = null,
+)
+
+private class CachedEncodedOriginCover(
+    val bitmap: Bitmap,
+    val pngBytes: ByteArray,
 )
 
 internal data class WidgetLyricDisplay(
@@ -246,6 +251,9 @@ object MelodistWidgetUpdater {
 
     @Volatile
     private var cachedMonetColors: PlayerMonetColors? = null
+
+    @Volatile
+    private var cachedOriginCover: CachedEncodedOriginCover? = null
 
     @Volatile
     private var lastWidgetLyricKey: String? = null
@@ -460,7 +468,15 @@ object MelodistWidgetUpdater {
         val manager = AppWidgetManager.getInstance(appContext)
         val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
         val targetIds = appWidgetIds ?: manager.getAppWidgetIds(provider)
-        val hasOriginWidget = isOriginWidgetInstalled(appContext)
+        val hasOriginWidget =
+            if (appWidgetIds == null) {
+                isOriginWidgetInstalled(appContext).also {
+                    cachedOriginWidgetInstalled = it
+                    lastOriginWidgetCheckElapsedMs = SystemClock.elapsedRealtime()
+                }
+            } else {
+                isOriginWidgetInstalledCached(appContext)
+            }
         val now = SystemClock.elapsedRealtime()
         if (appWidgetIds == null) {
             cachedStandardWidgetPresent = targetIds.isNotEmpty()
@@ -469,8 +485,6 @@ object MelodistWidgetUpdater {
             cachedStandardWidgetPresent = true
             lastStandardWidgetCheckElapsedMs = now
         }
-        cachedOriginWidgetInstalled = hasOriginWidget
-        lastOriginWidgetCheckElapsedMs = now
         if (targetIds.isEmpty() && !hasOriginWidget) return
 
         val currentSong = PlaybackManager.currentSong.value
@@ -482,7 +496,7 @@ object MelodistWidgetUpdater {
             cachedArtwork?.roundedCover
                 ?: if (coverUrl != null && coverUrl == cachedCoverUrl) cachedCoverBitmap else null
         val preloadedAcrylic =
-            resolveCachedAcrylicFromEntry(appContext, cachedArtwork)
+            peekCachedAcrylicFromEntry(appContext, cachedArtwork)
                 ?: getCachedAcrylicBitmap(appContext, coverUrl)
         val preloadedMonet =
             currentSong?.let { PlayerMonetCacheManager.get(it.songMid) }
@@ -501,7 +515,7 @@ object MelodistWidgetUpdater {
             if (targetIds.isNotEmpty()) {
                 pushRemoteViews(appContext, manager, targetIds, preloadedCover, preloadedAcrylic, theme)
             }
-            if (hasOriginWidget) {
+            if (hasOriginWidget && appWidgetIds == null) {
                 pushOriginWidgetState(appContext, currentSong, preloadedCover, theme)
             }
         }
@@ -690,6 +704,15 @@ object MelodistWidgetUpdater {
             }
             entry
         }
+
+    private fun peekCachedAcrylicFromEntry(
+        context: Context,
+        entry: CachedWidgetArtwork?,
+    ): Bitmap? {
+        if (entry == null || entry.acrylicSource.isRecycled) return null
+        val existing = if (isNightMode(context)) entry.darkAcrylic else entry.lightAcrylic
+        return existing?.takeIf { !it.isRecycled }
+    }
 
     private fun resolveCachedAcrylicFromEntry(
         context: Context,
@@ -1263,16 +1286,7 @@ object MelodistWidgetUpdater {
         coverBitmap: Bitmap?,
         theme: WidgetSystemTheme,
     ) {
-        val coverBytes =
-            if (coverBitmap != null && !coverBitmap.isRecycled) {
-                java.io.ByteArrayOutputStream().use { stream ->
-                    coverBitmap.compress(Bitmap.CompressFormat.PNG, COVER_COMPRESS_QUALITY, stream)
-                    stream.toByteArray()
-                }
-            } else {
-                null
-            }
-
+        val appContext = context.applicationContext
         val positionMs = if (song == null) 0L else PlaybackManager.currentPositionMs.value
         val durationMs = if (song == null) 0L else PlaybackManager.durationMs.value
         val progress =
@@ -1294,23 +1308,46 @@ object MelodistWidgetUpdater {
                     translationOnly = settings.islandLyricTransOnly,
                 )
             }
-        val payload =
-            Bundle().apply {
-                putString("title", song?.name.orEmpty())
-                putString("artist", song?.singer.orEmpty())
-                putString("lyric_primary", lyricDisplay.primary)
-                putString("lyric_secondary", lyricDisplay.secondary)
-                putBoolean("has_song", song != null)
-                putBoolean("is_playing", PlaybackManager.isPlaying.value)
-                putInt("progress", progress)
-                putLong("position_ms", positionMs)
-                putLong("duration_ms", durationMs)
-                putInt("play_bg_color", theme.playBtnBgColor)
-                putInt("play_icon_color", theme.playBtnIconColor)
-                putByteArray("cover_bytes", coverBytes)
-                putString("host_package", context.packageName)
+        val isPlaying = PlaybackManager.isPlaying.value
+        val hostPkg = appContext.packageName
+        scope.launch(originSyncDispatcher) {
+            val coverBytes = encodeOriginCoverCached(coverBitmap)
+            val payload =
+                Bundle().apply {
+                    putString("title", song?.name.orEmpty())
+                    putString("artist", song?.singer.orEmpty())
+                    putString("lyric_primary", lyricDisplay.primary)
+                    putString("lyric_secondary", lyricDisplay.secondary)
+                    putBoolean("has_song", song != null)
+                    putBoolean("is_playing", isPlaying)
+                    putInt("progress", progress)
+                    putLong("position_ms", positionMs)
+                    putLong("duration_ms", durationMs)
+                    putInt("play_bg_color", theme.playBtnBgColor)
+                    putInt("play_icon_color", theme.playBtnIconColor)
+                    putByteArray("cover_bytes", coverBytes)
+                    putString("host_package", hostPkg)
+                }
+            sendOriginSyncPayloadBlocking(appContext, payload)
+        }
+    }
+
+    private fun encodeOriginCoverCached(coverBitmap: Bitmap?): ByteArray? {
+        if (coverBitmap == null || coverBitmap.isRecycled) {
+            cachedOriginCover = null
+            return null
+        }
+        val cached = cachedOriginCover
+        if (cached != null && cached.bitmap === coverBitmap) {
+            return cached.pngBytes
+        }
+        val encoded =
+            java.io.ByteArrayOutputStream().use { stream ->
+                coverBitmap.compress(Bitmap.CompressFormat.PNG, COVER_COMPRESS_QUALITY, stream)
+                stream.toByteArray()
             }
-        dispatchOriginSyncPayload(context.applicationContext, payload)
+        cachedOriginCover = CachedEncodedOriginCover(bitmap = coverBitmap, pngBytes = encoded)
+        return encoded
     }
 
     private fun pushOriginWidgetLyrics(
@@ -1347,30 +1384,37 @@ object MelodistWidgetUpdater {
         payload: Bundle,
     ) {
         scope.launch(originSyncDispatcher) {
-            val syncedViaProvider =
-                try {
-                    appContext.contentResolver.call(
-                        Uri.parse("content://$ORIGIN_SYNC_AUTHORITY"),
-                        ORIGIN_SYNC_METHOD,
-                        null,
-                        payload,
-                    ) != null
-                } catch (e: Exception) {
-                    Log.w(TAG, "ContentProvider sync failed, falling back to broadcast", e)
-                    false
+            sendOriginSyncPayloadBlocking(appContext, payload)
+        }
+    }
+
+    private fun sendOriginSyncPayloadBlocking(
+        appContext: Context,
+        payload: Bundle,
+    ) {
+        val syncedViaProvider =
+            try {
+                appContext.contentResolver.call(
+                    Uri.parse("content://$ORIGIN_SYNC_AUTHORITY"),
+                    ORIGIN_SYNC_METHOD,
+                    null,
+                    payload,
+                ) != null
+            } catch (e: Exception) {
+                Log.w(TAG, "ContentProvider sync failed, falling back to broadcast", e)
+                false
+            }
+        if (!syncedViaProvider) {
+            val intent =
+                Intent(ORIGIN_ACTION_SYNC_STATE).apply {
+                    component = ComponentName(ORIGIN_WIDGET_PKG, ORIGIN_WIDGET_RECEIVER)
+                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+                    putExtras(payload)
                 }
-            if (!syncedViaProvider) {
-                val intent =
-                    Intent(ORIGIN_ACTION_SYNC_STATE).apply {
-                        component = ComponentName(ORIGIN_WIDGET_PKG, ORIGIN_WIDGET_RECEIVER)
-                        addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                        putExtras(payload)
-                    }
-                try {
-                    appContext.sendBroadcast(intent)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to sync OriginOS widget state", e)
-                }
+            try {
+                appContext.sendBroadcast(intent)
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to sync OriginOS widget state", e)
             }
         }
     }

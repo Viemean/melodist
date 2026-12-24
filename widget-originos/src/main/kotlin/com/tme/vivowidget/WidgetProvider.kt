@@ -171,7 +171,7 @@ open class WidgetProvider : AppWidgetProvider() {
             playBgColor = playBg,
             playIconColor = playIcon,
             coverBitmap = decodedCover,
-            hostPackage = bundle.getString(EXTRA_HOST_PACKAGE),
+            hostPackage = bundle.getString(EXTRA_HOST_PACKAGE)?.takeIf { it in ALLOWED_HOST_PACKAGES },
         )
     }
 
@@ -667,7 +667,7 @@ open class WidgetProvider : AppWidgetProvider() {
         preferred: String?,
     ): String =
         when {
-            !preferred.isNullOrBlank() && isPackageInstalled(context, preferred) -> preferred
+            preferred != null && preferred in ALLOWED_HOST_PACKAGES && isPackageInstalled(context, preferred) -> preferred
             isPackageInstalled(context, PKG_ORIGIN_OS) -> PKG_ORIGIN_OS
             else -> PKG_STANDARD
         }
@@ -711,6 +711,7 @@ open class WidgetProvider : AppWidgetProvider() {
 
         private const val PKG_ORIGIN_OS = "com.tencent.qqmusic"
         private const val PKG_STANDARD = "org.melodist.mobile"
+        private val ALLOWED_HOST_PACKAGES = setOf(PKG_ORIGIN_OS, PKG_STANDARD)
         private const val HOST_RECEIVER_CLASS = "org.melodist.mobile.widget.MelodistWidgetProvider"
         private const val HOST_ACTION_TOGGLE_PLAY_PAUSE =
             "org.melodist.mobile.widget.ACTION_TOGGLE_PLAY_PAUSE"

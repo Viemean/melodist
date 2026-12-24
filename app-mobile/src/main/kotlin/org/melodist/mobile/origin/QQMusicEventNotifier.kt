@@ -7,6 +7,7 @@ import android.os.RemoteCallbackList
 import android.util.Log
 import com.tencent.qqmusic.third.api.contract.IQQMusicApiEventListener
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -23,6 +24,7 @@ class QQMusicEventNotifier(
     private val scope: CoroutineScope,
 ) {
     private val callbackList = RemoteCallbackList<IQQMusicApiEventListener>()
+    private val binderDispatcher = Dispatchers.IO.limitedParallelism(1)
 
     /**
      * 启动状态流监听与自动广播机制。
@@ -191,7 +193,7 @@ class QQMusicEventNotifier(
         if (listener != null) {
             val registered = callbackList.register(listener)
             Log.i(TAG, "registerEventListener: events=$events, registered=$registered")
-            scope.launch {
+            scope.launch(binderDispatcher) {
                 try {
                     val currSong = PlaybackManager.currentSong.value
                     if (currSong != null) {
@@ -256,23 +258,26 @@ class QQMusicEventNotifier(
     }
 
     /**
-     * 广播事件至所有已注册回调的客户端。
+     * 广播事件至所有已注册回调的客户端（在单线程 IO 调度器上串行执行，避免阻塞主线程或重入 beginBroadcast）。
      */
     fun dispatchSystemEvent(
         event: String,
         bundle: Bundle,
     ) {
-        val count = callbackList.beginBroadcast()
-        try {
-            for (i in 0 until count) {
-                try {
-                    callbackList.getBroadcastItem(i).onEvent(event, bundle)
-                } catch (e: Exception) {
-                    Log.w(TAG, "Failed to send event to broadcast item $i", e)
+        val snapshot = Bundle(bundle)
+        scope.launch(binderDispatcher) {
+            val count = callbackList.beginBroadcast()
+            try {
+                for (i in 0 until count) {
+                    try {
+                        callbackList.getBroadcastItem(i).onEvent(event, snapshot)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to send event to broadcast item $i", e)
+                    }
                 }
+            } finally {
+                callbackList.finishBroadcast()
             }
-        } finally {
-            callbackList.finishBroadcast()
         }
     }
 

@@ -9,6 +9,8 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import java.net.InetAddress
+import java.net.URI
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -34,6 +36,8 @@ class DlnaGenaRegistry {
             .connectTimeout(3, TimeUnit.SECONDS)
             .readTimeout(3, TimeUnit.SECONDS)
             .writeTimeout(3, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .build()
 
     fun subscribe(
@@ -42,8 +46,13 @@ class DlnaGenaRegistry {
         timeoutSeconds: Int,
         initialPropertySetXml: String?,
     ): Subscription? {
-        val urls = parseCallbackUrls(callbackHeader)
+        val urls = parseCallbackUrls(callbackHeader).filter { isSafeCallbackUrl(it) }.take(MAX_CALLBACKS_PER_SUBSCRIPTION)
         if (urls.isEmpty()) return null
+        val now = System.currentTimeMillis()
+        if (subscriptions.size >= MAX_SUBSCRIPTIONS) {
+            subscriptions.entries.removeIf { it.value.expiresAtMs < now }
+            if (subscriptions.size >= MAX_SUBSCRIPTIONS) return null
+        }
         val boundedTimeout = timeoutSeconds.coerceIn(MIN_TIMEOUT_SEC, MAX_TIMEOUT_SEC)
         val sid = "uuid:${UUID.randomUUID()}"
         val sub =
@@ -51,7 +60,7 @@ class DlnaGenaRegistry {
                 sid = sid,
                 path = path,
                 callbackUrls = urls,
-                expiresAtMs = System.currentTimeMillis() + boundedTimeout * MILLIS_PER_SECOND,
+                expiresAtMs = now + boundedTimeout * MILLIS_PER_SECOND,
             )
         subscriptions[sid] = sub
         if (!initialPropertySetXml.isNullOrBlank()) {
@@ -132,11 +141,29 @@ class DlnaGenaRegistry {
         private const val MIN_TIMEOUT_SEC = 60
         private const val MAX_TIMEOUT_SEC = 3600
         private const val MILLIS_PER_SECOND = 1000L
+        private const val MAX_SUBSCRIPTIONS = 32
+        private const val MAX_CALLBACKS_PER_SUBSCRIPTION = 4
         private val CALLBACK_URL_REGEX = Regex("<(http://[^>]+)>", RegexOption.IGNORE_CASE)
 
         fun parseCallbackUrls(header: String?): List<String> {
             if (header.isNullOrBlank()) return emptyList()
             return CALLBACK_URL_REGEX.findAll(header).map { it.groupValues[1].trim() }.toList()
+        }
+
+        internal fun isSafeCallbackUrl(url: String): Boolean {
+            val uri = runCatching { URI(url) }.getOrNull() ?: return false
+            if (!uri.scheme.equals("http", ignoreCase = true)) return false
+            val host = uri.host?.trim()?.takeIf { it.isNotEmpty() } ?: return false
+            if (uri.port !in -1..65535 || uri.port == 0) return false
+            val addresses = runCatching { InetAddress.getAllByName(host) }.getOrNull() ?: return false
+            if (addresses.isEmpty()) return false
+            return addresses.all { addr ->
+                !addr.isLoopbackAddress &&
+                    !addr.isAnyLocalAddress &&
+                    !addr.isMulticastAddress &&
+                    !addr.isLinkLocalAddress &&
+                    addr.isSiteLocalAddress
+            }
         }
 
         fun parseTimeoutSeconds(header: String?): Int {

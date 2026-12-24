@@ -205,6 +205,20 @@ class McpHttpServerTest {
     }
 
     @Test
+    fun `chunked transfer encoding rejects integer overflow chunk size with 413`() {
+        val chunkedPayload = "1\r\na\r\n7fffffff\r\n"
+        val resp =
+            sendRawRequest(
+                "POST /mcp HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Authorization: Bearer $currentToken\r\n" +
+                    "Transfer-Encoding: chunked\r\n\r\n" +
+                    chunkedPayload,
+            )
+        assertEquals(413, resp.statusCode)
+    }
+
+    @Test
     fun `sse endpoint does not leak token and post message returns 202 with sse delivery`() {
         Socket("127.0.0.1", port).use { sseSocket ->
             sseSocket.soTimeout = 5000

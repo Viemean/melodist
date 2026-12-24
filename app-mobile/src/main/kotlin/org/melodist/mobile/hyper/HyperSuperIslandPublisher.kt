@@ -55,8 +55,10 @@ internal object HyperSuperIslandPublisher {
     @Volatile
     private var xmsfBlocked = false
 
-    private var networkJob: Job? = null
+    @Volatile
     private var dispatchGeneration = 0L
+
+    private var networkJob: Job? = null
 
     fun init(context: Context) {
         val appContext = context.applicationContext
@@ -91,24 +93,30 @@ internal object HyperSuperIslandPublisher {
                 Log.w(TAG, "Failed to build HyperOS Focus V3 notification", error)
             }.getOrNull() ?: return
 
-        val generation = synchronized(this) { ++dispatchGeneration }
-        networkJob?.cancel()
-        networkJob =
+        val generation =
+            synchronized(this) {
+                networkJob?.cancel()
+                ++dispatchGeneration
+            }
+        val job =
             scope.launch(Dispatchers.IO) {
                 networkMutex.withLock {
                     if (generation != dispatchGeneration) return@withLock
-                    val blocked =
-                        withContext(NonCancellable) {
-                            ShizukuXmsfBypass.setXmsfNetworkingEnabled(appContext, enabled = false)
+                    if (!xmsfBlocked) {
+                        val blocked =
+                            withContext(NonCancellable) {
+                                ShizukuXmsfBypass.setXmsfNetworkingEnabled(appContext, enabled = false)
+                            }
+                        if (blocked) {
+                            xmsfBlocked = true
                         }
-                    if (blocked) {
-                        xmsfBlocked = true
                     }
                     if (generation != dispatchGeneration) {
                         restoreXmsfIfBlocked(appContext)
                         return@withLock
                     }
                     postNotification(appContext, notification)
+                    if (!xmsfBlocked) return@withLock
                     try {
                         delay(XMSF_TIMED_CUT_MS)
                     } catch (_: CancellationException) {
@@ -119,14 +127,24 @@ internal object HyperSuperIslandPublisher {
                     }
                 }
             }
+        synchronized(this) {
+            if (generation == dispatchGeneration) {
+                networkJob = job
+            } else {
+                job.cancel()
+            }
+        }
     }
 
     fun dismiss(context: Context) {
         if (!isActive && !xmsfBlocked) return
         val appContext = context.applicationContext
-        val generation = synchronized(this) { ++dispatchGeneration }
-        networkJob?.cancel()
-        networkJob = null
+        val generation =
+            synchronized(this) {
+                networkJob?.cancel()
+                networkJob = null
+                ++dispatchGeneration
+            }
 
         val notificationManager =
             appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager

@@ -10,13 +10,12 @@ import com.tencent.qqmusic.third.api.contract.IQQMusicApi
 import com.tencent.qqmusic.third.api.contract.IQQMusicApiCallback
 import com.tencent.qqmusic.third.api.contract.IQQMusicApiEventListener
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
-import org.json.JSONObject
 import org.melodist.api.MusicApiService
 import org.melodist.api.search
 import org.melodist.data.DailyRecommendCacheManager
@@ -37,7 +36,6 @@ class QQMusicCommandDispatcher(
     private val eventNotifier: QQMusicEventNotifier,
 ) : IQQMusicApi.Stub() {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private var pendingLyricJob: Job? = null
 
     @Volatile
     private var lastSearchResults: List<Song> = emptyList()
@@ -280,16 +278,7 @@ class QQMusicCommandDispatcher(
                 }
 
                 "getPlayList" -> {
-                    val list = PlaybackManager.playlist.value
-                    val array = JSONArray()
-                    for (song in list) {
-                        array.put(JSONObject(QQMusicDataConverter.buildSongJson(context, song)))
-                    }
-                    Bundle().apply {
-                        putInt("code", 0)
-                        putString("data", array.toString())
-                        putBoolean("hasMore", false)
-                    }
+                    buildBoundedSongListBundle(PlaybackManager.playlist.value)
                 }
 
                 "getSongList", "getUserSongList" -> {
@@ -333,44 +322,42 @@ class QQMusicCommandDispatcher(
         Log.i(TAG, "executeAsync: action=$action, params=$params")
         if (action == "getLyricWithId" && callback != null) {
             val requestedSongId = extractSongIdFromParams(params)
-            pendingLyricJob?.cancel()
-            pendingLyricJob =
-                scope.launch {
-                    var lyrics = PlaybackManager.lyrics.value
-                    val currSong = PlaybackManager.currentSong.value
-                    val targetMid =
-                        if (requestedSongId.isNotBlank() && currSong != null &&
-                            (QQMusicDataConverter.resolveSongId(currSong) == requestedSongId || currSong.songMid == requestedSongId)
-                        ) {
-                            currSong.songMid
-                        } else if (requestedSongId.isNotBlank()) {
-                            requestedSongId
-                        } else {
-                            currSong?.songMid.orEmpty()
-                        }
+            scope.launch(Dispatchers.IO) {
+                var lyrics = PlaybackManager.lyrics.value
+                val currSong = PlaybackManager.currentSong.value
+                val targetMid =
+                    if (requestedSongId.isNotBlank() && currSong != null &&
+                        (QQMusicDataConverter.resolveSongId(currSong) == requestedSongId || currSong.songMid == requestedSongId)
+                    ) {
+                        currSong.songMid
+                    } else if (requestedSongId.isNotBlank()) {
+                        requestedSongId
+                    } else {
+                        currSong?.songMid.orEmpty()
+                    }
 
-                    if (lyrics.isEmpty() && targetMid.isNotBlank()) {
-                        lyrics = LyricCacheManager.getLyrics(targetMid).orEmpty()
-                    }
-                    if (lyrics.isEmpty()) {
-                        withTimeoutOrNull(2500L) {
-                            PlaybackManager.lyrics.first { it.isNotEmpty() }
-                        }?.let {
-                            lyrics = it
-                        }
-                    }
-                    val lrcText = QQMusicDataConverter.formatLyricsToLrc(lyrics)
-                    val result =
-                        Bundle().apply {
-                            putInt("code", 0)
-                            putString("data", lrcText)
-                        }
-                    try {
-                        callback.onReturn(result)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error invoking callback for getLyricWithId", e)
+                if (lyrics.isEmpty() && targetMid.isNotBlank()) {
+                    lyrics = LyricCacheManager.getLyrics(targetMid).orEmpty()
+                }
+                if (lyrics.isEmpty()) {
+                    withTimeoutOrNull(2500L) {
+                        PlaybackManager.lyrics.first { it.isNotEmpty() }
+                    }?.let {
+                        lyrics = it
                     }
                 }
+                val lrcText = QQMusicDataConverter.formatLyricsToLrc(lyrics)
+                val result =
+                    Bundle().apply {
+                        putInt("code", 0)
+                        putString("data", lrcText)
+                    }
+                try {
+                    callback.onReturn(result)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error invoking callback for getLyricWithId", e)
+                }
+            }
             return
         }
 
@@ -675,15 +662,7 @@ class QQMusicCommandDispatcher(
                 }
             }
         lastFetchedSongList = songs
-        val array = JSONArray()
-        for (song in songs) {
-            array.put(JSONObject(QQMusicDataConverter.buildSongJson(context, song)))
-        }
-        return Bundle().apply {
-            putInt("code", 0)
-            putString("data", array.toString())
-            putBoolean("hasMore", false)
-        }
+        return buildBoundedSongListBundle(songs)
     }
 
     private fun handleVoicePlay(params: Bundle?) {
@@ -774,7 +753,7 @@ class QQMusicCommandDispatcher(
         callback: IQQMusicApiCallback,
     ) {
         val query = extractSearchQuery(params)
-        scope.launch {
+        scope.launch(Dispatchers.IO) {
             try {
                 val songs = performSongSearch(query)
                 val result = buildSearchResultBundle(songs)
@@ -864,16 +843,32 @@ class QQMusicCommandDispatcher(
         return ""
     }
 
-    private fun buildSearchResultBundle(songs: List<Song>): Bundle {
+    private fun buildSearchResultBundle(songs: List<Song>): Bundle = buildBoundedSongListBundle(songs, includeCount = true)
+
+    private fun buildBoundedSongListBundle(
+        songs: List<Song>,
+        includeCount: Boolean = false,
+    ): Bundle {
         val array = JSONArray()
+        var approxBytes = 2
+        var truncated = false
         for (song in songs) {
-            array.put(JSONObject(QQMusicDataConverter.buildSongJson(context, song)))
+            val itemObj = QQMusicDataConverter.buildSongJsonObject(context, song)
+            val itemSize = itemObj.toString().toByteArray(Charsets.UTF_8).size + 1
+            if (array.length() > 0 && approxBytes + itemSize > MAX_BINDER_SONG_LIST_BYTES) {
+                truncated = true
+                break
+            }
+            array.put(itemObj)
+            approxBytes += itemSize
         }
         return Bundle().apply {
             putInt("code", 0)
             putString("data", array.toString())
-            putInt("count", array.length())
-            putBoolean("hasMore", false)
+            if (includeCount) {
+                putInt("count", array.length())
+            }
+            putBoolean("hasMore", truncated)
         }
     }
 
@@ -894,5 +889,6 @@ class QQMusicCommandDispatcher(
 
     companion object {
         private const val TAG = "MelodistQQMusicDispatcher"
+        private const val MAX_BINDER_SONG_LIST_BYTES = 256 * 1024
     }
 }

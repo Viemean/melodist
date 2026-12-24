@@ -25,23 +25,23 @@ object QQMusicDataConverter {
     const val EVENT_PLAY_MODE_CHANGED = "API_EVENT_PLAY_MODE_CHANGED"
     const val EVENT_FAVORITE_STATE_CHANGED = "API_EVENT_SONG_FAVORITE_STATE_CHANGED"
 
-    @Volatile
-    private var cachedSong: Song? = null
+    private class CachedSongEntry(
+        val song: Song,
+        val json: String,
+    )
+
+    private class CachedLrcEntry(
+        val lyrics: List<LyricLine>,
+        val showBilingual: Boolean,
+        val translationOnly: Boolean,
+        val lrc: String,
+    )
 
     @Volatile
-    private var cachedSongJson: String = "{}"
+    private var cachedSongEntry: CachedSongEntry? = null
 
     @Volatile
-    private var cachedLyricsList: List<LyricLine>? = null
-
-    @Volatile
-    private var cachedShowBilingual: Boolean = false
-
-    @Volatile
-    private var cachedTranslationOnly: Boolean = false
-
-    @Volatile
-    private var cachedFormattedLrc: String = ""
+    private var cachedLrcEntry: CachedLrcEntry? = null
 
     /**
      * 解析歌曲唯一标识字符串。
@@ -114,17 +114,12 @@ object QQMusicDataConverter {
     }
 
     /**
-     * 将歌曲模型构建为协议 JSON 字符串。
+     * 将歌曲模型构建为协议 JSONObject（用于批量歌单构建，不污染单曲缓存）。
      */
-    fun buildSongJson(
+    fun buildSongJsonObject(
         context: Context,
-        song: Song?,
-    ): String {
-        if (song == null) return "{}"
-        val curCached = cachedSong
-        if (curCached === song && cachedSongJson.isNotBlank() && cachedSongJson != "{}") {
-            return cachedSongJson
-        }
+        song: Song,
+    ): JSONObject {
         val primaryArtist = song.singerList.firstOrNull()
         val singerObj =
             JSONObject().apply {
@@ -140,19 +135,31 @@ object QQMusicDataConverter {
                 put("title", song.album)
                 put("coverUri", resolvedCover)
             }
-        val json =
-            JSONObject()
-                .apply {
-                    put("id", resolveSongId(song))
-                    put("mid", song.songMid)
-                    put("title", song.name)
-                    put("type", 0)
-                    put("coverUri", resolvedCover)
-                    put("singer", singerObj)
-                    put("album", albumObj)
-                }.toString()
-        cachedSong = song
-        cachedSongJson = json
+        return JSONObject().apply {
+            put("id", resolveSongId(song))
+            put("mid", song.songMid)
+            put("title", song.name)
+            put("type", 0)
+            put("coverUri", resolvedCover)
+            put("singer", singerObj)
+            put("album", albumObj)
+        }
+    }
+
+    /**
+     * 将歌曲模型构建为协议 JSON 字符串。
+     */
+    fun buildSongJson(
+        context: Context,
+        song: Song?,
+    ): String {
+        if (song == null) return "{}"
+        val cached = cachedSongEntry
+        if (cached != null && cached.song === song && cached.json.isNotBlank() && cached.json != "{}") {
+            return cached.json
+        }
+        val json = buildSongJsonObject(context, song).toString()
+        cachedSongEntry = CachedSongEntry(song = song, json = json)
         return json
     }
 
@@ -164,13 +171,14 @@ object QQMusicDataConverter {
         val settings = AppSettingsManager.settings.value
         val showBilingual = settings.showBilingualLyrics
         val translationOnly = showBilingual && settings.islandLyricTransOnly
-        val currentCachedLyrics = cachedLyricsList
+        val cached = cachedLrcEntry
         if (
-            currentCachedLyrics === lyrics &&
-            cachedShowBilingual == showBilingual &&
-            cachedTranslationOnly == translationOnly
+            cached != null &&
+            cached.lyrics === lyrics &&
+            cached.showBilingual == showBilingual &&
+            cached.translationOnly == translationOnly
         ) {
-            return cachedFormattedLrc
+            return cached.lrc
         }
 
         val sb = StringBuilder(lyrics.size * 48)
@@ -195,10 +203,13 @@ object QQMusicDataConverter {
             sb.append(text).append('\n')
         }
         val formatted = sb.toString()
-        cachedLyricsList = lyrics
-        cachedShowBilingual = showBilingual
-        cachedTranslationOnly = translationOnly
-        cachedFormattedLrc = formatted
+        cachedLrcEntry =
+            CachedLrcEntry(
+                lyrics = lyrics,
+                showBilingual = showBilingual,
+                translationOnly = translationOnly,
+                lrc = formatted,
+            )
         return formatted
     }
 

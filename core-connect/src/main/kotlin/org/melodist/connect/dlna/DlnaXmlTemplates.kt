@@ -144,13 +144,19 @@ object DlnaXmlTemplates {
         serviceType: String,
         actionName: String,
         bodyXml: String = "",
-    ): String =
-        """<?xml version="1.0" encoding="utf-8"?>
+    ): String {
+        val safeServiceType = escapeXml(serviceType)
+        val safeActionName =
+            actionName
+                .filter { it.isLetterOrDigit() || it == '_' || it == '-' || it == '.' }
+                .ifBlank { "Action" }
+        return """<?xml version="1.0" encoding="utf-8"?>
 <s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" s:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/">
   <s:Body>
-    <u:${actionName}Response xmlns:u="$serviceType">$bodyXml</u:${actionName}Response>
+    <u:${safeActionName}Response xmlns:u="$safeServiceType">$bodyXml</u:${safeActionName}Response>
   </s:Body>
 </s:Envelope>"""
+    }
 
     fun buildSoapFault(
         errorCode: Int,

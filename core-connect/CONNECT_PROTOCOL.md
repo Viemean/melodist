@@ -13,9 +13,7 @@ Melodist Connect 使用 WebSocket 进行控制指令与状态同步，通过 HTT
   - `id`: 设备 UUID
   - `name`: 设备名称
   - `type`: 设备类型（`TV` / `MOBILE`，缺失时默认 `TV`）
-  - `token`: 鉴权凭证
-  - `pin`: 6 位数字配对码
-  - `host`: IPv4 地址
+  - `host`: IPv4 地址（`token` 与 `pin` 不再通过明文 mDNS TXT 广播，仅在配对握手与二维码中传递）
 
 ### 1.2 二维码配对协议 (`QrPairData`)
 TV 端配对二维码数据结构：
