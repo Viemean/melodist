@@ -6,8 +6,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.UserSession
 import org.melodist.api.getUserMusicPreference
 import org.melodist.api.setUserMusicPreference
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.MusicPreferenceItem
 import org.melodist.model.UserMusicPreference
 
@@ -26,6 +28,18 @@ object UserMusicPreferenceManager {
 
     private val apiService = MusicApiService()
 
+    @Volatile
+    private var cachedAccountUin: String = ""
+
+    init {
+        MemoryCacheRegistry.register("UserMusicPreferenceManager", onClear = { clear() })
+    }
+
+    fun clear() {
+        cachedAccountUin = ""
+        _preferenceFlow.value = null
+    }
+
     /**
      * 刷新并获取最新听歌偏好。
      *
@@ -33,13 +47,22 @@ object UserMusicPreferenceManager {
      */
     suspend fun refresh(force: Boolean = false): UserMusicPreference? =
         withContext(Dispatchers.IO) {
-            if (!force && _preferenceFlow.value != null) {
+            if (!UserSession.isLoggedIn) {
+                clear()
+                return@withContext null
+            }
+            val requestUin = UserSession.profile.uin
+            if (!force && _preferenceFlow.value != null && cachedAccountUin == requestUin) {
                 return@withContext _preferenceFlow.value
             }
             _isLoadingFlow.value = true
             try {
                 val remote = apiService.getUserMusicPreference()
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
+                    return@withContext null
+                }
                 if (remote != null) {
+                    cachedAccountUin = requestUin
                     _preferenceFlow.value = remote
                 }
                 remote

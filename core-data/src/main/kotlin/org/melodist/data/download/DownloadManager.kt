@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,7 +77,7 @@ object DownloadManager {
 
     private var appContext: Context? = null
     private var prefs: SharedPreferences? = null
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val httpClient =
         OkHttpClient
             .Builder()
@@ -356,6 +357,8 @@ object DownloadManager {
             val firstCall = httpClient.newCall(reqBuilder.build())
             activeCalls[task.id] = firstCall
             var response: okhttp3.Response? = null
+            var expectedTotalBytes = -1L
+            var finalDownloadedBytes = 0L
             try {
                 response = firstCall.execute()
 
@@ -374,14 +377,15 @@ object DownloadManager {
                 val isPartial = response.code == 206
                 val body = response.body
                 val contentLength = body.contentLength()
+                val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
                 val totalBytes =
-                    if (isPartial) {
-                        existingBytes + contentLength
-                    } else if (contentLength > 0L) {
-                        contentLength
-                    } else {
-                        -1L
+                    when {
+                        contentRangeTotal > 0L -> contentRangeTotal
+                        isPartial && contentLength > 0L -> existingBytes + contentLength
+                        !isPartial && contentLength > 0L -> contentLength
+                        else -> -1L
                     }
+                expectedTotalBytes = totalBytes
 
                 val appendMode = isPartial && existingBytes > 0L
                 var downloaded = if (appendMode) existingBytes else 0L
@@ -433,11 +437,20 @@ object DownloadManager {
                         }
                     }
                 }
+                finalDownloadedBytes = downloaded
             } finally {
                 response?.close()
             }
 
             ensureDownloading(task.id, "before finalize")
+
+            val actualFileSize = if (tempFile.exists()) tempFile.length() else 0L
+            check(actualFileSize > 0L) { "下载文件为空" }
+            if (expectedTotalBytes > 0L) {
+                check(finalDownloadedBytes == expectedTotalBytes && actualFileSize == expectedTotalBytes) {
+                    "下载不完整 ($actualFileSize / $expectedTotalBytes 字节)"
+                }
+            }
 
             // 原子重命名为目标文件
             if (tempFile.exists()) {
@@ -524,6 +537,13 @@ object DownloadManager {
             }
             scheduleNextDownloads()
         }
+    }
+
+    internal fun parseContentRangeTotal(header: String?): Long {
+        if (header.isNullOrBlank()) return -1L
+        val slashIndex = header.lastIndexOf('/')
+        if (slashIndex < 0 || slashIndex == header.lastIndex) return -1L
+        return header.substring(slashIndex + 1).trim().toLongOrNull() ?: -1L
     }
 
     private suspend fun finalizeDownload(

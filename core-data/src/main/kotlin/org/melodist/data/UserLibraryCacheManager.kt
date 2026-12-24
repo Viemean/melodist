@@ -213,7 +213,11 @@ object UserLibraryCacheManager {
         scope.launch {
             try {
                 val file = cacheFile ?: return@launch
-                file.writeText(json.encodeToString(UserLibraryData.serializer(), data))
+                JsonCacheFileHelper.writeTextAtomically(
+                    file,
+                    json.encodeToString(UserLibraryData.serializer(), data),
+                    TAG,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save user library cache to disk", e)
@@ -225,7 +229,11 @@ object UserLibraryCacheManager {
         scope.launch {
             try {
                 val file = favSongsCacheFile ?: return@launch
-                file.writeText(json.encodeToString(FavoriteSongsCache.serializer(), cache))
+                JsonCacheFileHelper.writeTextAtomically(
+                    file,
+                    json.encodeToString(FavoriteSongsCache.serializer(), cache),
+                    TAG,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save favorite songs cache to disk", e)
@@ -922,7 +930,11 @@ object UserLibraryCacheManager {
         scope.launch {
             try {
                 val file = getPlaylistCacheFile(dirId, tid) ?: return@launch
-                file.writeText(json.encodeToString(PlaylistSongsCache.serializer(), cache))
+                JsonCacheFileHelper.writeTextAtomically(
+                    file,
+                    json.encodeToString(PlaylistSongsCache.serializer(), cache),
+                    TAG,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save playlist songs cache to disk: dirId=$dirId, tid=$tid", e)
@@ -985,9 +997,14 @@ object UserLibraryCacheManager {
             }
         }
         return withContext(Dispatchers.IO) {
+            val requestUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
             if (forceRefresh) {
                 try {
                     val all = fetchAllPlaylistSongs(apiService, dirId, tid, isFav)
+                    val activeUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                    if (activeUin != requestUin) {
+                        return@withContext emptyList()
+                    }
                     savePlaylistSongsCache(dirId, tid, all, all.size)
                     all
                 } catch (e: Exception) {
@@ -1025,6 +1042,12 @@ object UserLibraryCacheManager {
         targetTotalCount: Int = 0,
     ): List<Song> {
         return withContext(Dispatchers.IO) {
+            val requestUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+
+            fun isSameAccount(): Boolean {
+                val activeUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+                return activeUin == requestUin
+            }
             try {
                 val localSongs = getCachedPlaylistSongs(dirId, tid) ?: emptyList()
                 val remoteSongs =
@@ -1035,9 +1058,11 @@ object UserLibraryCacheManager {
                         page = 1,
                         pageSize = 30,
                     )
+                if (!isSameAccount()) return@withContext emptyList()
 
                 if (localSongs.isEmpty() && remoteSongs.isNotEmpty()) {
                     val all = fetchAllPlaylistSongs(apiService, dirId, tid, isFav)
+                    if (!isSameAccount()) return@withContext emptyList()
                     savePlaylistSongsCache(dirId, tid, all, all.size)
                     return@withContext all
                 }
@@ -1061,6 +1086,7 @@ object UserLibraryCacheManager {
                         return@withContext localSongs
                     } else {
                         val all = fetchAllPlaylistSongs(apiService, dirId, tid, isFav)
+                        if (!isSameAccount()) return@withContext emptyList()
                         savePlaylistSongsCache(dirId, tid, all, all.size)
                         return@withContext all
                     }
@@ -1082,6 +1108,7 @@ object UserLibraryCacheManager {
                 }
 
                 val all = fetchAllPlaylistSongs(apiService, dirId, tid, isFav)
+                if (!isSameAccount()) return@withContext emptyList()
                 savePlaylistSongsCache(dirId, tid, all, all.size)
                 all
             } catch (e: Exception) {
@@ -1149,7 +1176,11 @@ object UserLibraryCacheManager {
         scope.launch {
             try {
                 val file = favCategoriesCacheFile ?: return@launch
-                file.writeText(json.encodeToString(FavoriteCategoriesCache.serializer(), cache))
+                JsonCacheFileHelper.writeTextAtomically(
+                    file,
+                    json.encodeToString(FavoriteCategoriesCache.serializer(), cache),
+                    TAG,
+                )
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save favorite categories cache to disk", e)

@@ -10,6 +10,7 @@ import java.io.RandomAccessFile
 object FlacTailSanitizer {
     private const val TAG = "FlacTailSanitizer"
     private const val MAX_SCAN_TAIL_BYTES = 65536
+    private const val MAX_TRAILING_GARBAGE_BYTES = 4096
     private const val MIN_FLAC_FILE_SIZE = 42L
     private const val STREAMINFO_BLOCK_LENGTH = 34
     private const val MAX_HEADER_BYTES = 16
@@ -127,6 +128,7 @@ object FlacTailSanitizer {
                 }
 
                 var validFrameLength = -1
+                var trailingMatchCount = 0
                 for (offset in lastHeaderLen until maxFrameBytes - 2) {
                     val byteVal = buffer[lastValidHeaderIdx + offset].toInt() and 0xFF
                     runningCrc = ((runningCrc shl 8) and 0xFFFF) xor CRC16_TABLE[(runningCrc ushr 8) xor byteVal]
@@ -136,19 +138,24 @@ object FlacTailSanitizer {
                     val storedCrc = (nextByte0 shl 8) or nextByte1
 
                     if (runningCrc == storedCrc) {
-                        validFrameLength = offset + 3
+                        val candidateLen = offset + 3
+                        val candidateExtra = maxFrameBytes - candidateLen
+                        if (candidateExtra in 1..MAX_TRAILING_GARBAGE_BYTES) {
+                            validFrameLength = candidateLen
+                            trailingMatchCount++
+                        }
                     }
                 }
 
-                // 最后一帧未命中合法 CRC-16（可能是被截断的帧），不做破坏性回退截断
-                if (validFrameLength <= 0) {
+                // 仅在尾部安全窗口内命中唯一合法 CRC-16 时才截断，避免随机 16-bit 碰撞破坏截断帧
+                if (validFrameLength <= 0 || trailingMatchCount != 1) {
                     return false
                 }
 
                 val expectedEndOffset = tailOffset + lastValidHeaderIdx + validFrameLength
                 val extraBytes = fileLength - expectedEndOffset
 
-                if (extraBytes in 1..MAX_SCAN_TAIL_BYTES) {
+                if (extraBytes in 1..MAX_TRAILING_GARBAGE_BYTES) {
                     Log.i(TAG, "Truncating $extraBytes trailing corrupted bytes from ${file.name}")
                     raf.setLength(expectedEndOffset)
                     return true

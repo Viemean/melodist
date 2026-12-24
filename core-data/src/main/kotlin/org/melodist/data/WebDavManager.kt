@@ -5,10 +5,13 @@ import android.content.SharedPreferences
 import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -21,6 +24,7 @@ import org.melodist.model.WebDavServer
 import org.melodist.model.WebDavSongCache
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 object WebDavManager {
     private const val TAG = "WebDavManager"
@@ -34,19 +38,72 @@ object WebDavManager {
     private var lyricsDir: File? = null
     private val json = org.melodist.model.MelodistJson.default
     private val webDavService = WebDavService()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val configLock = Any()
+    private val persistLock = Any()
+    private val cachedSongsView = ConcurrentHashMap<String, Pair<List<WebDavSongCache>, List<Song>>>()
 
+    @Volatile
     private var inMemoryConfig = WebDavConfig()
 
     fun init(context: Context) {
         val appCtx = context.applicationContext
         appContext = appCtx
         if (prefs == null) {
-            prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            cacheDir = File(appCtx.cacheDir, CacheDirs.WEBDAV).apply { mkdirs() }
-            coversDir = File(appCtx.cacheDir, CacheDirs.COVERS).apply { mkdirs() }
-            lyricsDir = File(appCtx.cacheDir, CacheDirs.LYRICS).apply { mkdirs() }
-            loadConfig()
+            synchronized(configLock) {
+                if (prefs != null) return
+                prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                cacheDir = File(appCtx.cacheDir, CacheDirs.WEBDAV)
+                coversDir = File(appCtx.cacheDir, CacheDirs.COVERS)
+                lyricsDir = File(appCtx.cacheDir, CacheDirs.LYRICS)
+                loadConfig()
+            }
+            scope.launch {
+                cacheDir?.mkdirs()
+                coversDir?.mkdirs()
+                lyricsDir?.mkdirs()
+            }
         }
+    }
+
+    internal fun extractSafeExtension(
+        href: String,
+        defaultExt: String = "flac",
+    ): String {
+        val cleanPath = href.substringBefore('?').substringBefore('#')
+        val fileName = cleanPath.substringAfterLast('/')
+        val dotIndex = fileName.lastIndexOf('.')
+        if (dotIndex <= 0 || dotIndex == fileName.lastIndex) return defaultExt
+        val candidate = fileName.substring(dotIndex + 1).lowercase()
+        return if (candidate.length in 1..8 && candidate.all { it.isLetterOrDigit() }) {
+            candidate
+        } else {
+            defaultExt
+        }
+    }
+
+    internal fun resolveServerForSong(song: Song): WebDavServer? {
+        val servers = inMemoryConfig.servers
+        if (song.songMid.startsWith("webdav_")) {
+            val rest = song.songMid.removePrefix("webdav_")
+            val lastUnderscore = rest.lastIndexOf('_')
+            if (lastUnderscore > 0) {
+                val parsedServerId = rest.substring(0, lastUnderscore)
+                servers.find { it.id == parsedServerId }?.let { return it }
+            }
+        }
+        return getActiveServer()
+    }
+
+    private inline fun updateConfig(transform: (WebDavConfig) -> WebDavConfig) {
+        synchronized(configLock) {
+            val current = inMemoryConfig
+            val updated = transform(current)
+            if (updated === current) return
+            inMemoryConfig = updated
+            cachedSongsView.clear()
+        }
+        scheduleSaveConfig()
     }
 
     fun getSafeCoversDir(): File {
@@ -73,34 +130,45 @@ object WebDavManager {
         val raw = prefs?.getString(KEY_CONFIG, null)
         if (!raw.isNullOrBlank()) {
             try {
-                inMemoryConfig = json.decodeFromString<WebDavConfig>(raw)
+                val decoded = json.decodeFromString<WebDavConfig>(raw)
+                synchronized(configLock) {
+                    inMemoryConfig = decoded
+                    cachedSongsView.clear()
+                }
             } catch (e: Exception) {
                 Log.w("WebDavManager", "Failed to decode WebDavConfig from preferences, resetting to default", e)
-                inMemoryConfig = WebDavConfig()
+                synchronized(configLock) {
+                    inMemoryConfig = WebDavConfig()
+                    cachedSongsView.clear()
+                }
             }
         }
     }
 
-    private fun saveConfig() {
-        try {
-            val raw = json.encodeToString(inMemoryConfig)
-            prefs?.edit()?.putString(KEY_CONFIG, raw)?.apply()
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            Log.w("WebDavManager", "Operation failed", e)
+    private fun scheduleSaveConfig() {
+        scope.launch {
+            synchronized(persistLock) {
+                try {
+                    val raw = json.encodeToString(inMemoryConfig)
+                    prefs?.edit()?.putString(KEY_CONFIG, raw)?.apply()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w("WebDavManager", "Operation failed", e)
+                }
+            }
         }
     }
 
     fun getServers(): List<WebDavServer> = inMemoryConfig.servers
 
     fun getActiveServer(): WebDavServer? {
-        val activeId = inMemoryConfig.activeServerId
-        return inMemoryConfig.servers.find { it.id == activeId } ?: inMemoryConfig.servers.firstOrNull()
+        val cfg = inMemoryConfig
+        val activeId = cfg.activeServerId
+        return cfg.servers.find { it.id == activeId } ?: cfg.servers.firstOrNull()
     }
 
     fun setActiveServer(serverId: String) {
-        inMemoryConfig = inMemoryConfig.copy(activeServerId = serverId)
-        saveConfig()
+        updateConfig { it.copy(activeServerId = serverId) }
     }
 
     /**
@@ -122,24 +190,23 @@ object WebDavManager {
             } else {
                 server
             }
-        val currentServers = inMemoryConfig.servers.toMutableList()
-        val existingIndex = currentServers.indexOfFirst { it.id == updatedServer.id }
-        if (existingIndex >= 0) {
-            currentServers[existingIndex] = updatedServer
-        } else {
-            currentServers.add(updatedServer)
-        }
-
-        val activeId =
-            if (inMemoryConfig.activeServerId.isNullOrBlank()) {
-                updatedServer.id
-            } else {
-                inMemoryConfig.activeServerId
-            }
-
         WebDavService.invalidateClient(updatedServer.id)
-        inMemoryConfig = inMemoryConfig.copy(servers = currentServers, activeServerId = activeId)
-        saveConfig()
+        updateConfig { cfg ->
+            val currentServers = cfg.servers.toMutableList()
+            val existingIndex = currentServers.indexOfFirst { it.id == updatedServer.id }
+            if (existingIndex >= 0) {
+                currentServers[existingIndex] = updatedServer
+            } else {
+                currentServers.add(updatedServer)
+            }
+            val activeId =
+                if (cfg.activeServerId.isNullOrBlank()) {
+                    updatedServer.id
+                } else {
+                    cfg.activeServerId
+                }
+            cfg.copy(servers = currentServers, activeServerId = activeId)
+        }
     }
 
     /**
@@ -148,16 +215,17 @@ object WebDavManager {
      * @param serverId 待移除的服务器唯一 ID
      */
     fun removeServer(serverId: String) {
-        val currentServers = inMemoryConfig.servers.filterNot { it.id == serverId }
-        val newActiveId =
-            if (inMemoryConfig.activeServerId == serverId) {
-                currentServers.firstOrNull()?.id
-            } else {
-                inMemoryConfig.activeServerId
-            }
         WebDavService.invalidateClient(serverId)
-        inMemoryConfig = inMemoryConfig.copy(servers = currentServers, activeServerId = newActiveId)
-        saveConfig()
+        updateConfig { cfg ->
+            val currentServers = cfg.servers.filterNot { it.id == serverId }
+            val newActiveId =
+                if (cfg.activeServerId == serverId) {
+                    currentServers.firstOrNull()?.id
+                } else {
+                    cfg.activeServerId
+                }
+            cfg.copy(servers = currentServers, activeServerId = newActiveId)
+        }
     }
 
     suspend fun resolvePlaybackUrl(
@@ -177,7 +245,7 @@ object WebDavManager {
         relativeHref: String,
     ): File {
         val dir = getSafeCacheDir()
-        val ext = relativeHref.substringAfterLast('.', "flac")
+        val ext = extractSafeExtension(relativeHref, "flac")
         val cleanName = (serverId + relativeHref).hashCode().toString().replace("-", "n")
         return File(dir, "$cleanName.$ext")
     }
@@ -197,7 +265,7 @@ object WebDavManager {
             val local = getLocalCacheFile(server.id, relativeHref)
             if (local.exists() && local.length() > 64 * 1024L) return@withContext local
 
-            val ext = relativeHref.substringAfterLast('.', "mp3")
+            val ext = extractSafeExtension(relativeHref, "mp3")
             val cleanName = (server.id + relativeHref).hashCode().toString().replace("-", "n")
             val sliceFile = File(getSafeCacheDir(), "slice_$cleanName.$ext")
             if (sliceFile.exists() && sliceFile.length() > 64 * 1024L) return@withContext sliceFile
@@ -205,7 +273,15 @@ object WebDavManager {
             try {
                 val bytes = webDavService.fetchRangeBytes(server, relativeHref, 0L, 1_572_863L)
                 if (bytes != null && bytes.size > 32 * 1024) {
-                    sliceFile.writeBytes(bytes)
+                    val tmpSlice = File(sliceFile.parentFile, "${sliceFile.name}.tmp_${System.nanoTime()}")
+                    try {
+                        tmpSlice.writeBytes(bytes)
+                        if (!tmpSlice.renameTo(sliceFile)) {
+                            sliceFile.writeBytes(bytes)
+                        }
+                    } finally {
+                        if (tmpSlice.exists()) tmpSlice.delete()
+                    }
                     sliceFile
                 } else {
                     null
@@ -230,9 +306,9 @@ object WebDavManager {
     ): WebDavSongCache =
         withContext(Dispatchers.IO) {
             var updated = rawCache
-            val ext = rawCache.href.substringAfterLast('.', "flac")
+            val ext = extractSafeExtension(rawCache.href, "flac")
             val hash = (server.id + rawCache.href).hashCode().toString().replace("-", "n")
-            val tmpHdrFile = File(getSafeCacheDir(), "hdr_$hash.$ext")
+            val tmpHdrFile = File(getSafeCacheDir(), "hdr_${hash}_${System.nanoTime()}.$ext")
 
             try {
                 // 请求头部 256KB
@@ -419,7 +495,7 @@ object WebDavManager {
      */
     suspend fun getSongLyrics(song: Song): String? =
         withContext(Dispatchers.IO) {
-            val server = getActiveServer() ?: return@withContext null
+            val server = resolveServerForSong(song) ?: return@withContext null
             val relativeHref = song.mediaMid.ifBlank { song.localFilePath ?: "" }
             if (relativeHref.isBlank()) return@withContext null
 
@@ -519,8 +595,13 @@ object WebDavManager {
             }
 
             val finalSongList = existingMap.values.toList()
-            val updatedServer = server.copy(cachedSongs = finalSongList)
-            saveServer(updatedServer)
+            updateConfig { cfg ->
+                val servers =
+                    cfg.servers.map { existing ->
+                        if (existing.id == server.id) existing.copy(cachedSongs = finalSongList) else existing
+                    }
+                cfg.copy(servers = servers)
+            }
 
             finalSongList
         }
@@ -574,8 +655,13 @@ object WebDavManager {
             }
 
             val finalSongList = existingMap.values.toList()
-            val updatedServer = server.copy(cachedSongs = finalSongList)
-            saveServer(updatedServer)
+            updateConfig { cfg ->
+                val servers =
+                    cfg.servers.map { existing ->
+                        if (existing.id == server.id) existing.copy(cachedSongs = finalSongList) else existing
+                    }
+                cfg.copy(servers = servers)
+            }
 
             finalSongList
         }
@@ -588,22 +674,41 @@ object WebDavManager {
                 getActiveServer()
             } ?: return emptyList()
 
-        return targetServer.cachedSongs.map { cache ->
-            val s = cache.toSong()
-            val effectiveCover =
-                if (s.coverUrl.isBlank()) {
-                    getSongCoverPath(targetServer.id, cache.href) ?: ""
-                } else {
-                    s.coverUrl
-                }
-            val effectiveRaw =
-                if (s.rawCoverUrl.isBlank()) {
-                    getSongRawCoverPath(targetServer.id, cache.href) ?: ""
-                } else {
-                    s.rawCoverUrl
-                }
-            s.copy(coverUrl = effectiveCover, rawCoverUrl = effectiveRaw)
+        val cachedEntry = cachedSongsView[targetServer.id]
+        if (cachedEntry != null && cachedEntry.first === targetServer.cachedSongs) {
+            return cachedEntry.second
         }
+
+        val mapped =
+            targetServer.cachedSongs.map { cache ->
+                val hash = (cache.serverId + cache.href).hashCode().toString().replace("-", "n")
+                val coverUrl =
+                    cache.coverPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { if (it.startsWith("/")) "file://$it" else it }
+                        .orEmpty()
+                val rawCoverUrl =
+                    cache.rawCoverPath
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { if (it.startsWith("/")) "file://$it" else it }
+                        .orEmpty()
+                Song(
+                    songId = (cache.serverId + cache.href).hashCode().toLong() and 0x7FFFFFFFL,
+                    songMid = "webdav_${cache.serverId}_$hash",
+                    name = cache.title.ifBlank { "未知歌曲" },
+                    singer = cache.artist.ifBlank { "未知歌手" },
+                    album = cache.album.ifBlank { "WebDAV 专辑" },
+                    durationSeconds = cache.duration,
+                    currentTier = org.melodist.model.AudioQualityTier.SQ,
+                    coverUrl = coverUrl,
+                    rawCoverUrl = rawCoverUrl,
+                    localFilePath = cache.localCachedPath,
+                    mediaMid = cache.href,
+                    dateAdded = cache.lastModified ?: 0L,
+                )
+            }
+        cachedSongsView[targetServer.id] = targetServer.cachedSongs to mapped
+        return mapped
     }
 
     fun clearCachedSongs(serverId: String? = null) {
@@ -614,24 +719,39 @@ object WebDavManager {
                 getActiveServer()
             } ?: return
 
-        val serverFolder = getSafeCoversDir()
-        if (serverFolder.exists()) {
-            val prefix = "webdav_${targetServer.id}_"
-            targetServer.cachedSongs.forEach { song ->
-                song.coverPath?.let { p ->
-                    val f = File(p)
-                    if (f.exists()) f.delete()
-                }
-                song.rawCoverPath?.let { p ->
-                    val f = File(p)
-                    if (f.exists()) f.delete()
-                }
-            }
-            serverFolder.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { it.delete() }
+        val songsToClean = targetServer.cachedSongs
+        val targetId = targetServer.id
+        updateConfig { cfg ->
+            cfg.copy(
+                servers = cfg.servers.map { if (it.id == targetId) it.copy(cachedSongs = emptyList()) else it },
+            )
         }
 
-        val updated = targetServer.copy(cachedSongs = emptyList())
-        saveServer(updated)
+        scope.launch {
+            val serverFolder = getSafeCoversDir()
+            if (serverFolder.exists()) {
+                val hashes =
+                    songsToClean
+                        .map { (targetId + it.href).hashCode().toString().replace("-", "n") }
+                        .toSet()
+                songsToClean.forEach { song ->
+                    song.coverPath?.let { p ->
+                        val f = File(p)
+                        if (f.exists()) f.delete()
+                    }
+                    song.rawCoverPath?.let { p ->
+                        val f = File(p)
+                        if (f.exists()) f.delete()
+                    }
+                }
+                serverFolder.listFiles()?.forEach { file ->
+                    val name = file.name
+                    if (hashes.any { h -> name.startsWith("webdav_$h") || name.startsWith("webdav_raw_$h") }) {
+                        file.delete()
+                    }
+                }
+            }
+        }
     }
 
     fun getSortOrder(serverId: String? = null): org.melodist.model.SongSortOrder {
@@ -691,21 +811,22 @@ object WebDavManager {
     }
 
     fun onCacheCleared() {
-        val updatedServers =
-            inMemoryConfig.servers.map { server ->
-                val cleanedSongs =
-                    server.cachedSongs.map { song ->
-                        val cp = song.coverPath
-                        if (!cp.isNullOrBlank() && !File(cp).exists()) {
-                            song.copy(coverPath = null)
-                        } else {
-                            song
+        updateConfig { cfg ->
+            val updatedServers =
+                cfg.servers.map { server ->
+                    val cleanedSongs =
+                        server.cachedSongs.map { song ->
+                            val cp = song.coverPath
+                            if (!cp.isNullOrBlank() && !File(cp).exists()) {
+                                song.copy(coverPath = null)
+                            } else {
+                                song
+                            }
                         }
-                    }
-                server.copy(cachedSongs = cleanedSongs)
-            }
-        inMemoryConfig = inMemoryConfig.copy(servers = updatedServers)
-        saveConfig()
+                    server.copy(cachedSongs = cleanedSongs)
+                }
+            cfg.copy(servers = updatedServers)
+        }
     }
 
     /**
@@ -713,14 +834,20 @@ object WebDavManager {
      *
      * @param serverId 服务器唯一 ID
      * @param href 音频资源相对路径
+     * @param lastModified 可选文件修改时间戳，用于命中带时间戳后缀的缓存封面
      * @return 以 `file://` 起始的本地图片路径；无缓存图片时返回 null
      */
     fun getSongCoverPath(
         serverId: String,
         href: String,
+        lastModified: Long? = null,
     ): String? {
         val folder = getSafeCoversDir()
         val hash = (serverId + href).hashCode().toString().replace("-", "n")
+        if (lastModified != null && lastModified > 0L) {
+            val webpMod = File(folder, "webdav_${hash}_$lastModified.webp")
+            if (webpMod.exists() && webpMod.length() > 0L) return "file://${webpMod.absolutePath}"
+        }
         val webp = File(folder, "webdav_$hash.webp")
         if (webp.exists() && webp.length() > 0L) return "file://${webp.absolutePath}"
         val png = File(folder, "webdav_$hash.png")
@@ -825,7 +952,7 @@ object WebDavManager {
                     }
                     val sRate = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_SAMPLERATE)?.toIntOrNull()
                     val bRate = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()
-                    val ext = relativeHref.substringAfterLast('.', "flac")
+                    val ext = extractSafeExtension(relativeHref, "flac")
                     if (sRate != null && sRate > 0) {
                         finalTier =
                             org.melodist.model.AudioQualityTier
@@ -849,8 +976,8 @@ object WebDavManager {
             // 线上流式播放场景：若缺少封面、音质，或歌手/专辑为占位信息，拉取头部 512KB
             val isMetadataMissing = finalArtist.isNullOrBlank() && (song.singer.isBlank() || song.singer == "WebDAV 音频" || song.singer == "未知歌手")
             if (finalCoverUrl.isNullOrBlank() || finalRawCoverUrl.isNullOrBlank() || finalTier == null || isMetadataMissing) {
-                val ext = relativeHref.substringAfterLast('.', "flac")
-                val tmpHdrFile = File(getSafeCacheDir(), "hdr_play_$hash.$ext")
+                val ext = extractSafeExtension(relativeHref, "flac")
+                val tmpHdrFile = File(getSafeCacheDir(), "hdr_play_${hash}_${System.nanoTime()}.$ext")
                 try {
                     val headerBytes = webDavService.fetchRangeBytes(server, relativeHref, 0L, 524287L)
                     if (headerBytes != null && headerBytes.isNotEmpty()) {
@@ -961,7 +1088,7 @@ object WebDavManager {
      */
     suspend fun ensureRawCover(song: Song): String? =
         withContext(Dispatchers.IO) {
-            val server = getActiveServer() ?: return@withContext null
+            val server = resolveServerForSong(song) ?: return@withContext null
             val relativeHref = song.mediaMid.ifBlank { song.localFilePath ?: "" }
             if (relativeHref.isBlank()) return@withContext null
 

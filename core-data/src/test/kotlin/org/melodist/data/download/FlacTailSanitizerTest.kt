@@ -182,6 +182,41 @@ class FlacTailSanitizerTest {
     }
 
     @Test
+    fun `does not truncate when spurious crc16 collision occurs more than 4KB before eof`() {
+        val tempFile = File.createTempFile("test_flac_far_collision", ".flac")
+        tempFile.deleteOnExit()
+
+        val validFrame = buildValidFrame(frameNumber = 0, payloadLen = 256)
+        val extra = ByteArray(5000) { 0x33 }
+        val content = buildStreamInfoHeader() + validFrame + extra
+        tempFile.writeBytes(content)
+
+        val sanitized = FlacTailSanitizer.sanitize(tempFile)
+        assertFalse(sanitized)
+        assertEquals(content.size.toLong(), tempFile.length())
+    }
+
+    @Test
+    fun `does not truncate when trailing window contains ambiguous multiple crc16 matches`() {
+        val tempFile = File.createTempFile("test_flac_ambiguous_crc", ".flac")
+        tempFile.deleteOnExit()
+
+        val validFrame = buildValidFrame(frameNumber = 0, payloadLen = 192)
+        val tailPrefix = validFrame + byteArrayOf(0x11, 0x22, 0x33)
+        val secondCrc = computeFlacCrc16(tailPrefix, 0, tailPrefix.size)
+        val ambiguousTail =
+            tailPrefix +
+                byteArrayOf(((secondCrc ushr 8) and 0xFF).toByte(), (secondCrc and 0xFF).toByte()) +
+                byteArrayOf(0x55, 0x66)
+        val content = buildStreamInfoHeader() + ambiguousTail
+        tempFile.writeBytes(content)
+
+        val sanitized = FlacTailSanitizer.sanitize(tempFile)
+        assertFalse(sanitized)
+        assertEquals(content.size.toLong(), tempFile.length())
+    }
+
+    @Test
     fun `ignores non-flac files`() {
         val tempFile = File.createTempFile("test_not_flac", ".mp3")
         tempFile.deleteOnExit()

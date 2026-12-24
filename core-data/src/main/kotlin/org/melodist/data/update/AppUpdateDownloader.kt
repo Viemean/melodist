@@ -8,21 +8,30 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
+import android.os.Looper
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.IntentCompat
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
 import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
 sealed interface UpdateDownloadState {
     data object Idle : UpdateDownloadState
@@ -45,6 +54,9 @@ sealed interface UpdateDownloadState {
 object AppUpdateDownloader {
     private const val TAG = "AppUpdateDownloader"
     private const val MIN_VALID_APK_BYTES = 1024 * 1024L
+    private const val INSTALL_RECEIVER_TIMEOUT_MS = 5 * 60 * 1000L
+
+    private val installScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val httpClient by lazy {
         OkHttpClient
@@ -134,8 +146,16 @@ object AppUpdateDownloader {
                         requestBuilder.header("Range", "bytes=$existingBytes-")
                     }
 
+                    val call = httpClient.newCall(requestBuilder.build())
+                    val cancelHandle =
+                        currentCoroutineContext().job.invokeOnCompletion { cause ->
+                            if (cause is CancellationException) {
+                                call.cancel()
+                            }
+                        }
                     try {
-                        httpClient.newCall(requestBuilder.build()).execute().use { response ->
+                        currentCoroutineContext().ensureActive()
+                        call.execute().use { response ->
                             if (response.code == 416) {
                                 // 分片范围无效，清理残余文件后从头重下
                                 tmpApk.delete()
@@ -174,6 +194,7 @@ object AppUpdateDownloader {
                                     var read: Int
                                     var lastEmitTime = 0L
                                     while (input.read(buffer).also { read = it } != -1) {
+                                        currentCoroutineContext().ensureActive()
                                         output.write(buffer, 0, read)
                                         bytesDownloaded += read
                                         if (bytesDownloaded > maxBytesEmitted) {
@@ -234,6 +255,8 @@ object AppUpdateDownloader {
                             // 本次未推进任何字节，直接切换下一镜像节点
                             attempt = 2
                         }
+                    } finally {
+                        cancelHandle.dispose()
                     }
                 }
                 if (downloadSuccess) break
@@ -292,6 +315,21 @@ object AppUpdateDownloader {
             }
         }
 
+        val isMainThread =
+            try {
+                Looper.getMainLooper()?.thread === Thread.currentThread()
+            } catch (_: Exception) {
+                false
+            }
+        if (isMainThread) {
+            installScope.launch {
+                if (!installWithPackageInstaller(appContext, apkFile)) {
+                    installWithActionView(appContext, apkFile)
+                }
+            }
+            return true
+        }
+
         if (installWithPackageInstaller(appContext, apkFile)) {
             return true
         }
@@ -305,6 +343,7 @@ object AppUpdateDownloader {
         val packageInstaller = appContext.packageManager.packageInstaller
         var session: PackageInstaller.Session? = null
         var receiver: BroadcastReceiver? = null
+        val receiverUnregistered = AtomicBoolean(false)
         return try {
             val params =
                 PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
@@ -346,38 +385,43 @@ object AppUpdateDownloader {
                                         appContext.startActivity(confirmIntent)
                                     } catch (e: Exception) {
                                         Log.w(TAG, "Failed to launch PackageInstaller confirmation, falling back", e)
-                                        safeUnregisterReceiver(appContext, this)
+                                        safeUnregisterReceiver(appContext, this, receiverUnregistered)
                                         installWithActionView(appContext, apkFile)
                                     }
                                 } else {
-                                    safeUnregisterReceiver(appContext, this)
+                                    safeUnregisterReceiver(appContext, this, receiverUnregistered)
                                     installWithActionView(appContext, apkFile)
                                 }
                             }
 
                             PackageInstaller.STATUS_SUCCESS -> {
-                                safeUnregisterReceiver(appContext, this)
+                                safeUnregisterReceiver(appContext, this, receiverUnregistered)
                             }
 
                             PackageInstaller.STATUS_FAILURE_ABORTED -> {
-                                safeUnregisterReceiver(appContext, this)
+                                safeUnregisterReceiver(appContext, this, receiverUnregistered)
                             }
 
                             else -> {
                                 val msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)
                                 Log.w(TAG, "PackageInstaller failed ($status: $msg), falling back to ACTION_VIEW")
-                                safeUnregisterReceiver(appContext, this)
+                                safeUnregisterReceiver(appContext, this, receiverUnregistered)
                                 installWithActionView(appContext, apkFile)
                             }
                         }
                     }
                 }
+            val registeredReceiver = receiver
             ContextCompat.registerReceiver(
                 appContext,
-                receiver,
+                registeredReceiver,
                 IntentFilter(action),
                 ContextCompat.RECEIVER_NOT_EXPORTED,
             )
+            installScope.launch {
+                delay(INSTALL_RECEIVER_TIMEOUT_MS)
+                safeUnregisterReceiver(appContext, registeredReceiver, receiverUnregistered)
+            }
 
             val callbackIntent =
                 Intent(action).apply {
@@ -400,7 +444,7 @@ object AppUpdateDownloader {
             } catch (abandonError: Exception) {
                 Log.w(TAG, "Failed to abandon PackageInstaller session", abandonError)
             }
-            receiver?.let { safeUnregisterReceiver(appContext, it) }
+            receiver?.let { safeUnregisterReceiver(appContext, it, receiverUnregistered) }
             false
         }
     }
@@ -408,7 +452,9 @@ object AppUpdateDownloader {
     private fun safeUnregisterReceiver(
         context: Context,
         receiver: BroadcastReceiver,
+        unregistered: AtomicBoolean,
     ) {
+        if (!unregistered.compareAndSet(false, true)) return
         try {
             context.unregisterReceiver(receiver)
         } catch (e: Exception) {

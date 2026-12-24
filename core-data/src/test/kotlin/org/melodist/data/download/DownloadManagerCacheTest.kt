@@ -244,4 +244,40 @@ class DownloadManagerCacheTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `writeMetadata rejects truncated flac without overwriting original`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "melodist_flac_trunc_${System.currentTimeMillis()}")
+        tempDir.mkdirs()
+        try {
+            val flacFile = File(tempDir, "truncated.flac")
+            // fLaC + last STREAMINFO header claiming 34 bytes, but only 10 bytes present
+            val truncatedBytes =
+                byteArrayOf(
+                    'f'.code.toByte(),
+                    'L'.code.toByte(),
+                    'a'.code.toByte(),
+                    'C'.code.toByte(),
+                    0x80.toByte(),
+                    0x00,
+                    0x00,
+                    34,
+                ) + ByteArray(10) { 0x01 }
+            flacFile.writeBytes(truncatedBytes)
+
+            val payload = AudioMetadataWriter.MetadataPayload(title = "T", artist = "A", album = "Al")
+            assertFalse(AudioMetadataWriter.writeMetadata(flacFile, payload))
+            assertEquals(truncatedBytes.size.toLong(), flacFile.length())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `parseContentRangeTotal extracts total length or returns minus one`() {
+        assertEquals(123456L, DownloadManager.parseContentRangeTotal("bytes 100-999/123456"))
+        assertEquals(-1L, DownloadManager.parseContentRangeTotal("bytes 100-999/*"))
+        assertEquals(-1L, DownloadManager.parseContentRangeTotal(null))
+        assertEquals(-1L, DownloadManager.parseContentRangeTotal(""))
+    }
 }

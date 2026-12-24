@@ -5,9 +5,11 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
@@ -19,7 +21,8 @@ object FavoriteArtistsManager {
     private const val TAG = "FavoriteArtistsManager"
     private const val PREFS_NAME = "melodist_favorite_artists"
     private const val KEY_ARTISTS_SET = "favorite_artist_mids"
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private const val KEY_ACCOUNT_UIN = "favorite_artists_uin"
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var appContext: Context? = null
     private val apiService = MusicApiService()
 
@@ -32,17 +35,30 @@ object FavoriteArtistsManager {
         appContext = appCtx
         try {
             val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val savedSet = prefs.getStringSet(KEY_ARTISTS_SET, null).orEmpty()
-            _followedArtistMids.value = savedSet.toSet()
+            val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+            val savedUin = prefs.getString(KEY_ACCOUNT_UIN, "").orEmpty()
+            if (currentUin.isNotBlank() && (savedUin.isBlank() || savedUin == currentUin)) {
+                val savedSet = prefs.getStringSet(KEY_ARTISTS_SET, null).orEmpty()
+                _followedArtistMids.value = savedSet.toSet()
+            } else {
+                _followedArtistMids.value = emptySet()
+            }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to load favorite artists from prefs", e)
             _followedArtistMids.value = emptySet()
         }
 
-        // 监听登录状态自动触发全量云端关注列表同步
+        // 监听登录状态变化：登出或切换账号时清空旧账号缓存，已登录时同步云端关注列表
         scope.launch {
-            UserSession.profileFlow.collect {
-                if (UserSession.isLoggedIn) {
+            var lastUin: String? = null
+            UserSession.profileFlow.collect { profile ->
+                val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
+                if (lastUin != null && currentUin != lastUin) {
+                    _followedArtistMids.value = emptySet()
+                    persist(emptySet(), currentUin)
+                }
+                lastUin = currentUin
+                if (currentUin.isNotBlank()) {
                     syncFromCloud()
                 }
             }
@@ -56,24 +72,27 @@ object FavoriteArtistsManager {
 
     fun syncFromCloud() {
         if (!UserSession.isLoggedIn) return
+        val requestUin = UserSession.profile.uin
+        if (requestUin.isBlank()) return
         scope.launch {
             try {
                 val cloudMids = mutableSetOf<String>()
                 var from = 0
                 val pageSize = 50
                 var hasMore = true
-                while (hasMore) {
+                var pages = 0
+                while (hasMore && pages < 200) {
+                    pages++
                     val (artists, more) = apiService.getFollowedArtistList(from = from, size = pageSize)
                     if (artists.isEmpty()) break
                     artists.forEach { cloudMids.add(it.mid) }
                     hasMore = more
                     from += artists.size
                 }
-                if (cloudMids.isNotEmpty()) {
-                    val merged = _followedArtistMids.value.toMutableSet().apply { addAll(cloudMids) }
-                    _followedArtistMids.value = merged
-                    persist(merged)
-                }
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) return@launch
+                val synced = cloudMids.toSet()
+                _followedArtistMids.value = synced
+                persist(synced, requestUin)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("FavoriteArtistsManager", "Operation failed", e)
@@ -83,20 +102,22 @@ object FavoriteArtistsManager {
 
     fun checkStatus(artistMid: String) {
         if (!UserSession.isLoggedIn || artistMid.isBlank()) return
+        val requestUin = UserSession.profile.uin
         scope.launch {
             try {
                 val isFollowedOnline = apiService.checkArtistFollowStatus(artistMid)
-                val currentSet = _followedArtistMids.value.toMutableSet()
-                val changed =
-                    if (isFollowedOnline) {
-                        currentSet.add(artistMid)
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) return@launch
+                var updatedSnapshot: Set<String>? = null
+                _followedArtistMids.update { current ->
+                    val next = if (isFollowedOnline) current + artistMid else current - artistMid
+                    if (next != current) {
+                        updatedSnapshot = next
+                        next
                     } else {
-                        currentSet.remove(artistMid)
+                        current
                     }
-                if (changed) {
-                    _followedArtistMids.value = currentSet
-                    persist(currentSet)
                 }
+                updatedSnapshot?.let { persist(it, requestUin) }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("FavoriteArtistsManager", "Operation failed", e)
@@ -106,44 +127,57 @@ object FavoriteArtistsManager {
 
     fun toggleFollow(artistMid: String): Boolean {
         if (artistMid.isBlank()) return false
-        val currentSet = _followedArtistMids.value.toMutableSet()
-        val willFollow = !currentSet.contains(artistMid)
-        if (willFollow) {
-            currentSet.add(artistMid)
-        } else {
-            currentSet.remove(artistMid)
+        val requestUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
+        var willFollow = false
+        var updatedSnapshot: Set<String> = emptySet()
+        _followedArtistMids.update { current ->
+            willFollow = !current.contains(artistMid)
+            val next = if (willFollow) current + artistMid else current - artistMid
+            updatedSnapshot = next
+            next
         }
-        _followedArtistMids.value = currentSet
-        persist(currentSet)
+        persist(updatedSnapshot, requestUin)
+
+        fun rollbackIfSameAccount() {
+            if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) return
+            var rolledBack: Set<String> = emptySet()
+            _followedArtistMids.update { current ->
+                val next = if (willFollow) current - artistMid else current + artistMid
+                rolledBack = next
+                next
+            }
+            persist(rolledBack, requestUin)
+        }
 
         // 云端异步同步与失败回退
         scope.launch {
             try {
                 val success = apiService.toggleArtistFollow(artistMid, willFollow)
-                if (!success && UserSession.isLoggedIn) {
-                    val rollbackSet = _followedArtistMids.value.toMutableSet()
-                    if (willFollow) {
-                        rollbackSet.remove(artistMid)
-                    } else {
-                        rollbackSet.add(artistMid)
-                    }
-                    _followedArtistMids.value = rollbackSet
-                    persist(rollbackSet)
+                if (!success) {
+                    rollbackIfSameAccount()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w(TAG, "Failed to sync singer follow status to cloud", e)
+                rollbackIfSameAccount()
             }
         }
 
         return willFollow
     }
 
-    private fun persist(set: Set<String>) {
+    private fun persist(
+        set: Set<String>,
+        uin: String = if (UserSession.isLoggedIn) UserSession.profile.uin else "",
+    ) {
         appContext?.let { ctx ->
             try {
                 val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                prefs.edit().putStringSet(KEY_ARTISTS_SET, set).apply()
+                prefs
+                    .edit()
+                    .putStringSet(KEY_ARTISTS_SET, set)
+                    .putString(KEY_ACCOUNT_UIN, uin)
+                    .apply()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to persist favorite artists to prefs", e)
             }

@@ -165,12 +165,7 @@ object RecentPlaybackManager {
             val file = historyFile ?: return@launch
             try {
                 val content = json.encodeToString(snapshot)
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(content)
-                if (!tmp.renameTo(file)) {
-                    file.writeText(content)
-                    tmp.delete()
-                }
+                JsonCacheFileHelper.writeTextAtomically(file, content, TAG)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.e(TAG, "Failed to save recent playback history to disk", e)
@@ -294,6 +289,7 @@ object RecentPlaybackManager {
                     }
                 }
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Log.e("MelodistRecent", "syncFromCloud error", e)
             } finally {
                 _isSyncingFlow.value = false

@@ -176,7 +176,7 @@ object LyricCacheManager {
             try {
                 val file = File(dir, "${sanitizeFileName(songMid)}.json")
                 val content = json.encodeToString(lyrics)
-                file.writeText(content)
+                JsonCacheFileHelper.writeTextAtomically(file, content, TAG)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to save cached lyric for $songMid", e)
             }
@@ -223,7 +223,7 @@ object LyricCacheManager {
                 val file = File(cacheDir, OFFSET_FILE_NAME)
                 val snapshot = HashMap(offsetMap)
                 val text = json.encodeToString(snapshot)
-                file.writeText(text)
+                JsonCacheFileHelper.writeTextAtomically(file, text, TAG)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to persist lyric offset for $songKey", e)
             }

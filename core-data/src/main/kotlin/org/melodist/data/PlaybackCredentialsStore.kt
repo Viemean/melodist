@@ -5,18 +5,24 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import org.melodist.api.PlaybackCredentialsManager
 
 object PlaybackCredentialsStore {
     private const val PREFS_NAME = "melodist_playback_creds"
     private const val KEY_CREDS_JSON = "playback_creds_json"
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
     private var isInitialized = false
 
     fun init(context: Context) {
         if (isInitialized) return
-        isInitialized = true
+        synchronized(this) {
+            if (isInitialized) return
+            isInitialized = true
+        }
         val appContext = context.applicationContext
         try {
             val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

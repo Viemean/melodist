@@ -76,6 +76,7 @@ object MessageCenterCacheManager {
     private const val REFRESH_COOLDOWN_MS = 3 * 60 * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val cacheStateLock = Any()
     private val newSongMutex = Mutex()
     private val officialMutex = Mutex()
     private val interactMutex = Mutex()
@@ -112,8 +113,11 @@ object MessageCenterCacheManager {
             val loaded = JsonCacheFileHelper.read(cacheFile, MessageCenterCacheData.serializer(), TAG) ?: return@launch
             val uin = currentAccountUin()
             if (uin.isNotBlank() && loaded.accountUin == uin) {
-                cacheData = loaded
-                publishCacheToUi()
+                synchronized(cacheStateLock) {
+                    if (currentAccountUin() != uin) return@synchronized
+                    cacheData = loaded
+                    publishCacheToUi(loaded)
+                }
             }
         }
     }
@@ -135,8 +139,7 @@ object MessageCenterCacheManager {
         }
     }
 
-    private fun publishCacheToUi() {
-        val data = cacheData
+    private fun publishCacheToUi(data: MessageCenterCacheData = cacheData) {
         val interactMap =
             MessageInteractCategory.entries.associateWith { category ->
                 data.interactNotices[category.name].orEmpty()
@@ -153,27 +156,39 @@ object MessageCenterCacheManager {
         }
     }
 
-    private fun persistCache(data: MessageCenterCacheData) {
-        cacheData = data
-        publishCacheToUi()
-        scope.launch {
-            JsonCacheFileHelper.write(cacheFile, MessageCenterCacheData.serializer(), data, TAG)
+    private fun updateAndPersistCache(
+        expectedUin: String? = null,
+        persistToDisk: Boolean = true,
+        transform: (MessageCenterCacheData) -> MessageCenterCacheData,
+    ) {
+        val updated =
+            synchronized(cacheStateLock) {
+                if (expectedUin != null && currentAccountUin() != expectedUin) {
+                    return
+                }
+                val next = transform(cacheData)
+                cacheData = next
+                publishCacheToUi(next)
+                next
+            }
+        if (persistToDisk) {
+            scope.launch {
+                JsonCacheFileHelper.write(cacheFile, MessageCenterCacheData.serializer(), updated, TAG)
+            }
         }
     }
 
     private fun clearMemory() {
-        cacheData = MessageCenterCacheData(accountUin = currentAccountUin())
-        _stateFlow.value = MessageCenterUiState()
+        synchronized(cacheStateLock) {
+            cacheData = MessageCenterCacheData(accountUin = currentAccountUin())
+            _stateFlow.value = MessageCenterUiState()
+        }
     }
 
     fun clearAll() {
         clearMemory()
         scope.launch {
-            cacheFile?.let { file ->
-                if (file.exists()) {
-                    file.delete()
-                }
-            }
+            JsonCacheFileHelper.deleteQuietly(cacheFile, TAG)
         }
     }
 
@@ -195,22 +210,23 @@ object MessageCenterCacheManager {
             _stateFlow.update { it.copy(newSongLoading = true) }
             try {
                 val page = apiService.getNewSongFeed(lastId = "")
-                val mergedItems =
-                    if (forceRefresh || cacheData.newSongs.isEmpty()) {
-                        page.items
-                    } else {
-                        (page.items + cacheData.newSongs).distinctBy { "${it.id}_${it.timeSec}" }
-                    }
-                val keepOldCursor = !forceRefresh && cacheData.newSongs.isNotEmpty() && cacheData.newSongLastId.isNotBlank()
-                persistCache(
-                    cacheData.copy(
+                if (currentAccountUin() != uin) return
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val mergedItems =
+                        if (forceRefresh || current.newSongs.isEmpty()) {
+                            page.items
+                        } else {
+                            (page.items + current.newSongs).distinctBy { "${it.id}_${it.timeSec}" }
+                        }
+                    val keepOldCursor = !forceRefresh && current.newSongs.isNotEmpty() && current.newSongLastId.isNotBlank()
+                    current.copy(
                         accountUin = uin,
                         newSongs = mergedItems,
-                        newSongHasMore = if (keepOldCursor) cacheData.newSongHasMore else page.hasMore,
-                        newSongLastId = if (keepOldCursor) cacheData.newSongLastId else page.lastId,
+                        newSongHasMore = if (keepOldCursor) current.newSongHasMore else page.hasMore,
+                        newSongLastId = if (keepOldCursor) current.newSongLastId else page.lastId,
                         newSongFetchTimeMs = System.currentTimeMillis(),
-                    ),
-                )
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {
@@ -232,15 +248,16 @@ object MessageCenterCacheManager {
             _stateFlow.update { it.copy(newSongLoadingMore = true) }
             try {
                 val next = apiService.getNewSongFeed(lastId = cacheData.newSongLastId)
-                val merged = (cacheData.newSongs + next.items).distinctBy { "${it.id}_${it.timeSec}" }
-                persistCache(
-                    cacheData.copy(
+                if (currentAccountUin() != uin) return
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val merged = (current.newSongs + next.items).distinctBy { "${it.id}_${it.timeSec}" }
+                    current.copy(
                         accountUin = uin,
                         newSongs = merged,
                         newSongHasMore = next.hasMore,
                         newSongLastId = next.lastId,
-                    ),
-                )
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {
@@ -274,13 +291,14 @@ object MessageCenterCacheManager {
                             .distinctBy { Triple(it.title, it.text, it.timeSec) }
                             .sortedByDescending { it.timeSec }
                     }
-                persistCache(
-                    cacheData.copy(
+                if (currentAccountUin() != uin) return
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    current.copy(
                         accountUin = uin,
                         officialNotices = merged,
                         officialFetchTimeMs = System.currentTimeMillis(),
-                    ),
-                )
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {
@@ -331,13 +349,14 @@ object MessageCenterCacheManager {
                             apiService.getCollectNotices().items
                         }
                     }
-                persistCache(
-                    cacheData.copy(
+                if (currentAccountUin() != uin) return
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    current.copy(
                         accountUin = uin,
-                        interactNotices = cacheData.interactNotices + (key to items),
-                        interactFetchTimesMs = cacheData.interactFetchTimesMs + (key to System.currentTimeMillis()),
-                    ),
-                )
+                        interactNotices = current.interactNotices + (key to items),
+                        interactFetchTimesMs = current.interactFetchTimesMs + (key to System.currentTimeMillis()),
+                    )
+                }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
             } finally {
@@ -367,23 +386,25 @@ object MessageCenterCacheManager {
             }
             try {
                 val page = apiService.getMessageSessions(size = 30)
+                if (currentAccountUin() != uin) return
                 val realSessions = page.sessions.filterNot { it.isVirtualEntry }
                 val fetchedAt = System.currentTimeMillis()
+                val currentSnapshot = cacheData
                 val hasChanged =
-                    cacheData.accountUin != uin ||
-                        cacheData.unreadCount != page.unreadCount ||
-                        cacheData.sessions != realSessions
-                if (hasChanged) {
-                    persistCache(
-                        cacheData.copy(
+                    currentSnapshot.accountUin != uin ||
+                        currentSnapshot.unreadCount != page.unreadCount ||
+                        currentSnapshot.sessions != realSessions
+                updateAndPersistCache(expectedUin = uin, persistToDisk = hasChanged) { current ->
+                    if (hasChanged) {
+                        current.copy(
                             accountUin = uin,
                             sessions = realSessions,
                             unreadCount = page.unreadCount,
                             sessionsFetchTimeMs = fetchedAt,
-                        ),
-                    )
-                } else {
-                    cacheData = cacheData.copy(sessionsFetchTimeMs = fetchedAt)
+                        )
+                    } else {
+                        current.copy(sessionsFetchTimeMs = fetchedAt)
+                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -399,15 +420,18 @@ object MessageCenterCacheManager {
      * 一键已读并同步清零缓存未读数。
      */
     suspend fun markAllRead(apiService: MusicApiService): Boolean {
+        val uin = currentAccountUin()
         val ok = apiService.markAllMessagesRead()
-        if (ok) {
-            val clearedSessions = cacheData.sessions.map { it.copy(unreadCount = 0) }
-            persistCache(
-                cacheData.copy(
-                    sessions = clearedSessions,
-                    unreadCount = 0,
-                ),
-            )
+        if (ok && uin.isNotBlank()) {
+            sessionsMutex.withLock {
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val clearedSessions = current.sessions.map { it.copy(unreadCount = 0) }
+                    current.copy(
+                        sessions = clearedSessions,
+                        unreadCount = 0,
+                    )
+                }
+            }
         }
         return ok
     }
@@ -419,17 +443,18 @@ object MessageCenterCacheManager {
         apiService: MusicApiService,
         session: MessageSession,
     ): Boolean {
+        val uin = currentAccountUin()
         val ok = apiService.deleteMessageSession(sessionId = session.sessionId)
-        if (ok) {
+        if (ok && uin.isNotBlank()) {
             sessionsMutex.withLock {
-                val updated = cacheData.sessions.filterNot { it.sessionId == session.sessionId }
-                val nextUnread = (cacheData.unreadCount - session.unreadCount).coerceAtLeast(0)
-                persistCache(
-                    cacheData.copy(
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val updated = current.sessions.filterNot { it.sessionId == session.sessionId }
+                    val nextUnread = (current.unreadCount - session.unreadCount).coerceAtLeast(0)
+                    current.copy(
                         sessions = updated,
                         unreadCount = nextUnread,
-                    ),
-                )
+                    )
+                }
             }
         }
         return ok
@@ -442,14 +467,17 @@ object MessageCenterCacheManager {
         apiService: MusicApiService,
         item: NoticeMessageItem,
     ): Boolean {
+        val uin = currentAccountUin()
         val ok = apiService.deleteNoticeMessage(id = item.id, serviceType = item.serviceType)
-        if (ok) {
+        if (ok && uin.isNotBlank()) {
             officialMutex.withLock {
-                val updated =
-                    cacheData.officialNotices.filterNot {
-                        it.id == item.id && it.seq == item.seq && it.timeSec == item.timeSec
-                    }
-                persistCache(cacheData.copy(officialNotices = updated))
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val updated =
+                        current.officialNotices.filterNot {
+                            it.id == item.id && it.seq == item.seq && it.timeSec == item.timeSec
+                        }
+                    current.copy(officialNotices = updated)
+                }
             }
         }
         return ok
@@ -463,19 +491,20 @@ object MessageCenterCacheManager {
         category: MessageInteractCategory,
         item: NoticeMessageItem,
     ): Boolean {
+        val uin = currentAccountUin()
         val ok = apiService.deleteNoticeMessage(id = item.id, serviceType = item.serviceType)
-        if (ok) {
+        if (ok && uin.isNotBlank()) {
             interactMutex.withLock {
                 val key = category.name
-                val updated =
-                    cacheData.interactNotices[key]
-                        .orEmpty()
-                        .filterNot { it.id == item.id && it.seq == item.seq && it.timeSec == item.timeSec }
-                persistCache(
-                    cacheData.copy(
-                        interactNotices = cacheData.interactNotices + (key to updated),
-                    ),
-                )
+                updateAndPersistCache(expectedUin = uin) { current ->
+                    val updated =
+                        current.interactNotices[key]
+                            .orEmpty()
+                            .filterNot { it.id == item.id && it.seq == item.seq && it.timeSec == item.timeSec }
+                    current.copy(
+                        interactNotices = current.interactNotices + (key to updated),
+                    )
+                }
             }
         }
         return ok

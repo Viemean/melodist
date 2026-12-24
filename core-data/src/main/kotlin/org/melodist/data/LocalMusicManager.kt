@@ -43,12 +43,29 @@ data class LocalSongCache(
     val lastModified: Long = 0L,
     val fileSize: Long = 0L,
 ) {
-    fun toSong(): Song {
+    fun toSong(): Song = toSong(verifyFilesOnDisk = true)
+
+    internal fun toSongFast(): Song = toSong(verifyFilesOnDisk = false)
+
+    private fun toSong(verifyFilesOnDisk: Boolean): Song {
         val tier = AudioFileFilter.inferQualityTierByExtension(path)
-        val resolvedCover = LocalMusicManager.resolveCoverUrl(path, coverPath)
+        val resolvedCover =
+            if (verifyFilesOnDisk) {
+                LocalMusicManager.resolveCoverUrl(path, coverPath)
+            } else if (coverPath.isNotBlank()) {
+                if (coverPath.startsWith("file://")) coverPath else "file://$coverPath"
+            } else {
+                ""
+            }
         val resolvedRaw =
-            LocalMusicManager.resolveRawCoverUrl(path, rawCoverPath).ifBlank {
-                RawCoverHelper.findMatchingRawCoverUrl(resolvedCover) ?: ""
+            if (verifyFilesOnDisk) {
+                LocalMusicManager.resolveRawCoverUrl(path, rawCoverPath).ifBlank {
+                    RawCoverHelper.findMatchingRawCoverUrl(resolvedCover) ?: ""
+                }
+            } else if (rawCoverPath.isNotBlank()) {
+                if (rawCoverPath.startsWith("file://")) rawCoverPath else "file://$rawCoverPath"
+            } else {
+                ""
             }
         return Song(
             songId = id.hashCode().toLong(),
@@ -101,6 +118,7 @@ object LocalMusicManager {
     private var coversDir: File? = null
     private val json = org.melodist.model.MelodistJson.default
     private val configLock = Any()
+    private val persistLock = Any()
 
     @Volatile
     private var inMemoryConfig = LocalMusicConfig()
@@ -111,18 +129,19 @@ object LocalMusicManager {
         persist: Boolean = true,
         transform: (LocalMusicConfig) -> LocalMusicConfig,
     ): Boolean {
-        val snapshot: LocalMusicConfig
+        val songsChanged: Boolean
         synchronized(configLock) {
             val current = inMemoryConfig
             val updated = transform(current)
             if (updated === current) return false
+            songsChanged = updated.scannedSongs !== current.scannedSongs
             inMemoryConfig = updated
-            snapshot = updated
+            if (songsChanged) {
+                _scannedSongsFlow.value = updated.scannedSongs.map { it.toSongFast() }
+            }
         }
         if (persist) {
-            saveConfig(snapshot)
-        } else {
-            _scannedSongsFlow.value = snapshot.scannedSongs.map { it.toSong() }
+            scheduleSaveConfig()
         }
         return true
     }
@@ -130,7 +149,7 @@ object LocalMusicManager {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     /**
-     * 初始化本地音乐管理器，装配全局上下文并加载持久化配置。
+     * 初始化本地音乐管理器，同步加载持久化配置（避免冷启动空态或覆盖曲库），异步执行目录创建与封面修复。
      *
      * @param context 应用程序上下文
      */
@@ -138,10 +157,16 @@ object LocalMusicManager {
         val appCtx = context.applicationContext
         appContext = appCtx
         if (prefs == null) {
-            prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
-            coversDir = File(appCtx.cacheDir, CacheDirs.LOCAL_COVERS).apply { mkdirs() }
-            loadConfig()
-            healMissingCovers()
+            synchronized(configLock) {
+                if (prefs != null) return
+                prefs = appCtx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
+                coversDir = File(appCtx.cacheDir, CacheDirs.LOCAL_COVERS)
+                loadConfig()
+            }
+            scope.launch {
+                coversDir?.mkdirs()
+                healMissingCovers()
+            }
         }
     }
 
@@ -356,23 +381,35 @@ object LocalMusicManager {
             } else {
                 LocalMusicConfig()
             }
+        val resolvedSongs = loaded.scannedSongs.map { it.toSongFast() }
         synchronized(configLock) {
             inMemoryConfig = loaded
-        }
-        _scannedSongsFlow.value = loaded.scannedSongs.map { it.toSong() }
-    }
-
-    private fun saveConfig(config: LocalMusicConfig = inMemoryConfig) {
-        try {
-            val raw = json.encodeToString(config)
-            prefs?.edit()?.putString(KEY_CONFIG, raw)?.apply()
-            _scannedSongsFlow.value = config.scannedSongs.map { it.toSong() }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to save local music config", e)
+            _scannedSongsFlow.value = resolvedSongs
         }
     }
 
-    fun getScannedSongs(): List<Song> = inMemoryConfig.scannedSongs.map { it.toSong() }
+    private fun scheduleSaveConfig() {
+        scope.launch {
+            synchronized(persistLock) {
+                try {
+                    val latest = inMemoryConfig
+                    val raw = json.encodeToString(latest)
+                    prefs?.edit()?.putString(KEY_CONFIG, raw)?.apply()
+                } catch (e: Exception) {
+                    if (e is CancellationException) throw e
+                    Log.w(TAG, "Failed to save local music config", e)
+                }
+            }
+        }
+    }
+
+    fun getScannedSongs(): List<Song> {
+        val cached = _scannedSongsFlow.value
+        if (cached.isNotEmpty() || inMemoryConfig.scannedSongs.isEmpty()) {
+            return cached
+        }
+        return inMemoryConfig.scannedSongs.map { it.toSongFast() }
+    }
 
     fun removeSongByPath(path: String): Boolean =
         updateConfig { cfg ->
@@ -440,7 +477,7 @@ object LocalMusicManager {
     }
 
     fun notifyScannedSongsChanged() {
-        _scannedSongsFlow.value = getScannedSongs()
+        _scannedSongsFlow.value = inMemoryConfig.scannedSongs.map { it.toSongFast() }
     }
 
     fun getLastDirectory(): String {

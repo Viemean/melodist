@@ -49,6 +49,8 @@ object MillionRecommendCacheManager {
     private var cacheDirectory: File? = null
     private var loopJob: Job? = null
     private var isUserObserverStarted = false
+
+    @Volatile
     private var currentData: MillionRecommendData = MillionRecommendData()
 
     fun init(context: Context) {
@@ -189,6 +191,9 @@ object MillionRecommendCacheManager {
             _isLoadingFlow.value = _resultFlow.value.songs.isEmpty()
             try {
                 val detail = apiService.getMillionRecommendDetail()
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != currentUin) {
+                    return
+                }
                 if (detail.songs.isNotEmpty() || detail.description.isNotBlank()) {
                     val newData =
                         MillionRecommendData(

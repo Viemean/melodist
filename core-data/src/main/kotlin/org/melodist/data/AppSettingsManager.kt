@@ -749,14 +749,17 @@ object AppSettingsManager {
                 val imageCleared = imageCacheClearAction?.invoke() ?: true
                 MemoryCacheRegistry.clearAll()
 
-                val cacheDir = ctx.cacheDir
-                cacheDir.listFiles()?.forEach { file ->
-                    if (!CacheDirs.preservedCoverDirs.contains(file.name) &&
-                        !CacheDirs.preservedFiles.contains(file.name)
-                    ) {
-                        deleteRecursively(file)
+                val cacheDirs = listOfNotNull(ctx.cacheDir, ctx.externalCacheDir)
+                for (dir in cacheDirs) {
+                    dir.listFiles()?.forEach { file ->
+                        if (!CacheDirs.preservedCoverDirs.contains(file.name) &&
+                            !CacheDirs.preservedFiles.contains(file.name)
+                        ) {
+                            deleteRecursively(file)
+                        }
                     }
                 }
+                val cacheDir = ctx.cacheDir
                 File(cacheDir, CacheDirs.COVERS).mkdirs()
                 File(cacheDir, CacheDirs.LOCAL_COVERS).mkdirs()
                 File(cacheDir, CacheDirs.WEBDAV).mkdirs()
@@ -765,6 +768,7 @@ object AppSettingsManager {
                 File(cacheDir, CacheDirs.CACHED_LYRICS).mkdirs()
                 File(cacheDir, CacheDirs.IMAGE_CACHE).mkdirs()
                 File(cacheDir, CacheDirs.MEDIA_CACHE).mkdirs()
+                File(cacheDir, "playlist_cache").mkdirs()
                 cleanStaleInstallers()
                 LocalMusicManager.onCacheCleared()
                 WebDavManager.onCacheCleared()

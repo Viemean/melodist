@@ -47,6 +47,8 @@ object RecommendFeedCacheManager {
     private var cacheFile: File? = null
     private var loopJob: Job? = null
     private var isUserObserverStarted = false
+
+    @Volatile
     private var lastFetchTimestamp = 0L
 
     fun init(context: Context) {
@@ -142,6 +144,9 @@ object RecommendFeedCacheManager {
             _isLoadingFlow.value = _shelvesFlow.value.isEmpty()
             try {
                 val shelves = apiService.getRecommendFeed(direction = 0, page = 1, sNum = 15)
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != currentUin) {
+                    return
+                }
                 if (shelves.isNotEmpty()) {
                     _shelvesFlow.value = shelves
                     lastFetchTimestamp = System.currentTimeMillis()

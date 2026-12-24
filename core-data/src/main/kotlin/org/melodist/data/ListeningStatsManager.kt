@@ -260,7 +260,7 @@ object ListeningStatsManager {
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, "$cacheKey.json")
             val content = json.encodeToString(ListeningReportData.serializer(), report)
-            file.writeText(content, Charsets.UTF_8)
+            JsonCacheFileHelper.writeTextAtomically(file, content, "ListeningStatsManager")
         } catch (e: Exception) {
             ApiLogger.w("ListeningStatsManager", "Failed to cache listening report to disk: $cacheKey", e)
         }
@@ -480,6 +480,8 @@ object ListeningStatsManager {
         month: String,
         force: Boolean,
     ) = withContext(Dispatchers.IO) {
+        val requestUin = UserSession.profile.uin
+        if (!UserSession.isLoggedIn || requestUin.isBlank()) return@withContext
         val cacheKey = calendarCacheKey(month)
         val isHistorical = month < currentYearMonthStr()
         val nowMs = System.currentTimeMillis()
@@ -495,6 +497,7 @@ object ListeningStatsManager {
             if (isHistorical) {
                 val diskCached = loadCalendarFromDisk(cacheKey)
                 if (diskCached != null) {
+                    if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) return@withContext
                     calendarCache[cacheKey] = diskCached
                     calendarFetchTimeMap[cacheKey] = nowMs
                     _calendarMonths.update { it + (month to diskCached) }
@@ -513,6 +516,7 @@ object ListeningStatsManager {
         _loadingCalendarMonths.update { it + month }
         try {
             apiService.getListeningCalendarDetail(month)?.let { cal ->
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) return@let
                 calendarCache[cacheKey] = cal
                 calendarFetchTimeMap[cacheKey] = System.currentTimeMillis()
                 if (isHistorical) {
@@ -569,7 +573,7 @@ object ListeningStatsManager {
             if (!dir.exists()) dir.mkdirs()
             val file = File(dir, "$cacheKey.json")
             val content = json.encodeToString(ListeningCalendarMonth.serializer(), calendar)
-            file.writeText(content, Charsets.UTF_8)
+            JsonCacheFileHelper.writeTextAtomically(file, content, "ListeningStatsManager")
         } catch (e: Exception) {
             ApiLogger.w("ListeningStatsManager", "Failed to cache listening calendar to disk: $cacheKey", e)
         }

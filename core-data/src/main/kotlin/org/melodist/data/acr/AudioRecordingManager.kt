@@ -28,6 +28,7 @@ class AudioRecordingManager {
         private const val CHANNEL_CONFIG = AudioFormat.CHANNEL_IN_MONO
         private const val AUDIO_FORMAT = AudioFormat.ENCODING_PCM_16BIT
         private const val INITIAL_CAPACITY = SAMPLE_RATE * 8
+        internal const val MAX_PCM_SAMPLES = SAMPLE_RATE * 60
     }
 
     @Volatile
@@ -214,20 +215,27 @@ class AudioRecordingManager {
                 var sumSquares = 0L
                 synchronized(lock) {
                     if (sessionGeneration.get() != generation || !isRecording.get()) return
-                    if (pcmSize + readCount > pcmBuffer.size) {
-                        pcmBuffer = pcmBuffer.copyOf(max(pcmBuffer.size * 2, pcmSize + readCount))
+                    val remainingCapacity = MAX_PCM_SAMPLES - pcmSize
+                    if (remainingCapacity > 0) {
+                        val copyCount = minOf(readCount, remainingCapacity)
+                        if (pcmSize + copyCount > pcmBuffer.size) {
+                            val nextCap = minOf(MAX_PCM_SAMPLES, max(pcmBuffer.size * 2, pcmSize + copyCount))
+                            pcmBuffer = pcmBuffer.copyOf(nextCap)
+                        }
+                        System.arraycopy(shortBuffer, 0, pcmBuffer, pcmSize, copyCount)
+                        pcmSize += copyCount
                     }
-                    System.arraycopy(shortBuffer, 0, pcmBuffer, pcmSize, readCount)
-                    pcmSize += readCount
                     for (i in 0 until readCount) {
                         val s = shortBuffer[i]
                         sumSquares += s.toLong() * s.toLong()
                     }
                 }
 
-                val rms = sqrt((sumSquares.toDouble() / readCount))
-                val normalizedEnergy = (rms / 2500.0).coerceIn(0.0, 1.0).toFloat()
-                _audioEnergy.value = normalizedEnergy
+                if (sessionGeneration.get() == generation && isRecording.get()) {
+                    val rms = sqrt((sumSquares.toDouble() / readCount))
+                    val normalizedEnergy = (rms / 2500.0).coerceIn(0.0, 1.0).toFloat()
+                    _audioEnergy.value = normalizedEnergy
+                }
             } else if (readCount < 0) {
                 if (isRecording.get()) {
                     android.util.Log.e("AudioRecordingManager", "AudioRecord.read error: $readCount")
@@ -271,33 +279,48 @@ class AudioRecordingManager {
      * 停止录音并释放资源
      */
     fun stop() {
-        sessionGeneration.incrementAndGet()
-        isRecording.set(false)
-        _audioEnergy.value = 0f
-
-        try {
-            audioRecord?.stop()
-        } catch (e: Exception) {
-            Log.w("AudioRecordingManager", "Operation failed", e)
-        }
-
-        val thread = recordingThread
-        recordingThread = null
-        try {
-            thread?.join(600)
-        } catch (e: Exception) {
-            Log.w("AudioRecordingManager", "Operation failed", e)
-        }
-
+        val recordToRelease: AudioRecord?
+        val threadToJoin: Thread?
         synchronized(lock) {
+            sessionGeneration.incrementAndGet()
+            isRecording.set(false)
+            _audioEnergy.value = 0f
+            recordToRelease = audioRecord
+            audioRecord = null
+            threadToJoin = recordingThread
+            recordingThread = null
+            pcmBuffer = ShortArray(0)
+            pcmSize = 0
+        }
+
+        try {
+            recordToRelease?.stop()
+        } catch (e: Exception) {
+            Log.w("AudioRecordingManager", "Operation failed", e)
+        }
+
+        if (recordToRelease == null && threadToJoin == null) return
+
+        val releaseAction: () -> Unit = {
             try {
-                audioRecord?.release()
+                threadToJoin?.join(600)
             } catch (e: Exception) {
                 Log.w("AudioRecordingManager", "Operation failed", e)
             }
-            audioRecord = null
-            pcmBuffer = ShortArray(0)
-            pcmSize = 0
+            try {
+                recordToRelease?.release()
+            } catch (e: Exception) {
+                Log.w("AudioRecordingManager", "Operation failed", e)
+            }
+        }
+
+        if (threadToJoin == null) {
+            releaseAction()
+        } else {
+            Thread(Runnable { releaseAction() }, "AudioRecordReleaseThread").apply {
+                isDaemon = true
+                start()
+            }
         }
     }
 }

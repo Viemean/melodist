@@ -10,6 +10,7 @@ import java.nio.ByteOrder
 
 object AudioMetadataWriter {
     private const val TAG = "AudioMetadataWriter"
+    private const val MAX_FLAC_BLOCK_LENGTH = 0xFFFFFF
 
     data class MetadataPayload(
         val title: String,
@@ -140,7 +141,10 @@ object AudioMetadataWriter {
                 var isLast = false
                 while (!isLast) {
                     val header = ByteArray(4)
-                    if (fis.read(header) != 4) break
+                    if (!readExact(fis, header, 4)) {
+                        Log.w(TAG, "Truncated FLAC metadata header in ${file.name}")
+                        return false
+                    }
                     isLast = (header[0].toInt() and 0x80) != 0
                     val blockType = header[0].toInt() and 0x7F
                     val length =
@@ -149,11 +153,9 @@ object AudioMetadataWriter {
                             (header[3].toInt() and 0xFF)
 
                     val data = ByteArray(length)
-                    var readLen = 0
-                    while (readLen < length) {
-                        val r = fis.read(data, readLen, length - readLen)
-                        if (r <= 0) break
-                        readLen += r
+                    if (!readExact(fis, data, length)) {
+                        Log.w(TAG, "Truncated FLAC metadata block (type=$blockType, expected=$length) in ${file.name}")
+                        return false
                     }
 
                     when (blockType) {
@@ -183,7 +185,18 @@ object AudioMetadataWriter {
                 }
 
                 val vorbisBlockData = buildFlacVorbisComment(payload)
-                val pictureBlockData = payload.coverBytes?.let { buildFlacPictureBlock(it, payload.coverMime) }
+                if (vorbisBlockData.size > MAX_FLAC_BLOCK_LENGTH) {
+                    Log.w(TAG, "FLAC Vorbis comment block exceeds 24-bit limit: ${vorbisBlockData.size}")
+                    return false
+                }
+                val rawPictureBlockData = payload.coverBytes?.let { buildFlacPictureBlock(it, payload.coverMime) }
+                val pictureBlockData =
+                    if (rawPictureBlockData != null && rawPictureBlockData.size > MAX_FLAC_BLOCK_LENGTH) {
+                        Log.w(TAG, "Skipping oversized FLAC picture block (${rawPictureBlockData.size} bytes > $MAX_FLAC_BLOCK_LENGTH)")
+                        null
+                    } else {
+                        rawPictureBlockData
+                    }
 
                 // 组装所有元数据块
                 val blocksToWrite = mutableListOf<ByteArray>()
@@ -216,8 +229,14 @@ object AudioMetadataWriter {
                     // 复制纯音频数据
                     val buf = ByteArray(64 * 1024)
                     var bytesRead: Int
+                    var audioBytesCopied = 0L
                     while (fis.read(buf).also { bytesRead = it } != -1) {
                         fos.write(buf, 0, bytesRead)
+                        audioBytesCopied += bytesRead
+                    }
+                    if (audioBytesCopied <= 0L) {
+                        Log.w(TAG, "No FLAC audio frames copied for ${file.name}")
+                        return false
                     }
                 }
             }
@@ -240,6 +259,7 @@ object AudioMetadataWriter {
         data: ByteArray,
     ): ByteArray {
         val len = data.size
+        require(len <= MAX_FLAC_BLOCK_LENGTH) { "FLAC metadata block length exceeds 24-bit limit: $len" }
         val block = ByteArray(4 + len)
         block[0] = (type and 0x7F).toByte()
         block[1] = ((len shr 16) and 0xFF).toByte()
@@ -533,21 +553,22 @@ object AudioMetadataWriter {
             val delta = newMoov.size.toLong() - moovBox.size
 
             // faststart 布局中 moov 位于 mdat 之前，moov 变长会后移 mdat，需同步修正 stco/co64
+            val moovEndOffset = moovBox.offset + moovBox.size
             if (mdatBox != null && moovBox.offset < mdatBox.offset && delta != 0L) {
-                if (!shiftMoovChunkOffsets(newMoov, 8, newMoov.size, delta)) {
+                if (!shiftMoovChunkOffsets(newMoov, 8, newMoov.size, delta, moovEndOffset)) {
                     return false
                 }
             }
 
             FileInputStream(audioFile).use { fis ->
                 FileOutputStream(tempFile).use { fos ->
-                    copyStreamExact(fis, fos, moovBox.offset)
+                    if (!copyStreamExact(fis, fos, moovBox.offset)) return false
                     val skipped = skipFully(fis, moovBox.size)
                     if (skipped != moovBox.size) return false
                     fos.write(newMoov)
-                    val tailBytes = fileLength - (moovBox.offset + moovBox.size)
-                    if (tailBytes > 0L) {
-                        copyStreamExact(fis, fos, tailBytes)
+                    val tailBytes = fileLength - moovEndOffset
+                    if (tailBytes > 0L && !copyStreamExact(fis, fos, tailBytes)) {
+                        return false
                     }
                 }
             }
@@ -793,40 +814,48 @@ object AudioMetadataWriter {
         start: Int,
         end: Int,
         delta: Long,
+        minOffsetToShift: Long,
     ): Boolean {
         var pos = start
         while (pos + 8 <= end) {
-            val boxSize = readUInt32(moov, pos).toInt()
-            if (boxSize < 8 || pos + boxSize > end) return false
+            val boxSizeLong = readUInt32(moov, pos)
+            if (boxSizeLong < 8L || boxSizeLong > (end - pos).toLong()) return false
+            val boxSize = boxSizeLong.toInt()
             val type = String(moov, pos + 4, 4, Charsets.ISO_8859_1)
             when (type) {
                 "trak", "mdia", "minf", "stbl" -> {
-                    if (!shiftMoovChunkOffsets(moov, pos + 8, pos + boxSize, delta)) return false
+                    if (!shiftMoovChunkOffsets(moov, pos + 8, pos + boxSize, delta, minOffsetToShift)) return false
                 }
 
                 "stco" -> {
-                    if (pos + 16 > pos + boxSize) return false
-                    val entryCount = readUInt32(moov, pos + 12).toInt()
-                    if (pos + 16 + entryCount * 4 > pos + boxSize) return false
-                    for (i in 0 until entryCount) {
+                    if (boxSize < 16) return false
+                    val entryCount = readUInt32(moov, pos + 12)
+                    if (entryCount > (boxSize - 16).toLong() / 4L) return false
+                    val count = entryCount.toInt()
+                    for (i in 0 until count) {
                         val entryPos = pos + 16 + i * 4
                         val oldVal = readUInt32(moov, entryPos)
-                        val newVal = oldVal + delta
-                        if (newVal < 0L || newVal > 0xFFFFFFFFL) return false
-                        writeInt32(moov, entryPos, newVal.toInt())
+                        if (oldVal >= minOffsetToShift) {
+                            val newVal = oldVal + delta
+                            if (newVal < 0L || newVal > 0xFFFFFFFFL) return false
+                            writeInt32(moov, entryPos, newVal.toInt())
+                        }
                     }
                 }
 
                 "co64" -> {
-                    if (pos + 16 > pos + boxSize) return false
-                    val entryCount = readUInt32(moov, pos + 12).toInt()
-                    if (pos + 16 + entryCount * 8 > pos + boxSize) return false
-                    for (i in 0 until entryCount) {
+                    if (boxSize < 16) return false
+                    val entryCount = readUInt32(moov, pos + 12)
+                    if (entryCount > (boxSize - 16).toLong() / 8L) return false
+                    val count = entryCount.toInt()
+                    for (i in 0 until count) {
                         val entryPos = pos + 16 + i * 8
                         val oldVal = readInt64(moov, entryPos)
-                        val newVal = oldVal + delta
-                        if (newVal < 0L) return false
-                        writeInt64(moov, entryPos, newVal)
+                        if (oldVal >= minOffsetToShift) {
+                            val newVal = oldVal + delta
+                            if (newVal < 0L) return false
+                            writeInt64(moov, entryPos, newVal)
+                        }
                     }
                 }
             }
@@ -835,20 +864,35 @@ object AudioMetadataWriter {
         return true
     }
 
+    private fun readExact(
+        fis: FileInputStream,
+        buf: ByteArray,
+        expectedBytes: Int,
+    ): Boolean {
+        var totalRead = 0
+        while (totalRead < expectedBytes) {
+            val read = fis.read(buf, totalRead, expectedBytes - totalRead)
+            if (read <= 0) return false
+            totalRead += read
+        }
+        return true
+    }
+
     private fun copyStreamExact(
         fis: FileInputStream,
         fos: FileOutputStream,
         totalBytes: Long,
-    ) {
+    ): Boolean {
         val buf = ByteArray(65536)
         var remaining = totalBytes
         while (remaining > 0L) {
             val toRead = minOf(buf.size.toLong(), remaining).toInt()
             val read = fis.read(buf, 0, toRead)
-            if (read <= 0) break
+            if (read <= 0) return false
             fos.write(buf, 0, read)
             remaining -= read
         }
+        return true
     }
 
     private fun skipFully(

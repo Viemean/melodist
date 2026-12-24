@@ -107,11 +107,10 @@ object RawCoverHelper {
             return File(existing.removePrefix("file://"))
         }
 
+        val retriever = MediaMetadataRetriever()
         return try {
-            val retriever = MediaMetadataRetriever()
             retriever.setDataSource(audioFilePath)
             val picBytes = retriever.embeddedPicture
-            retriever.release()
             if (picBytes != null && picBytes.size > 512) {
                 saveRawCover(picBytes, coversFolder, "cover_raw_$hash")
             } else {
@@ -120,6 +119,12 @@ object RawCoverHelper {
         } catch (e: Exception) {
             Log.w(TAG, "Failed to extract raw cover from audio: $audioFilePath", e)
             null
+        } finally {
+            try {
+                retriever.release()
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to release MediaMetadataRetriever", e)
+            }
         }
     }
 }
