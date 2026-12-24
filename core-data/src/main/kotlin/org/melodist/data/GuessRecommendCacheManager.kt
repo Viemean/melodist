@@ -252,6 +252,10 @@ object GuessRecommendCacheManager {
         forceRefresh: Boolean = false,
     ) {
         refreshMutex.withLock<Unit> {
+            val lockedNow = System.currentTimeMillis()
+            if (!forceRefresh && _songsFlow.value.isNotEmpty() && (lockedNow - lastRefreshTimestamp < REFRESH_INTERVAL_MS)) {
+                return
+            }
             if (isPlayingPredicate?.invoke() == true && !forceRefresh) return
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _songsFlow.value.isEmpty()

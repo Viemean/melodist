@@ -49,11 +49,19 @@ object RecommendFeedCacheManager {
     private var isUserObserverStarted = false
 
     @Volatile
+    private var isInitialized = false
+
+    @Volatile
     private var lastFetchTimestamp = 0L
 
     fun init(context: Context) {
-        val appContext = context.applicationContext
-        cacheFile = File(appContext.cacheDir, CACHE_FILE_NAME)
+        if (isInitialized) return
+        synchronized(this) {
+            if (isInitialized) return
+            isInitialized = true
+            val appContext = context.applicationContext
+            cacheFile = File(appContext.cacheDir, CACHE_FILE_NAME)
+        }
         loadFromDisk()
         startObserverAndLoop()
     }
@@ -115,7 +123,7 @@ object RecommendFeedCacheManager {
                             delay(remaining)
                         } else {
                             if (UserSession.isLoggedIn) {
-                                refresh(apiService, forceRefresh = true)
+                                refresh(apiService, forceRefresh = false)
                             }
                             delay(AUTO_REFRESH_INTERVAL_MS)
                         }
@@ -140,6 +148,10 @@ object RecommendFeedCacheManager {
         }
 
         refreshMutex.withLock<Unit> {
+            val lockedNow = System.currentTimeMillis()
+            if (!forceRefresh && _shelvesFlow.value.isNotEmpty() && (lockedNow - lastFetchTimestamp < AUTO_REFRESH_INTERVAL_MS)) {
+                return
+            }
             if (_isLoadingFlow.value && !forceRefresh) return
             _isLoadingFlow.value = _shelvesFlow.value.isEmpty()
             try {
