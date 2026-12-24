@@ -80,15 +80,27 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Check Android NDK 30
+        id: ndk-check
+        run: |
+          if [ -d "$ANDROID_HOME/ndk/30.0.16248370" ]; then
+            echo "installed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "installed=false" >> "$GITHUB_OUTPUT"
+            sudo mkdir -p "$ANDROID_HOME/ndk"
+            sudo chown "$(id -u):$(id -g)" "$ANDROID_HOME/ndk"
+          fi
+
       - name: Cache Android NDK 30
         id: ndk-cache
+        if: steps.ndk-check.outputs.installed != 'true'
         uses: actions/cache@v6
         with:
           path: /usr/local/lib/android/sdk/ndk/30.0.16248370
           key: android-ndk-30.0.16248370
 
       - name: Install Android NDK 30
-        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        if: steps.ndk-check.outputs.installed != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
 
@@ -172,15 +184,27 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Check Android NDK 30
+        id: ndk-check
+        run: |
+          if [ -d "$ANDROID_HOME/ndk/30.0.16248370" ]; then
+            echo "installed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "installed=false" >> "$GITHUB_OUTPUT"
+            sudo mkdir -p "$ANDROID_HOME/ndk"
+            sudo chown "$(id -u):$(id -g)" "$ANDROID_HOME/ndk"
+          fi
+
       - name: Cache Android NDK 30
         id: ndk-cache
+        if: steps.ndk-check.outputs.installed != 'true'
         uses: actions/cache@v6
         with:
           path: /usr/local/lib/android/sdk/ndk/30.0.16248370
           key: android-ndk-30.0.16248370
 
       - name: Install Android NDK 30
-        if: steps.ndk-cache.outputs.cache-hit != 'true'
+        if: steps.ndk-check.outputs.installed != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
 
