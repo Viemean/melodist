@@ -1,6 +1,7 @@
 package org.melodist.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -12,13 +13,16 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import org.melodist.api.AnnualReportConfigResult
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserSession
+import org.melodist.api.getAnnualReportEntry
 import org.melodist.api.getListeningCalendarDetail
 import org.melodist.api.getListeningContinuousDays
 import org.melodist.api.getListeningRecordReport
 import org.melodist.data.cache.MemoryCacheRegistry
+import org.melodist.model.AnnualReportEntry
 import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
 import org.melodist.model.ListeningContinuousDays
@@ -52,6 +56,29 @@ object ListeningStatsManager {
     private val json = org.melodist.model.MelodistJson.default
     private val zoneUtc8: ZoneId = ZoneId.of("GMT+8")
     private const val RECENT_DATA_TTL_MS = 5 * 60 * 1000L
+    private const val ANNUAL_REPORT_TTL_MS = 30 * 60 * 1000L
+    private const val ANNUAL_REPORT_PREFS_NAME = "listening_stats_annual_report"
+    private const val PREF_KEY_DISMISSED_CID = "dismissed_cid"
+    private val BUILTIN_2026_ANNUAL_REPORT =
+        AnnualReportEntry(
+            cid = "42804911",
+            title = "听歌报告",
+            url = "https://c.y.qq.com/r/4eAl?_miniplayer=1&_hidehd=1&_fontscale=1&_button=1&blockDialog=1&_adaptivesize=1&isEdgeToEdge=1&ADTAG=toptab",
+            reportYear = "2026",
+            endTimeMs = 1801411199000L, // 2027-01-31 23:59:59 GMT+8
+        )
+
+    private fun defaultActiveAnnualReportEntry(nowMs: Long = System.currentTimeMillis()): AnnualReportEntry? =
+        BUILTIN_2026_ANNUAL_REPORT.takeUnless { it.isExpired(nowMs) }
+
+    private val _annualReportEntry = MutableStateFlow(defaultActiveAnnualReportEntry())
+    val annualReportEntry: StateFlow<AnnualReportEntry?> = _annualReportEntry.asStateFlow()
+
+    private val _isAnnualReportBannerDismissed = MutableStateFlow(false)
+    val isAnnualReportBannerDismissed: StateFlow<Boolean> = _isAnnualReportBannerDismissed.asStateFlow()
+
+    private var annualReportPrefs: SharedPreferences? = null
+    private var annualReportFetchTimeMs: Long = 0L
 
     private val _currentStats = MutableStateFlow<ListeningReportData?>(null)
     val currentStats: StateFlow<ListeningReportData?> = _currentStats.asStateFlow()
@@ -178,6 +205,117 @@ object ListeningStatsManager {
     fun init(context: Context) {
         val appContext = context.applicationContext
         cacheDirectory = appContext.cacheDir.resolve("listening_stats_cache").apply { mkdirs() }
+        annualReportPrefs = appContext.getSharedPreferences(ANNUAL_REPORT_PREFS_NAME, Context.MODE_PRIVATE)
+        restoreCachedAnnualReportEntry()
+    }
+
+    private fun restoreCachedAnnualReportEntry() {
+        val prefs = annualReportPrefs ?: return
+        val resolved = defaultActiveAnnualReportEntry()
+        if (resolved == null || resolved.isExpired()) {
+            _annualReportEntry.value = null
+            _isAnnualReportBannerDismissed.value = false
+            return
+        }
+        val dismissedCid = prefs.getString(PREF_KEY_DISMISSED_CID, "").orEmpty()
+        _annualReportEntry.value = resolved
+        _isAnnualReportBannerDismissed.value = resolved.cid == dismissedCid
+    }
+
+    /**
+     * 刷新官方年度听歌报告入口配置。
+     */
+    suspend fun refreshAnnualReportEntry(force: Boolean = false): AnnualReportEntry? {
+        val now = System.currentTimeMillis()
+        val cached = _annualReportEntry.value
+        if (!force && annualReportFetchTimeMs > 0L && (now - annualReportFetchTimeMs) < ANNUAL_REPORT_TTL_MS) {
+            if (cached != null && cached.isExpired(now)) {
+                _annualReportEntry.value = null
+                _isAnnualReportBannerDismissed.value = false
+                return null
+            }
+            return cached
+        }
+
+        return when (val result = apiService.getAnnualReportEntry(fallbackYear = defaultAnnualReportYear())) {
+            is AnnualReportConfigResult.Active -> {
+                val entry =
+                    if (result.entry.cid == BUILTIN_2026_ANNUAL_REPORT.cid) {
+                        result.entry.copy(
+                            url = BUILTIN_2026_ANNUAL_REPORT.url,
+                            endTimeMs = BUILTIN_2026_ANNUAL_REPORT.endTimeMs,
+                        )
+                    } else {
+                        result.entry
+                    }
+                annualReportFetchTimeMs = now
+                if (!entry.isExpired(now)) {
+                    val dismissedCid = annualReportPrefs?.getString(PREF_KEY_DISMISSED_CID, "").orEmpty()
+                    _annualReportEntry.value = entry
+                    _isAnnualReportBannerDismissed.value = entry.cid == dismissedCid
+                    entry
+                } else {
+                    _annualReportEntry.value = null
+                    _isAnnualReportBannerDismissed.value = false
+                    null
+                }
+            }
+
+            AnnualReportConfigResult.Offline -> {
+                annualReportFetchTimeMs = now
+                _annualReportEntry.value = null
+                _isAnnualReportBannerDismissed.value = false
+                null
+            }
+
+            AnnualReportConfigResult.Failed -> {
+                cached?.takeUnless { it.isExpired(now) }
+            }
+        }
+    }
+
+    /**
+     * 按活动 CId 关闭听歌足迹顶部的年度报告横幅。
+     */
+    fun dismissAnnualReportBanner(cid: String) {
+        if (cid.isBlank()) return
+        annualReportPrefs?.edit()?.putString(PREF_KEY_DISMISSED_CID, cid)?.apply()
+        if (_annualReportEntry.value?.cid == cid) {
+            _isAnnualReportBannerDismissed.value = true
+        }
+    }
+
+    /**
+     * 判断搜索词是否命中年度听歌报告快捷跳转关键词。
+     */
+    fun matchesAnnualReportKeyword(rawQuery: String): Boolean {
+        val normalized = rawQuery.trim().replace(" ", "").lowercase()
+        if (normalized.isEmpty()) return false
+        val activeYear = _annualReportEntry.value?.reportYear?.takeIf { it.isNotBlank() } ?: defaultAnnualReportYear()
+        return normalized in
+            setOf(
+                "年度报告",
+                "年度听歌报告",
+                "听歌报告",
+                "年度总结",
+                "qq音乐年度报告",
+                "qq音乐年度听歌报告",
+                "${activeYear}年度报告",
+                "${activeYear}年度听歌报告",
+                "${activeYear}听歌报告",
+                "${activeYear}年度总结",
+                "${activeYear}年年度报告",
+                "${activeYear}年听歌报告",
+            )
+    }
+
+    private fun defaultAnnualReportYear(): String {
+        val today = LocalDate.now(zoneUtc8)
+        return if (today.monthValue <= 3) {
+            (today.year - 1).toString()
+        } else {
+            today.year.toString()
+        }
     }
 
     /**

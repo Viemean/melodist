@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import org.melodist.model.AnnualReportEntry
 import org.melodist.model.ListeningCalendarDay
 import org.melodist.model.ListeningCalendarMonth
 import org.melodist.model.ListeningChartPoint
@@ -537,3 +538,126 @@ internal fun parseListeningCalendarDetail(
         days = days,
     )
 }
+
+/**
+ * 官方年度听歌报告入口配置拉取结果。
+ */
+sealed class AnnualReportConfigResult {
+    data class Active(
+        val entry: AnnualReportEntry,
+    ) : AnnualReportConfigResult()
+
+    data object Offline : AnnualReportConfigResult()
+
+    data object Failed : AnnualReportConfigResult()
+}
+
+/**
+ * 拉取官方首页顶部 Tab 动态配置中的年度听歌报告入口（若当前处于活动期）。
+ *
+ * @param fallbackYear 当服务端标题与链接中未包含明确年份时使用的默认年份（如 "2026"）
+ * @return 区分有效、下架与请求失败的配置结果
+ */
+suspend fun MusicApiService.getAnnualReportEntry(fallbackYear: String = ""): AnnualReportConfigResult =
+    withContext(Dispatchers.IO) {
+        val payload =
+            buildJsonObject {
+                put(
+                    "comm",
+                    buildJsonObject {
+                        put("ct", 11)
+                        put("cv", "21000709")
+                        put("format", "json")
+                    },
+                )
+                put(
+                    "req_tab",
+                    buildJsonObject {
+                        put("module", "music.recommend.RecommendClassifyConfigSrv")
+                        put("method", "GetClassifyConfig")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("Cmd", 0)
+                                put(
+                                    "ExtraInfo",
+                                    buildJsonObject {
+                                        put("isSupportDolby", "1")
+                                        put("bluetooth", "0")
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postGateway(payload)
+            parseAnnualReportEntryResult(responseStr, fallbackYear)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListeningStats", "getAnnualReportEntry failed", e)
+            AnnualReportConfigResult.Failed
+        }
+    }
+
+private val annualReportYearRegex = Regex("20\\d{2}")
+
+internal fun parseAnnualReportEntryResult(
+    jsonStr: String,
+    fallbackYear: String = "",
+): AnnualReportConfigResult {
+    val root = runCatching { Json.parseToJsonElement(jsonStr).asJsonObjectOrNull }.getOrNull() ?: return AnnualReportConfigResult.Failed
+    val reqTab = root["req_tab"].asJsonObjectOrNull ?: return AnnualReportConfigResult.Failed
+    if ((reqTab["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1) != 0) return AnnualReportConfigResult.Failed
+    val data = reqTab["data"].asJsonObjectOrNull ?: return AnnualReportConfigResult.Failed
+
+    val candidates =
+        listOf("FixedConfigs", "Configs", "SortConfigs")
+            .flatMap { key -> data[key].asJsonArrayOrNull?.mapNotNull { it.asJsonObjectOrNull } ?: emptyList() }
+
+    val matched =
+        candidates.firstOrNull { item ->
+            val tagType = item["TagType"].asJsonPrimitiveOrNull?.intOrNull ?: 0
+            val jumpLink = item.trimmedString("JumpLink")
+            val name = item.trimmedString("Name")
+            val cid = item.trimmedString("CId")
+            tagType == 3 &&
+                jumpLink.startsWith("http", ignoreCase = true) &&
+                (name.contains("听歌报告") || name.contains("年度报告") || cid == "42804911")
+        } ?: return AnnualReportConfigResult.Offline
+
+    val cid = matched.trimmedString("CId")
+    val name = matched.trimmedString("Name")
+    val jumpLink = matched.trimmedString("JumpLink")
+    val titleLink = matched.trimmedString("TitleLink")
+    val extractedYear =
+        annualReportYearRegex.find(name)?.value
+            ?: annualReportYearRegex.find(jumpLink)?.value
+            ?: fallbackYear
+
+    if (cid.isBlank() || jumpLink.isBlank()) return AnnualReportConfigResult.Offline
+
+    return AnnualReportConfigResult.Active(
+        AnnualReportEntry(
+            cid = cid,
+            title = name.ifBlank { "年度听歌报告" },
+            url = jumpLink,
+            titleImageUrl = titleLink,
+            reportYear = extractedYear,
+        ),
+    )
+}
+
+internal fun parseAnnualReportEntry(
+    jsonStr: String,
+    fallbackYear: String = "",
+): AnnualReportEntry? = (parseAnnualReportEntryResult(jsonStr, fallbackYear) as? AnnualReportConfigResult.Active)?.entry
+
+private fun JsonObject.trimmedString(key: String): String =
+    this[key]
+        .asJsonPrimitiveOrNull
+        ?.contentOrNull
+        .orEmpty()
+        .trim()

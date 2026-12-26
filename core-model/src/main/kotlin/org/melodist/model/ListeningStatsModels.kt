@@ -156,3 +156,21 @@ data class ListeningAiSummary(
     val text: String = "",
     val finished: Boolean = false,
 )
+
+/**
+ * 官方动态下发的年度听歌报告入口配置。
+ */
+@Serializable
+data class AnnualReportEntry(
+    val cid: String = "",
+    val title: String = "",
+    val url: String = "",
+    val titleImageUrl: String = "",
+    val reportYear: String = "",
+    val endTimeMs: Long = 0L,
+) {
+    /**
+     * 判断当前年度报告活动是否已超过官方结束时间。
+     */
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean = endTimeMs > 0L && nowMs >= endTimeMs
+}

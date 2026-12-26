@@ -241,4 +241,75 @@ class MusicApiListeningStatsTest {
         assertEquals("2025", result.highlights[0].title)
         assertEquals("年度盘点", result.highlights[0].subtitle)
     }
+
+    @Test
+    fun `parseAnnualReportEntry extracts active annual report tab from GetClassifyConfig`() {
+        val jsonClassify =
+            """
+            {
+              "code": 0,
+              "req_tab": {
+                "code": 0,
+                "data": {
+                  "FixedConfigs": [
+                    {
+                      "CId": "44804723",
+                      "Name": "乐馆",
+                      "TagType": 1,
+                      "JumpLink": ""
+                    },
+                    {
+                      "CId": "42804911",
+                      "Name": "听歌报告",
+                      "TagType": 3,
+                      "JumpLink": "https://y.qq.com/forest/b5K6mFS3mqho3XiZ/index.html?inTab=1",
+                      "TitleLink": "https://y.qq.com/music/common/upload/t_cm3_photo_publish/12970375.png"
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+
+        val entry = parseAnnualReportEntry(jsonClassify, fallbackYear = "2026")
+        assertNotNull(entry)
+        assertEquals("42804911", entry!!.cid)
+        assertEquals("听歌报告", entry.title)
+        assertEquals("https://y.qq.com/forest/b5K6mFS3mqho3XiZ/index.html?inTab=1", entry.url)
+        assertEquals("https://y.qq.com/music/common/upload/t_cm3_photo_publish/12970375.png", entry.titleImageUrl)
+        assertEquals("2026", entry.reportYear)
+    }
+
+    @Test
+    fun `parseAnnualReportEntry returns null when annual report tab is offline`() {
+        val jsonOffline =
+            """
+            {
+              "code": 0,
+              "req_tab": {
+                "code": 0,
+                "data": {
+                  "FixedConfigs": [
+                    {
+                      "CId": "44804723",
+                      "Name": "乐馆",
+                      "TagType": 1,
+                      "JumpLink": ""
+                    }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+
+        assertNull(parseAnnualReportEntry(jsonOffline, fallbackYear = "2026"))
+        assertEquals(AnnualReportConfigResult.Offline, parseAnnualReportEntryResult(jsonOffline, fallbackYear = "2026"))
+    }
+
+    @Test
+    fun `parseAnnualReportEntryResult returns Failed on non-zero code or invalid json`() {
+        val jsonErrorCode = """{"code": 0, "req_tab": {"code": -1, "data": {}}}"""
+        assertEquals(AnnualReportConfigResult.Failed, parseAnnualReportEntryResult(jsonErrorCode, fallbackYear = "2026"))
+        assertEquals(AnnualReportConfigResult.Failed, parseAnnualReportEntryResult("not-json", fallbackYear = "2026"))
+    }
 }

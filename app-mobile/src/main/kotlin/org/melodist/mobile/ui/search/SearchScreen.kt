@@ -98,10 +98,12 @@ import org.melodist.api.searchPlaylists
 import org.melodist.api.searchSongsDetailed
 import org.melodist.api.searchUsers
 import org.melodist.data.FavoriteArtistsManager
+import org.melodist.data.ListeningStatsManager
 import org.melodist.data.SearchKeywordHistoryManager
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.mobile.ui.components.AlbumArtImage
 import org.melodist.mobile.ui.components.CommonSongList
+import org.melodist.mobile.ui.components.InAppWebViewActivity
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
 import org.melodist.model.Album
 import org.melodist.model.Artist
@@ -285,6 +287,7 @@ fun SearchScreen(
         targetKeyword: String,
         targetTab: SearchTab,
         forceNoCorrection: Boolean = false,
+        skipAnnualReportCheck: Boolean = false,
     ) {
         val trimmed = targetKeyword.trim()
         if (trimmed.isBlank()) return
@@ -292,6 +295,33 @@ fun SearchScreen(
         focusManager.clearFocus()
         searchState.showSuggestions = false
         searchState.smartBoxResult = SmartBoxResult()
+
+        if (!skipAnnualReportCheck && ListeningStatsManager.matchesAnnualReportKeyword(trimmed)) {
+            val cachedEntry = ListeningStatsManager.annualReportEntry.value?.takeUnless { it.isExpired() }
+            if (cachedEntry != null) {
+                context.startActivity(
+                    InAppWebViewActivity.createIntent(
+                        context = context,
+                        url = cachedEntry.url,
+                    ),
+                )
+                return
+            }
+            scope.launch {
+                val fetchedEntry = ListeningStatsManager.refreshAnnualReportEntry(force = false)
+                if (fetchedEntry != null) {
+                    context.startActivity(
+                        InAppWebViewActivity.createIntent(
+                            context = context,
+                            url = fetchedEntry.url,
+                        ),
+                    )
+                } else {
+                    executeSearch(trimmed, targetTab, forceNoCorrection, skipAnnualReportCheck = true)
+                }
+            }
+            return
+        }
 
         val initialParsed = QqMusicLinkParser.parse(trimmed)
         if (initialParsed is QqMusicLinkParser.ParsedInput.ShortShareLink ||

@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import org.melodist.api.UserSession
 import org.melodist.data.ListeningStatsManager
+import org.melodist.mobile.ui.components.InAppWebViewActivity
 import org.melodist.mobile.ui.components.MusicPreferenceBottomSheet
 import org.melodist.mobile.ui.stats.components.*
 import org.melodist.model.ListeningReportPeriod
@@ -59,6 +61,7 @@ fun ListeningStatsScreen(
     },
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
     val statsData by ListeningStatsManager.currentStats.collectAsState()
     val isLoading by ListeningStatsManager.isLoading.collectAsState()
     val selectedPeriod by ListeningStatsManager.selectedPeriod.collectAsState()
@@ -67,6 +70,8 @@ fun ListeningStatsScreen(
     val calendarMonths by ListeningStatsManager.calendarMonths.collectAsState()
     val loadingCalendarMonths by ListeningStatsManager.loadingCalendarMonths.collectAsState()
     val selectedCalendarMonth by ListeningStatsManager.selectedCalendarMonth.collectAsState()
+    val annualReportEntry by ListeningStatsManager.annualReportEntry.collectAsState()
+    val isAnnualReportBannerDismissed by ListeningStatsManager.isAnnualReportBannerDismissed.collectAsState()
     val availableCalendarMonths = remember { ListeningStatsManager.getAvailableCalendarMonths() }
     val calendarMonthsAscending = remember(availableCalendarMonths) { availableCalendarMonths.reversed() }
     val initialCalendarPage =
@@ -93,8 +98,11 @@ fun ListeningStatsScreen(
     var showPreferenceSheet by remember { mutableStateOf(false) }
 
     LaunchedEffect(isLoggedIn) {
-        if (isLoggedIn && statsData == null) {
-            ListeningStatsManager.refresh(force = false)
+        if (isLoggedIn) {
+            if (statsData == null) {
+                ListeningStatsManager.refresh(force = false)
+            }
+            ListeningStatsManager.refreshAnnualReportEntry(force = false)
         }
     }
 
@@ -131,6 +139,7 @@ fun ListeningStatsScreen(
                 } else {
                     ListeningStatsManager.refresh(force = true)
                 }
+                ListeningStatsManager.refreshAnnualReportEntry(force = true)
             }
         },
         modifier = modifier.fillMaxSize(),
@@ -146,27 +155,47 @@ fun ListeningStatsScreen(
                 ),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "period_selector") {
-                PeriodSegmentedTabs(
-                    selectedTab = selectedTab,
-                    onTabSelect = { tab ->
-                        coroutineScope.launch {
-                            val targetPeriod = tab.period
-                            if (targetPeriod == null) {
-                                isCalendarMode = true
-                            } else {
-                                val wasCalendar = isCalendarMode
-                                isCalendarMode = false
-                                if (wasCalendar && selectedPeriod == targetPeriod) {
-                                    ListeningStatsManager.setDate("")
-                                    ListeningStatsManager.refresh(force = false)
+            item(key = "stats_top_header") {
+                val bannerEntry = annualReportEntry
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (bannerEntry != null && !isAnnualReportBannerDismissed) {
+                        AnnualReportBannerCard(
+                            entry = bannerEntry,
+                            onOpen = {
+                                context.startActivity(
+                                    InAppWebViewActivity.createIntent(
+                                        context = context,
+                                        url = bannerEntry.url,
+                                    ),
+                                )
+                            },
+                            onDismiss = {
+                                ListeningStatsManager.dismissAnnualReportBanner(bannerEntry.cid)
+                            },
+                        )
+                    }
+
+                    PeriodSegmentedTabs(
+                        selectedTab = selectedTab,
+                        onTabSelect = { tab ->
+                            coroutineScope.launch {
+                                val targetPeriod = tab.period
+                                if (targetPeriod == null) {
+                                    isCalendarMode = true
                                 } else {
-                                    ListeningStatsManager.setPeriod(targetPeriod)
+                                    val wasCalendar = isCalendarMode
+                                    isCalendarMode = false
+                                    if (wasCalendar && selectedPeriod == targetPeriod) {
+                                        ListeningStatsManager.setDate("")
+                                        ListeningStatsManager.refresh(force = false)
+                                    } else {
+                                        ListeningStatsManager.setPeriod(targetPeriod)
+                                    }
                                 }
                             }
-                        }
-                    },
-                )
+                        },
+                    )
+                }
             }
 
             if (isCalendarMode) {
@@ -243,6 +272,41 @@ fun ListeningStatsScreen(
 
             if (!isCalendarMode) {
                 statsData?.let { report ->
+                    val currentYear = (selectedDate ?: report.dateKey).take(4)
+                    val latestAvailableYear =
+                        report.availableDates
+                            .firstOrNull()
+                            ?.take(4)
+                            .orEmpty()
+                    val activeEntry = annualReportEntry
+                    val hasMatchingReportYear =
+                        activeEntry != null &&
+                            report.availableDates.any { it.take(4) == activeEntry.reportYear }
+                    val shouldShowYearEntry =
+                        selectedPeriod == ListeningReportPeriod.Year &&
+                            activeEntry != null &&
+                            (
+                                activeEntry.reportYear.isBlank() ||
+                                    currentYear == activeEntry.reportYear ||
+                                    (!hasMatchingReportYear && currentYear == latestAvailableYear)
+                            )
+                    if (shouldShowYearEntry) {
+                        val entry = activeEntry
+                        item(key = "annual_report_year_entry_${entry.cid}") {
+                            AnnualReportYearEntryCard(
+                                entry = entry,
+                                onOpen = {
+                                    context.startActivity(
+                                        InAppWebViewActivity.createIntent(
+                                            context = context,
+                                            url = entry.url,
+                                        ),
+                                    )
+                                },
+                            )
+                        }
+                    }
+
                     if (selectedPeriod == ListeningReportPeriod.Year && report.monthlyTopSongs.isNotEmpty()) {
                         item(key = "monthly_top_songs_section") {
                             MonthlyTopSongsCard(
