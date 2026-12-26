@@ -150,7 +150,6 @@ fun PlayerCoverCarousel(
         val coverFraction = if (maxHeight < maxWidth) 0.96f else 0.92f
         val coverWidthDp = minOf(maxWidth, maxHeight) * coverFraction
         val coverWidthPx = with(density) { coverWidthDp.toPx() }
-        val targetCoverSizePx = coverWidthPx.toInt().coerceIn(512, 1200)
         val spacingPx = maxOf(with(density) { 24.dp.toPx() }, coverWidthPx * 0.09f)
         val fullStepPx = coverWidthPx + spacingPx
         val dragThresholdPx = coverWidthPx * 0.45f
@@ -403,7 +402,6 @@ fun PlayerCoverCarousel(
                         CoverCard(
                             song = slotSong,
                             coverWidthDp = coverWidthDp,
-                            targetSizePx = targetCoverSizePx,
                             shadowTint = shadowTint,
                             isDark = isDark,
                             overlay = overlayComposable,
@@ -446,14 +444,13 @@ fun PlayerCoverCarousel(
 private fun CoverCard(
     song: Song?,
     coverWidthDp: androidx.compose.ui.unit.Dp,
-    targetSizePx: Int,
     shadowTint: Color,
     isDark: Boolean,
     overlay: (@Composable BoxScope.() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val candidates =
-        remember(song?.songMid, song?.coverUrl) {
+        remember(song?.songMid, song?.coverUrl, song?.rawCoverUrl) {
             MobileCoverCacheResolver.resolveCandidates(song)
         }
 
@@ -538,7 +535,6 @@ private fun CoverCard(
                 elevation = 0.dp,
                 border = null,
                 crossfade = false,
-                targetSizePx = targetSizePx,
                 modifier = Modifier.fillMaxSize(),
             )
             overlay?.invoke(this)

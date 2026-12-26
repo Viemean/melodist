@@ -55,7 +55,6 @@ fun AlbumArtImage(
     border: BorderStroke? = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
     placeholderIconSize: Dp = 28.dp,
     crossfade: Boolean = false,
-    targetSizePx: Int? = null,
     spotColor: Color = Color.Black.copy(alpha = 0.45f),
     ambientColor: Color = Color.Black.copy(alpha = 0.25f),
     placeholderContent: (@Composable () -> Unit)? = null,
@@ -143,15 +142,12 @@ fun AlbumArtImage(
             val lastMemoryCacheKeyRef = remember(songMid ?: effectiveUrl) { MemoryCacheKeyRef() }
 
             val imageRequest =
-                remember(effectiveUrl, crossfade, targetSizePx) {
+                remember(effectiveUrl, crossfade) {
                     ImageRequest
                         .Builder(context)
                         .data(effectiveUrl)
                         .crossfade(crossfade)
                         .apply {
-                            if (targetSizePx != null && targetSizePx > 0) {
-                                size(targetSizePx, targetSizePx)
-                            }
                             lastMemoryCacheKeyRef.value?.let {
                                 placeholderMemoryCacheKey(it)
                             }
