@@ -80,10 +80,18 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Check Android NDK 30
+      - name: Check Android NDK
         id: ndk-check
         run: |
-          if [ -d "$ANDROID_HOME/ndk/30.0.16248370" ]; then
+          NDK_VERSION=$(sed -nE 's/^ndk[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n1)
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::未能从 gradle/libs.versions.toml 读取 ndk 版本。"
+            exit 1
+          fi
+          NDK_PATH="$ANDROID_HOME/ndk/$NDK_VERSION"
+          echo "version=$NDK_VERSION" >> "$GITHUB_OUTPUT"
+          echo "path=$NDK_PATH" >> "$GITHUB_OUTPUT"
+          if [ -d "$NDK_PATH" ]; then
             echo "installed=true" >> "$GITHUB_OUTPUT"
           else
             echo "installed=false" >> "$GITHUB_OUTPUT"
@@ -91,18 +99,18 @@ jobs:
             sudo chown "$(id -u):$(id -g)" "$ANDROID_HOME/ndk"
           fi
 
-      - name: Cache Android NDK 30
+      - name: Cache Android NDK
         id: ndk-cache
         if: steps.ndk-check.outputs.installed != 'true'
         uses: actions/cache@v6
         with:
-          path: /usr/local/lib/android/sdk/ndk/30.0.16248370
-          key: android-ndk-30.0.16248370
+          path: ${{ steps.ndk-check.outputs.path }}
+          key: android-ndk-${{ steps.ndk-check.outputs.version }}
 
-      - name: Install Android NDK 30
+      - name: Install Android NDK
         if: steps.ndk-check.outputs.installed != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;${{ steps.ndk-check.outputs.version }}"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -184,10 +192,18 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
-      - name: Check Android NDK 30
+      - name: Check Android NDK
         id: ndk-check
         run: |
-          if [ -d "$ANDROID_HOME/ndk/30.0.16248370" ]; then
+          NDK_VERSION=$(sed -nE 's/^ndk[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' gradle/libs.versions.toml | head -n1)
+          if [ -z "$NDK_VERSION" ]; then
+            echo "::error::未能从 gradle/libs.versions.toml 读取 ndk 版本。"
+            exit 1
+          fi
+          NDK_PATH="$ANDROID_HOME/ndk/$NDK_VERSION"
+          echo "version=$NDK_VERSION" >> "$GITHUB_OUTPUT"
+          echo "path=$NDK_PATH" >> "$GITHUB_OUTPUT"
+          if [ -d "$NDK_PATH" ]; then
             echo "installed=true" >> "$GITHUB_OUTPUT"
           else
             echo "installed=false" >> "$GITHUB_OUTPUT"
@@ -195,18 +211,18 @@ jobs:
             sudo chown "$(id -u):$(id -g)" "$ANDROID_HOME/ndk"
           fi
 
-      - name: Cache Android NDK 30
+      - name: Cache Android NDK
         id: ndk-cache
         if: steps.ndk-check.outputs.installed != 'true'
         uses: actions/cache@v6
         with:
-          path: /usr/local/lib/android/sdk/ndk/30.0.16248370
-          key: android-ndk-30.0.16248370
+          path: ${{ steps.ndk-check.outputs.path }}
+          key: android-ndk-${{ steps.ndk-check.outputs.version }}
 
-      - name: Install Android NDK 30
+      - name: Install Android NDK
         if: steps.ndk-check.outputs.installed != 'true' && steps.ndk-cache.outputs.cache-hit != 'true'
         run: |
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;30.0.16248370"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --channel=3 "ndk;${{ steps.ndk-check.outputs.version }}"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6
