@@ -14,7 +14,7 @@ androidx-activity-compose = "1.14.0-alpha03"
 tv-material = "1.1.0"
 compose-bom = "2026.12.00"
 androidx-palette = "1.1.0"
-detekt = "1.23.8"
+detekt = "2.0.0-alpha.8"
 detekt-rules-compose = "0.7.0"
 ktlint = "15.0.1"
 java-websocket = "1.6.1"
@@ -83,6 +83,6 @@ kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 compose-compiler = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
 baselineprofile = { id = "androidx.baselineprofile", version.ref = "baselineprofile" }

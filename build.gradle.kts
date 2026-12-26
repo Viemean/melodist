@@ -12,7 +12,7 @@ plugins {
 
 subprojects {
     apply(plugin = "org.jlleitschuh.gradle.ktlint")
-    apply(plugin = "io.gitlab.arturbosch.detekt")
+    apply(plugin = "dev.detekt")
 
     configure<org.jlleitschuh.gradle.ktlint.KtlintExtension> {
         version.set("1.8.0")
@@ -28,15 +28,15 @@ subprojects {
         }
     }
 
-    configure<io.gitlab.arturbosch.detekt.extensions.DetektExtension> {
-        buildUponDefaultConfig = true
-        allRules = false
-        ignoreFailures = true
-        parallel = true
+    configure<dev.detekt.gradle.extensions.DetektExtension> {
+        buildUponDefaultConfig.set(true)
+        allRules.set(false)
+        ignoreFailures.set(true)
+        parallel.set(true)
         config.setFrom(files("${rootProject.projectDir}/config/detekt/detekt.yml"))
     }
 
-    tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
         exclude("**/acr/Acoustic*.kt")
         exclude("**/build/**")
     }
