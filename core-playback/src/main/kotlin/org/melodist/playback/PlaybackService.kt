@@ -36,6 +36,8 @@ class PlaybackService : MediaSessionService() {
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var guardedFwkSession: android.media.session.MediaSession? = null
     private var fwkMetadataCallback: android.media.session.MediaController.Callback? = null
+    private var cachedSessionCompatOwner: MediaSession? = null
+    private var cachedSessionCompat: androidx.media3.session.legacy.MediaSessionCompat? = null
     private var lastGuardRestoreKey: String? = null
     private var lastGuardRestoreElapsedMs: Long = 0L
 
@@ -214,6 +216,8 @@ class PlaybackService : MediaSessionService() {
         }
 
         serviceScope.launch {
+            var wasRemote = false
+            var lastShouldHoldForeground: Boolean? = null
             combine(
                 PlaybackManager.currentSong,
                 PlaybackManager.isPlaying,
@@ -222,11 +226,18 @@ class PlaybackService : MediaSessionService() {
                 PlaybackManager.remoteDeviceName,
             ) { song, isPlaying, isTransitioning, isRemote, deviceName ->
                 Triple(song?.songMid to (isPlaying to isTransitioning), isRemote, deviceName)
-            }.distinctUntilChanged().collect {
-                forwardingPlayer?.notifyRemoteStateChanged()
-                mediaSession?.let { sessionToUpdate ->
-                    onUpdateNotification(sessionToUpdate, PlaybackManager.shouldHoldForeground())
+            }.distinctUntilChanged().collect { (_, isRemote, _) ->
+                val shouldHold = PlaybackManager.shouldHoldForeground()
+                if (isRemote || wasRemote) {
+                    forwardingPlayer?.notifyRemoteStateChanged()
                 }
+                if (isRemote || wasRemote || shouldHold != lastShouldHoldForeground) {
+                    mediaSession?.let { sessionToUpdate ->
+                        onUpdateNotification(sessionToUpdate, shouldHold)
+                    }
+                }
+                wasRemote = isRemote
+                lastShouldHoldForeground = shouldHold
             }
         }
 
@@ -384,6 +395,8 @@ class PlaybackService : MediaSessionService() {
         updateWakeLock(false)
         serviceScope.cancel()
         forwardingPlayer = null
+        cachedSessionCompatOwner = null
+        cachedSessionCompat = null
         mediaSession?.run {
             removeSession(this)
             release()
@@ -507,41 +520,51 @@ class PlaybackService : MediaSessionService() {
         guardedFwkSession = null
     }
 
-    private fun getSessionCompat(session: MediaSession): androidx.media3.session.legacy.MediaSessionCompat? =
-        runCatching {
-            val impl =
-                runCatching {
-                    session.javaClass
-                        .getDeclaredMethod("getImpl")
+    private fun getSessionCompat(session: MediaSession): androidx.media3.session.legacy.MediaSessionCompat? {
+        if (cachedSessionCompatOwner === session && cachedSessionCompat != null) {
+            return cachedSessionCompat
+        }
+        val resolved =
+            runCatching {
+                val impl =
+                    runCatching {
+                        session.javaClass
+                            .getDeclaredMethod("getImpl")
+                            .apply { isAccessible = true }
+                            .invoke(session)
+                    }.recoverCatching {
+                        session.javaClass
+                            .getDeclaredField("impl")
+                            .apply { isAccessible = true }
+                            .get(session)
+                    }.getOrNull() ?: return@runCatching null
+                val legacyStub =
+                    runCatching {
+                        impl.javaClass
+                            .getDeclaredField("sessionLegacyStub")
+                            .apply { isAccessible = true }
+                            .get(impl)
+                    }.getOrNull()
+                if (legacyStub != null) {
+                    legacyStub.javaClass
+                        .getDeclaredMethod("getSessionCompat")
                         .apply { isAccessible = true }
-                        .invoke(session)
-                }.recoverCatching {
-                    session.javaClass
-                        .getDeclaredField("impl")
-                        .apply { isAccessible = true }
-                        .get(session)
-                }.getOrNull() ?: return@runCatching null
-            val legacyStub =
-                runCatching {
+                        .invoke(legacyStub)
+                        as? androidx.media3.session.legacy.MediaSessionCompat
+                } else {
                     impl.javaClass
-                        .getDeclaredField("sessionLegacyStub")
+                        .getDeclaredMethod("getSessionCompat")
                         .apply { isAccessible = true }
-                        .get(impl)
-                }.getOrNull()
-            if (legacyStub != null) {
-                legacyStub.javaClass
-                    .getDeclaredMethod("getSessionCompat")
-                    .apply { isAccessible = true }
-                    .invoke(legacyStub)
-                    as? androidx.media3.session.legacy.MediaSessionCompat
-            } else {
-                impl.javaClass
-                    .getDeclaredMethod("getSessionCompat")
-                    .apply { isAccessible = true }
-                    .invoke(impl)
-                    as? androidx.media3.session.legacy.MediaSessionCompat
-            }
-        }.getOrNull()
+                        .invoke(impl)
+                        as? androidx.media3.session.legacy.MediaSessionCompat
+                }
+            }.getOrNull()
+        if (resolved != null) {
+            cachedSessionCompatOwner = session
+            cachedSessionCompat = resolved
+        }
+        return resolved
+    }
 
     private fun updateWakeLock(acquire: Boolean) {
         try {
