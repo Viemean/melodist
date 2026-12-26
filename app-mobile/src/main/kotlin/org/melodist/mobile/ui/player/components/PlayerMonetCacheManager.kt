@@ -1,11 +1,26 @@
 package org.melodist.mobile.ui.player.components
 
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.Color
 import androidx.core.graphics.ColorUtils
 import androidx.palette.graphics.Palette
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.request.allowHardware
+import coil3.size.Precision
 import coil3.toBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import org.melodist.mobile.util.MobileCoverCacheResolver
+import org.melodist.model.Song
 import org.melodist.ui.monet.MonetSeed
 import org.melodist.ui.monet.MonetSeedExtractor
+import java.util.concurrent.ConcurrentHashMap
 
 data class PlayerMonetColors(
     val darkBackgroundColor: Color = Color(0xFF141416),
@@ -159,6 +174,8 @@ fun resolveMonetColorsFromSeed(seed: MonetSeed): PlayerMonetColors {
 
 object PlayerMonetCacheManager {
     private val memoryCache = androidx.collection.LruCache<String, PlayerMonetColors>(50)
+    private val extractionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val inFlight = ConcurrentHashMap<String, Deferred<PlayerMonetColors?>>()
 
     fun get(songMid: String): PlayerMonetColors? {
         if (songMid.isBlank()) return null
@@ -174,49 +191,57 @@ object PlayerMonetCacheManager {
     }
 
     suspend fun extractAndCache(
-        context: android.content.Context,
-        song: org.melodist.model.Song,
+        context: Context,
+        song: Song,
     ): PlayerMonetColors? {
         val mid = song.songMid
         if (mid.isBlank()) return null
-        val cached = get(mid)
-        if (cached != null) return cached
+        get(mid)?.let { return it }
 
-        return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                val loader = coil3.SingletonImageLoader.get(context)
-                val candidates =
-                    org.melodist.mobile.util.MobileCoverCacheResolver
-                        .resolvePaletteCandidates(song)
-                for (source in candidates) {
-                    val request =
-                        coil3.request.ImageRequest
-                            .Builder(context)
-                            .data(source)
-                            .size(128, 128)
-                            .precision(coil3.size.Precision.INEXACT)
-                            .build()
-                    val result = loader.execute(request)
-                    if (result is coil3.request.SuccessResult) {
-                        val rawBitmap = result.image.toBitmap()
-                        val softwareBitmap =
-                            if (rawBitmap.config == android.graphics.Bitmap.Config.HARDWARE) {
-                                rawBitmap.copy(android.graphics.Bitmap.Config.ARGB_8888, false)
-                            } else {
-                                rawBitmap
+        val appContext = context.applicationContext
+        val deferred =
+            synchronized(inFlight) {
+                get(mid)?.let { return it }
+                inFlight.getOrPut(mid) {
+                    extractionScope.async {
+                        try {
+                            val loader = SingletonImageLoader.get(appContext)
+                            val candidates = MobileCoverCacheResolver.resolvePaletteCandidates(song)
+                            for (source in candidates) {
+                                val request =
+                                    ImageRequest
+                                        .Builder(appContext)
+                                        .data(source)
+                                        .size(128, 128)
+                                        .precision(Precision.INEXACT)
+                                        .allowHardware(false)
+                                        .build()
+                                val result = loader.execute(request)
+                                if (result is SuccessResult) {
+                                    val rawBitmap = result.image.toBitmap()
+                                    val softwareBitmap =
+                                        if (rawBitmap.config == Bitmap.Config.HARDWARE) {
+                                            rawBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                                        } else {
+                                            rawBitmap
+                                        }
+                                    if (softwareBitmap != null) {
+                                        val palette = Palette.from(softwareBitmap).generate()
+                                        val colors = resolveMonetColors(palette)
+                                        put(mid, colors)
+                                        return@async colors
+                                    }
+                                }
                             }
-                        if (softwareBitmap != null) {
-                            val palette = Palette.from(softwareBitmap).generate()
-                            val colors = resolveMonetColors(palette)
-                            put(mid, colors)
-                            return@withContext colors
+                            null
+                        } catch (_: Throwable) {
+                            null
+                        } finally {
+                            inFlight.remove(mid)
                         }
                     }
                 }
-                null
-            } catch (_: Throwable) {
-                null
             }
-        }
+        return deferred.await()
     }
 }

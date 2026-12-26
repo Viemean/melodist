@@ -3,6 +3,7 @@ package org.melodist.playback
 import android.content.Context
 import android.util.Log
 import coil3.SingletonImageLoader
+import org.melodist.model.CoverUrlResolver
 import org.melodist.model.Song
 
 /**
@@ -36,6 +37,15 @@ object CoverMemoryManager {
     }
 
     /**
+     * 归一化封面缓存 key：去除查询参数与 CDN 分辨率标记（如 R500x500 / R1200x1200），
+     * 避免队列中保存的缩略图 URL 无法匹配播放器实际缓存的大图 key。
+     */
+    private fun normalizeCoverKey(url: String): String {
+        val clean = url.substringBefore('?')
+        return CoverUrlResolver.extractRawCdnUrl(clean) ?: clean
+    }
+
+    /**
      * 滑动窗口内存裁剪：在内存中严格保留 [prevSong], [currSong], [nextSong] 对应的大图，其余大图移出内存。
      */
     fun trimMemoryWindow(
@@ -47,12 +57,12 @@ object CoverMemoryManager {
         try {
             val memCache = SingletonImageLoader.get(context).memoryCache ?: return
             val activeSongs = listOfNotNull(prevSong, currSong, nextSong)
-            val keepUrls =
+            val keepKeys =
                 activeSongs
                     .flatMap { song ->
                         listOfNotNull(
-                            song.rawCoverUrl.takeIf { it.isNotBlank() }?.substringBefore('?'),
-                            song.coverUrl.takeIf { it.isNotBlank() }?.substringBefore('?'),
+                            song.rawCoverUrl.takeIf { it.isNotBlank() }?.let(::normalizeCoverKey),
+                            song.coverUrl.takeIf { it.isNotBlank() }?.let(::normalizeCoverKey),
                         )
                     }.filter { it.isNotBlank() }
                     .toSet()
@@ -65,7 +75,9 @@ object CoverMemoryManager {
                             keyStr.contains("webdav_raw_") ||
                             keyStr.contains("M000") ||
                             keyStr.contains("R1200x1200")
-                    isRawOrLarge && keepUrls.none { keep -> keyStr.contains(keep) }
+                    if (!isRawOrLarge) return@filter false
+                    val normalizedKey = normalizeCoverKey(keyStr)
+                    keepKeys.none { keep -> normalizedKey.contains(keep) }
                 }
 
             for (k in keysToEvict) {
