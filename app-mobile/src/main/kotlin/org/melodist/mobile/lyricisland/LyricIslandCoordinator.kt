@@ -45,7 +45,9 @@ object LyricIslandCoordinator {
     private const val COVER_LOAD_SIZE_PX = 256
     private const val DEFAULT_ACCENT_COLOR = 0xFF3482FF.toInt()
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val coordinatorDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + coordinatorDispatcher)
 
     @Volatile
     private var initialized = false
@@ -90,7 +92,7 @@ object LyricIslandCoordinator {
                 val timingFlow =
                     combine(
                         PlaybackManager.currentPositionMs
-                            .map { pos -> if (pos <= 0L) 0L else (pos / 200L) * 200L }
+                            .map { pos -> if (pos <= 0L) 0L else (pos / 500L) * 500L }
                             .distinctUntilChanged(),
                         PlaybackManager.durationMs,
                         PlaybackManager.currentLyricOffsetMs,
@@ -168,7 +170,12 @@ object LyricIslandCoordinator {
             if (effectiveDispatchKey != lastDispatchedKey) {
                 renderThrottled(context, snapshot)
             }
-            ensureCoverLoaded(context, song, snapshot)
+            ensureCoverLoaded(
+                context = context,
+                song = song,
+                snapshot = snapshot,
+                needsCoverBitmap = input.liveUpdateEnabled,
+            )
         }
     }
 
@@ -259,15 +266,30 @@ object LyricIslandCoordinator {
         context: Context,
         song: Song,
         snapshot: LyricIslandSnapshot,
+        needsCoverBitmap: Boolean,
     ) {
         val coverKey = "${snapshot.songMid}|${snapshot.coverUrl}"
         if (coverKey == cachedCoverKey) return
-        if (coverLoadJob?.isActive == true && cachedCoverKey == coverKey) return
 
         cachedCoverKey = coverKey
         cachedCoverBitmap = null
         cachedAccentColor = DEFAULT_ACCENT_COLOR
         coverLoadJob?.cancel()
+
+        if (!needsCoverBitmap) {
+            val cachedMonet = PlayerMonetCacheManager.get(song.songMid)
+            if (cachedMonet != null) {
+                val isNight =
+                    (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                        Configuration.UI_MODE_NIGHT_YES
+                cachedAccentColor = cachedMonet.getAccentColor(isNight).toArgb()
+                val currentSnapshot = pendingSnapshot ?: snapshot
+                if (currentSnapshot.songMid == song.songMid) {
+                    renderThrottled(context, currentSnapshot)
+                }
+                return
+            }
+        }
 
         val coverUrl = snapshot.coverUrl
         if (coverUrl.isBlank()) return
@@ -297,7 +319,7 @@ object LyricIslandCoordinator {
                             Configuration.UI_MODE_NIGHT_YES
                     val accentColor = monetColors.getAccentColor(isNight).toArgb()
 
-                    withContext(Dispatchers.Main.immediate) {
+                    withContext(coordinatorDispatcher) {
                         if (cachedCoverKey != coverKey) return@withContext
                         cachedCoverBitmap = rawBitmap
                         cachedAccentColor = accentColor

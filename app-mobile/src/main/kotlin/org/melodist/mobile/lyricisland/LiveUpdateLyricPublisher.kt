@@ -32,6 +32,9 @@ internal object LiveUpdateLyricPublisher {
     @Volatile
     private var isActive = false
 
+    @Volatile
+    private var channelEnsured = false
+
     fun isAvailable(context: Context): Boolean {
         if (!HyperOsCapability.isLiveUpdateSupported()) return false
         val hasPostPermission =
@@ -170,7 +173,11 @@ internal object LiveUpdateLyricPublisher {
     }
 
     private fun ensureChannel(notificationManager: NotificationManager) {
-        if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) return
+        if (channelEnsured) return
+        if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) {
+            channelEnsured = true
+            return
+        }
         val channel =
             NotificationChannel(
                 CHANNEL_ID,
@@ -184,5 +191,6 @@ internal object LiveUpdateLyricPublisher {
                 setShowBadge(false)
             }
         notificationManager.createNotificationChannel(channel)
+        channelEnsured = true
     }
 }

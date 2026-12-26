@@ -28,6 +28,10 @@ object PlaybackStateStore {
     private const val PREFS_NAME = "melodist_playback_prefs"
     private const val QUEUE_FILE_NAME = "playback_queue_v2.json"
     private val jsonHelper = org.melodist.model.MelodistJson.withDefaults
+    private var lastSavedQueuePath: String? = null
+    private var lastSavedPlaylistRef: List<Song>? = null
+    private var lastSavedFavoritesRef: Set<String>? = null
+    private var lastSavedPrefsId: Int = 0
 
     fun getPrefs(context: Context?): SharedPreferences? = context?.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -64,19 +68,28 @@ object PlaybackStateStore {
         val prefs = getPrefs(context) ?: return
         try {
             val queueFile = getQueueFile(context)
+            val queuePath = queueFile.absolutePath
             if (playlist.isNotEmpty()) {
-                val tempFile = File(context.filesDir, "$QUEUE_FILE_NAME.tmp")
-                tempFile.writeText(jsonHelper.encodeToString(playlist))
-                if (!tempFile.renameTo(queueFile)) {
-                    tempFile.copyTo(queueFile, overwrite = true)
-                    tempFile.delete()
+                if (playlist !== lastSavedPlaylistRef || queuePath != lastSavedQueuePath || !queueFile.exists()) {
+                    val tempFile = File(context.filesDir, "$QUEUE_FILE_NAME.tmp")
+                    tempFile.writeText(jsonHelper.encodeToString(playlist))
+                    if (!tempFile.renameTo(queueFile)) {
+                        tempFile.copyTo(queueFile, overwrite = true)
+                        tempFile.delete()
+                    }
+                    lastSavedPlaylistRef = playlist
+                    lastSavedQueuePath = queuePath
                 }
             } else {
                 if (queueFile.exists()) {
                     queueFile.delete()
                 }
+                lastSavedPlaylistRef = null
+                lastSavedQueuePath = null
             }
 
+            val prefsId = System.identityHashCode(prefs)
+            val favoritesChanged = favoriteSongMids !== lastSavedFavoritesRef || prefsId != lastSavedPrefsId
             prefs.edit().apply {
                 if (currentSong != null) {
                     putString("current_song", jsonHelper.encodeToString(currentSong))
@@ -89,7 +102,11 @@ object PlaybackStateStore {
                 putString("loop_mode", loopMode.name)
                 putString("shuffled_indices", shuffledIndices)
                 putInt("shuffled_pointer", shuffledPointer)
-                putString("favorite_song_mids", jsonHelper.encodeToString(favoriteSongMids))
+                if (favoritesChanged) {
+                    putString("favorite_song_mids", jsonHelper.encodeToString(favoriteSongMids))
+                    lastSavedFavoritesRef = favoriteSongMids
+                    lastSavedPrefsId = prefsId
+                }
                 putBoolean("is_radio_mode", isRadioMode)
                 apply()
             }

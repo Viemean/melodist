@@ -96,6 +96,9 @@ object PlaybackManager {
     }
 
     val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val statePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val apiService = MusicApiService()
     private var appContext: Context? = null
 
@@ -889,20 +892,34 @@ object PlaybackManager {
      * 将当前播放队列、曲目索引与循环模式持久化保存至本地存储。
      */
     fun savePlaybackState() {
-        PlaybackStateStore.savePlaybackState(
-            context = appContext,
-            currentSong = _currentSong.value,
-            playlist = queueManager.playlist.value,
-            favoriteSongMids = favoriteController.favoriteSongMids.value,
-            currentIndex = queueManager.currentIndex.value,
-            currentPositionMs = _currentPositionMs.value,
-            durationMs = _durationMs.value,
-            preferredTier = _preferredTier.value,
-            loopMode = queueManager.loopMode.value,
-            shuffledIndices = queueManager.shuffleQueue.serialize(),
-            shuffledPointer = queueManager.shuffleQueue.pointer,
-            isRadioMode = queueManager.isRadioMode.value,
-        )
+        val ctx = appContext ?: return
+        val currentSong = _currentSong.value
+        val playlist = queueManager.playlist.value
+        val favoriteSongMids = favoriteController.favoriteSongMids.value
+        val currentIndex = queueManager.currentIndex.value
+        val currentPositionMs = _currentPositionMs.value
+        val durationMs = _durationMs.value
+        val preferredTier = _preferredTier.value
+        val loopMode = queueManager.loopMode.value
+        val shuffledIndices = queueManager.shuffleQueue.serialize()
+        val shuffledPointer = queueManager.shuffleQueue.pointer
+        val isRadioMode = queueManager.isRadioMode.value
+        statePersistenceScope.launch {
+            PlaybackStateStore.savePlaybackState(
+                context = ctx,
+                currentSong = currentSong,
+                playlist = playlist,
+                favoriteSongMids = favoriteSongMids,
+                currentIndex = currentIndex,
+                currentPositionMs = currentPositionMs,
+                durationMs = durationMs,
+                preferredTier = preferredTier,
+                loopMode = loopMode,
+                shuffledIndices = shuffledIndices,
+                shuffledPointer = shuffledPointer,
+                isRadioMode = isRadioMode,
+            )
+        }
     }
 
     fun savePlaybackProgress(posMs: Long = _currentPositionMs.value) {
@@ -1303,8 +1320,10 @@ object PlaybackManager {
         }
 
         updateCurrentMediaMetadata(effectiveSong)
-        org.melodist.data.RecentPlaybackManager
-            .recordSong(effectiveSong)
+        statePersistenceScope.launch {
+            org.melodist.data.RecentPlaybackManager
+                .recordSong(effectiveSong)
+        }
         _currentTrackSpec.value = null
 
         val list = queueManager.playlist.value

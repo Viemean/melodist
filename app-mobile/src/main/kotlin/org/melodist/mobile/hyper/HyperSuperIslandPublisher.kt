@@ -53,6 +53,9 @@ internal object HyperSuperIslandPublisher {
     private var isActive = false
 
     @Volatile
+    private var channelEnsured = false
+
+    @Volatile
     private var xmsfBlocked = false
 
     @Volatile
@@ -255,7 +258,11 @@ internal object HyperSuperIslandPublisher {
     }
 
     private fun ensureChannel(notificationManager: NotificationManager) {
-        if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) return
+        if (channelEnsured) return
+        if (notificationManager.getNotificationChannel(CHANNEL_ID) != null) {
+            channelEnsured = true
+            return
+        }
         val channel =
             NotificationChannel(
                 CHANNEL_ID,
@@ -269,5 +276,6 @@ internal object HyperSuperIslandPublisher {
                 setShowBadge(false)
             }
         notificationManager.createNotificationChannel(channel)
+        channelEnsured = true
     }
 }
