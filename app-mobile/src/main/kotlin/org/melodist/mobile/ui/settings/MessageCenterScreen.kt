@@ -209,8 +209,8 @@ fun MessageCenterScreen(
                 }
             }
         }
-    val openWebPage: (String, String) -> Unit = { url, title ->
-        webViewLauncher.launch(InAppWebViewActivity.createIntent(context, url, title))
+    val openWebPage: (String, String) -> Unit = { url, _ ->
+        webViewLauncher.launch(InAppWebViewActivity.createIntent(context, url))
     }
     var interactFilter by remember { mutableStateOf(InteractFilter.COMMENT) }
     var showStartChatSheet by remember { mutableStateOf(false) }

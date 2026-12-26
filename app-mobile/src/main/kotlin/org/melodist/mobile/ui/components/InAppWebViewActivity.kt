@@ -31,7 +31,6 @@ class InAppWebViewActivity : ComponentActivity() {
             finish()
             return
         }
-        val initialTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty()
         val themeModeName = intent.getStringExtra(EXTRA_THEME_MODE)
         val themeMode = ThemeMode.entries.firstOrNull { it.name == themeModeName } ?: ThemeMode.System
         val dynamicColor = intent.getBooleanExtra(EXTRA_DYNAMIC_COLOR, true)
@@ -40,6 +39,18 @@ class InAppWebViewActivity : ComponentActivity() {
         val customColorHex = intent.getStringExtra(EXTRA_CUSTOM_COLOR_HEX) ?: "#6366F1"
         val amoledDark = intent.getBooleanExtra(EXTRA_AMOLED_DARK, false)
         val qqCookies = decodeCookies(intent.getStringArrayListExtra(EXTRA_QQ_COOKIES))
+        if (qqCookies.isNotEmpty() && !UserSession.isLoggedIn) {
+            val uin = qqCookies["uin"] ?: qqCookies["qqmusic_uin"] ?: ""
+            val musicKey = qqCookies["qm_keyst"] ?: qqCookies["qqmusic_key"] ?: qqCookies["musickey"] ?: ""
+            if (uin.isNotBlank() && musicKey.isNotBlank()) {
+                UserSession.update(
+                    uin = uin,
+                    nick = "",
+                    musicKey = musicKey,
+                    cookies = qqCookies,
+                )
+            }
+        }
 
         setContent {
             MelodistMobileTheme(
@@ -51,7 +62,6 @@ class InAppWebViewActivity : ComponentActivity() {
             ) {
                 InAppWebViewScreen(
                     url = url,
-                    initialTitle = initialTitle,
                     qqCookies = qqCookies,
                     onClose = { finish() },
                     onInterceptQqMusicLink = { interceptedUrl ->
@@ -75,7 +85,6 @@ class InAppWebViewActivity : ComponentActivity() {
         const val EXTRA_INTERCEPTED_URL = "extra_intercepted_url"
 
         private const val EXTRA_URL = "extra_url"
-        private const val EXTRA_TITLE = "extra_title"
         private const val EXTRA_THEME_MODE = "extra_theme_mode"
         private const val EXTRA_DYNAMIC_COLOR = "extra_dynamic_color"
         private const val EXTRA_COLOR_THEME = "extra_color_theme"
@@ -110,13 +119,11 @@ class InAppWebViewActivity : ComponentActivity() {
         fun createIntent(
             context: Context,
             url: String,
-            title: String = "",
         ): Intent {
             val settings = AppSettingsManager.settings.value
             val intent =
                 Intent(context, InAppWebViewActivity::class.java)
                     .putExtra(EXTRA_URL, url)
-                    .putExtra(EXTRA_TITLE, title)
                     .putExtra(EXTRA_THEME_MODE, settings.themeMode.name)
                     .putExtra(EXTRA_DYNAMIC_COLOR, settings.dynamicColor)
                     .putExtra(EXTRA_COLOR_THEME, settings.colorTheme.name)
