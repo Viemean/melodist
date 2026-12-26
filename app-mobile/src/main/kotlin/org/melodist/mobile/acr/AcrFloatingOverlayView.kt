@@ -20,6 +20,7 @@ import android.os.SystemClock
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -41,6 +42,7 @@ import org.melodist.mobile.ui.theme.resolveMobileColorScheme
 import org.melodist.model.Song
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.sin
 
 internal sealed interface FloatingAcrState {
@@ -68,6 +70,7 @@ internal class AcrFloatingOverlayView(
     private val onCancelClick: () -> Unit,
     private val onPlayClick: (Song) -> Unit,
     private val onCollapseClick: () -> Unit,
+    private val onDismissOverlay: () -> Unit,
 ) {
     private data class OverlayPalette(
         val primary: Int,
@@ -94,6 +97,10 @@ internal class AcrFloatingOverlayView(
     private val wrapperPadH = dp(6)
     private val wrapperPadTop = dp(6)
     private val wrapperPadBottom = dp(10)
+    private val dismissTargetSizePx = dp(60)
+    private val dismissTargetWindowSizePx = dp(88)
+    private val dismissTargetBottomMarginPx = dp(40)
+    private val dismissHitRadiusPx = dp(58).toFloat()
 
     private val standardInterpolator = PathInterpolator(0.2f, 0f, 0f, 1f)
     private val decelerateInterpolator = PathInterpolator(0.25f, 0.90f, 0.35f, 1f)
@@ -101,7 +108,10 @@ internal class AcrFloatingOverlayView(
     private val argbEvaluator = ArgbEvaluator()
 
     private var isAttached = false
+    private var isDismissTargetAttached = false
+    private var isInDismissZone = false
     private var isAnchoredRight = false
+    private var currentPalette: OverlayPalette? = null
     private var currentState: FloatingAcrState = FloatingAcrState.Collapsed
     private var currentSong: Song? = null
     private var currentBgColor: Int = Color.TRANSPARENT
@@ -125,6 +135,28 @@ internal class AcrFloatingOverlayView(
     private val subtitleText = TextView(context)
     private val playButton = ActionGlyphView(context, ActionGlyphView.Glyph.PLAY)
     private val collapseButton = ActionGlyphView(context, ActionGlyphView.Glyph.COLLAPSE)
+    private val dismissTargetWrapper = FrameLayout(context)
+    private val dismissTargetView = ActionGlyphView(context, ActionGlyphView.Glyph.CLOSE)
+
+    private val dismissTargetParams =
+        WindowManager
+            .LayoutParams(
+                dismissTargetWindowSizePx,
+                dismissTargetWindowSizePx,
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                } else {
+                    @Suppress("DEPRECATION")
+                    WindowManager.LayoutParams.TYPE_PHONE
+                },
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT,
+            ).apply {
+                gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+                y = dismissTargetBottomMarginPx
+            }
 
     private val layoutParams =
         WindowManager
@@ -165,6 +197,7 @@ internal class AcrFloatingOverlayView(
     }
 
     fun dismiss() {
+        hideDismissTarget(immediate = true)
         container.animate().cancel()
         snapAnimator?.cancel()
         snapAnimator = null
@@ -315,6 +348,14 @@ internal class AcrFloatingOverlayView(
         collapseButton.setOnClickListener { onCollapseClick() }
         contentRow.addView(collapseButton, LinearLayout.LayoutParams(dp(32), dp(32)))
 
+        dismissTargetWrapper.clipToPadding = false
+        dismissTargetWrapper.clipChildren = false
+        dismissTargetView.elevation = dp(8).toFloat()
+        dismissTargetWrapper.addView(
+            dismissTargetView,
+            FrameLayout.LayoutParams(dismissTargetSizePx, dismissTargetSizePx, Gravity.CENTER),
+        )
+
         var downRawX = 0f
         var downRawY = 0f
         var initialX = 0
@@ -330,6 +371,7 @@ internal class AcrFloatingOverlayView(
                     initialX = layoutParams.x
                     initialY = layoutParams.y
                     isDragging = false
+                    isInDismissZone = false
                     animatePressScale(pressed = true)
                     true
                 }
@@ -340,21 +382,34 @@ internal class AcrFloatingOverlayView(
                     if (!isDragging && (abs(dx) > touchSlop || abs(dy) > touchSlop)) {
                         isDragging = true
                         animatePressScale(pressed = false)
+                        showDismissTarget()
                     }
                     if (isDragging && isAttached) {
                         layoutParams.x = (initialX + dx).toInt()
                         layoutParams.y = (initialY + dy).toInt()
-                        clampPositionToScreen()
+                        clampPositionToScreen(allowBottomDismissZone = true)
                         safeUpdateViewLayout()
+                        updateDismissZoneHover(event.rawX, event.rawY)
                     }
                     true
                 }
 
                 MotionEvent.ACTION_UP -> {
-                    animatePressScale(pressed = false)
                     if (isDragging) {
-                        snapToHorizontalEdgeIfCompact()
+                        val shouldDismiss = isInDismissZone
+                        isDragging = false
+                        isInDismissZone = false
+                        hideDismissTarget(immediate = shouldDismiss)
+                        animateDismissZoneScale(inZone = false)
+                        if (shouldDismiss) {
+                            onDismissOverlay()
+                        } else {
+                            clampPositionToScreen(allowBottomDismissZone = false)
+                            safeUpdateViewLayout()
+                            snapToHorizontalEdgeIfCompact()
+                        }
                     } else {
+                        animatePressScale(pressed = false)
                         handleContainerTap()
                     }
                     true
@@ -362,7 +417,10 @@ internal class AcrFloatingOverlayView(
 
                 MotionEvent.ACTION_CANCEL -> {
                     animatePressScale(pressed = false)
+                    animateDismissZoneScale(inZone = false)
+                    hideDismissTarget(immediate = true)
                     isDragging = false
+                    isInDismissZone = false
                     true
                 }
 
@@ -512,11 +570,129 @@ internal class AcrFloatingOverlayView(
     }
 
     private fun applyComponentPalette(palette: OverlayPalette) {
+        currentPalette = palette
         titleText.setTextColor(palette.onSurface)
         subtitleText.setTextColor(palette.onSurfaceVariant)
         playButton.setColors(palette.onPrimary, palette.primary)
         collapseButton.setColors(palette.onSurfaceVariant, palette.surfaceContainerHighest)
         coverImage.setBackgroundColor(palette.surfaceContainerHighest)
+        applyDismissTargetStyle(active = isInDismissZone)
+    }
+
+    private fun applyDismissTargetStyle(active: Boolean) {
+        val palette = currentPalette ?: resolvePalette().also { currentPalette = it }
+        if (active) {
+            dismissTargetView.setColors(palette.onErrorContainer, palette.errorContainer)
+        } else {
+            dismissTargetView.setColors(
+                palette.onSurfaceVariant,
+                ColorUtils.setAlphaComponent(palette.surfaceContainerHighest, 232),
+            )
+        }
+    }
+
+    private fun showDismissTarget() {
+        if (!isAttached) return
+        applyDismissTargetStyle(active = false)
+        dismissTargetView.animate().cancel()
+        if (!isDismissTargetAttached) {
+            try {
+                windowManager.addView(dismissTargetWrapper, dismissTargetParams)
+                isDismissTargetAttached = true
+            } catch (e: Exception) {
+                android.util.Log.w("AcrFloatingOverlayView", "Failed to add dismiss target", e)
+                return
+            }
+        }
+        dismissTargetView.alpha = 0f
+        dismissTargetView.scaleX = 0.72f
+        dismissTargetView.scaleY = 0.72f
+        dismissTargetView.translationY = dp(24).toFloat()
+        dismissTargetView
+            .animate()
+            .alpha(1f)
+            .scaleX(1f)
+            .scaleY(1f)
+            .translationY(0f)
+            .setDuration(180L)
+            .setInterpolator(decelerateInterpolator)
+            .start()
+    }
+
+    private fun hideDismissTarget(immediate: Boolean) {
+        dismissTargetView.animate().cancel()
+        if (!isDismissTargetAttached) return
+        if (immediate) {
+            removeDismissTargetView()
+            return
+        }
+        dismissTargetView
+            .animate()
+            .alpha(0f)
+            .scaleX(0.75f)
+            .scaleY(0.75f)
+            .translationY(dp(20).toFloat())
+            .setDuration(150L)
+            .setInterpolator(standardInterpolator)
+            .withEndAction { removeDismissTargetView() }
+            .start()
+    }
+
+    private fun removeDismissTargetView() {
+        if (!isDismissTargetAttached) return
+        try {
+            windowManager.removeView(dismissTargetWrapper)
+        } catch (e: Exception) {
+            android.util.Log.w("AcrFloatingOverlayView", "Failed to remove dismiss target", e)
+        } finally {
+            isDismissTargetAttached = false
+        }
+    }
+
+    private fun updateDismissZoneHover(
+        rawX: Float,
+        rawY: Float,
+    ) {
+        val metrics = context.resources.displayMetrics
+        val targetCenterX = metrics.widthPixels / 2f
+        val targetCenterY = metrics.heightPixels - dismissTargetBottomMarginPx - dismissTargetWindowSizePx / 2f
+        val winW = layoutParams.width.takeIf { it > 0 } ?: (compactSizePx + wrapperPadH * 2)
+        val winH = layoutParams.height.takeIf { it > 0 } ?: (compactSizePx + wrapperPadTop + wrapperPadBottom)
+        val overlayCenterX = layoutParams.x + winW / 2f
+        val overlayCenterY = layoutParams.y + winH / 2f
+
+        val fingerDist = hypot((rawX - targetCenterX).toDouble(), (rawY - targetCenterY).toDouble()).toFloat()
+        val overlayDist = hypot((overlayCenterX - targetCenterX).toDouble(), (overlayCenterY - targetCenterY).toDouble()).toFloat()
+        val hovered = fingerDist <= dismissHitRadiusPx || overlayDist <= dismissHitRadiusPx
+        if (hovered == isInDismissZone) return
+
+        isInDismissZone = hovered
+        applyDismissTargetStyle(active = hovered)
+        val targetScale = if (hovered) 1.18f else 1f
+        dismissTargetView
+            .animate()
+            .scaleX(targetScale)
+            .scaleY(targetScale)
+            .setDuration(140L)
+            .setInterpolator(standardInterpolator)
+            .start()
+        animateDismissZoneScale(inZone = hovered)
+        if (hovered) {
+            rootWrapper.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    private fun animateDismissZoneScale(inZone: Boolean) {
+        val targetScale = if (inZone) 0.86f else 1f
+        val targetAlpha = if (inZone) 0.85f else 1f
+        container
+            .animate()
+            .scaleX(targetScale)
+            .scaleY(targetScale)
+            .alpha(targetAlpha)
+            .setDuration(140L)
+            .setInterpolator(standardInterpolator)
+            .start()
     }
 
     private fun animateContainerTransition(
@@ -678,13 +854,14 @@ internal class AcrFloatingOverlayView(
             .start()
     }
 
-    private fun clampPositionToScreen() {
+    private fun clampPositionToScreen(allowBottomDismissZone: Boolean = false) {
         val metrics = context.resources.displayMetrics
         val winW = layoutParams.width.takeIf { it > 0 } ?: (compactSizePx + wrapperPadH * 2)
         val winH = layoutParams.height.takeIf { it > 0 } ?: (compactSizePx + wrapperPadTop + wrapperPadBottom)
         val margin = dp(4)
+        val bottomInset = if (allowBottomDismissZone) dp(12) else dp(48)
         val maxX = (metrics.widthPixels - winW - margin).coerceAtLeast(margin)
-        val maxY = (metrics.heightPixels - winH - dp(48)).coerceAtLeast(dp(36))
+        val maxY = (metrics.heightPixels - winH - bottomInset).coerceAtLeast(dp(36))
         layoutParams.x = layoutParams.x.coerceIn(margin, maxX)
         layoutParams.y = layoutParams.y.coerceIn(dp(36), maxY)
     }
@@ -813,6 +990,7 @@ internal class AcrFloatingOverlayView(
         enum class Glyph {
             PLAY,
             COLLAPSE,
+            CLOSE,
         }
 
         private val bgPaint =
@@ -881,6 +1059,13 @@ internal class AcrFloatingOverlayView(
                         canvas.drawLine(cx + dx * 0.4f, cy - dy, cx - dx, cy, fgPaint)
                         canvas.drawLine(cx - dx, cy, cx + dx * 0.4f, cy + dy, fgPaint)
                     }
+                }
+
+                Glyph.CLOSE -> {
+                    fgPaint.style = Paint.Style.STROKE
+                    val d = radius * 0.30f
+                    canvas.drawLine(cx - d, cy - d, cx + d, cy + d, fgPaint)
+                    canvas.drawLine(cx + d, cy - d, cx - d, cy + d, fgPaint)
                 }
             }
         }

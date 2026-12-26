@@ -3,6 +3,7 @@ package org.melodist.mobile.acr
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
@@ -26,7 +27,7 @@ class AcrProjectionPermissionActivity : Activity() {
             requestLaunched = true
             val projectionManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
             @Suppress("DEPRECATION")
-            startActivityForResult(projectionManager.createScreenCaptureIntent(), REQUEST_CODE_PROJECTION)
+            startActivityForResult(createScreenCaptureIntent(projectionManager), REQUEST_CODE_PROJECTION)
         }
     }
 
@@ -68,6 +69,13 @@ class AcrProjectionPermissionActivity : Activity() {
     companion object {
         private const val REQUEST_CODE_PROJECTION = 10917
         private const val KEY_LAUNCHED = "key_projection_launched"
+
+        fun createScreenCaptureIntent(manager: MediaProjectionManager): Intent =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                manager.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+            } else {
+                manager.createScreenCaptureIntent()
+            }
 
         @RequiresApi(Build.VERSION_CODES.Q)
         fun launch(context: Context) {

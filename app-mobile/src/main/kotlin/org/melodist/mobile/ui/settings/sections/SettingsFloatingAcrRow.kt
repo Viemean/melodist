@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import org.melodist.mobile.acr.AcrOverlayService
+import org.melodist.mobile.acr.AcrProjectionPermissionActivity
 import org.melodist.mobile.ui.settings.SettingsSwitchRow
 import org.melodist.core.ui.R as CoreUiR
 
@@ -53,7 +54,7 @@ internal fun SettingsFloatingAcrRow() {
 
     fun launchProjectionRequest() {
         val manager = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        projectionLauncher.launch(manager.createScreenCaptureIntent())
+        projectionLauncher.launch(AcrProjectionPermissionActivity.createScreenCaptureIntent(manager))
     }
 
     val recordAudioLauncher =

@@ -165,6 +165,7 @@ class AcrOverlayService : Service() {
                 onCancelClick = { cancelRecognition() },
                 onPlayClick = { song -> onPlayRecognizedSong(song) },
                 onCollapseClick = { collapseToIcon() },
+                onDismissOverlay = { stopOverlayAndSelf() },
             )
         if (!view.show()) {
             return false
