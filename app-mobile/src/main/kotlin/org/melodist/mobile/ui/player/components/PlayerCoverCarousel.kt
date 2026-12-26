@@ -1,8 +1,8 @@
 package org.melodist.mobile.ui.player.components
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -20,9 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -68,7 +70,7 @@ fun PlayerCoverCarousel(
 ) {
     val coroutineScope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
-    val dragOffsetX = remember { Animatable(0f) }
+    var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
     var isSettling by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
@@ -85,9 +87,27 @@ fun PlayerCoverCarousel(
         mutableStateOf(listOf(currentSong, nextSong, prevSong))
     }
     var pendingTargetSongMid by remember { mutableStateOf<String?>(null) }
+    var pendingSwitch by remember { mutableStateOf<PendingTrackSwitch?>(null) }
     var dragStartSongMid by remember { mutableStateOf<String?>(null) }
     var dragPrevSongMid by remember { mutableStateOf<String?>(null) }
     var dragNextSongMid by remember { mutableStateOf<String?>(null) }
+
+    fun flushPendingSwitch(advanceSlot: Boolean) {
+        val pending = pendingSwitch ?: return
+        pendingSwitch = null
+        if (currentSongState?.songMid != pending.targetSongMid) {
+            if (advanceSlot) {
+                centerSlotIndex = (centerSlotIndex + if (pending.isNext) 1 else -1).floorMod(3)
+            }
+            pending.action()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            flushPendingSwitch(advanceSlot = false)
+        }
+    }
 
     fun syncSlotsToCurrent() {
         val prevSlot = (centerSlotIndex - 1).floorMod(3)
@@ -130,6 +150,7 @@ fun PlayerCoverCarousel(
         val coverFraction = if (maxHeight < maxWidth) 0.96f else 0.92f
         val coverWidthDp = minOf(maxWidth, maxHeight) * coverFraction
         val coverWidthPx = with(density) { coverWidthDp.toPx() }
+        val targetCoverSizePx = coverWidthPx.toInt().coerceIn(512, 1200)
         val spacingPx = maxOf(with(density) { 24.dp.toPx() }, coverWidthPx * 0.09f)
         val fullStepPx = coverWidthPx + spacingPx
         val dragThresholdPx = coverWidthPx * 0.45f
@@ -150,12 +171,12 @@ fun PlayerCoverCarousel(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = {
-                            if (!isDragging && abs(dragOffsetX.value) < 10f) {
+                            if (!isDragging && abs(dragOffsetX) < 10f) {
                                 onClick()
                             }
                         },
                         onLongClick = {
-                            if (!isDragging && abs(dragOffsetX.value) < 10f) {
+                            if (!isDragging && abs(dragOffsetX) < 10f) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 onLongClick?.invoke()
                             }
@@ -168,11 +189,10 @@ fun PlayerCoverCarousel(
                                     settleJob?.cancel()
                                     settleJob = null
                                     isSettling = false
+                                    flushPendingSwitch(advanceSlot = true)
                                     pendingTargetSongMid = null
                                     syncSlotsToCurrent()
-                                    coroutineScope.launch {
-                                        dragOffsetX.snapTo(0f)
-                                    }
+                                    dragOffsetX = 0f
                                 }
                                 isDragging = true
                                 dragStartSongMid = currentSongState?.songMid
@@ -183,24 +203,22 @@ fun PlayerCoverCarousel(
                             onHorizontalDrag = { change, dragAmount ->
                                 change.consume()
                                 velocityTracker.addPosition(change.uptimeMillis, change.position)
-                                val currentVal = dragOffsetX.value
+                                val currentVal = dragOffsetX
                                 val prospectiveOffset = currentVal + dragAmount
                                 val isBlocked =
                                     (prospectiveOffset > 0f && dragPrevSongMid == null) ||
                                         (prospectiveOffset < 0f && dragNextSongMid == null)
                                 val factor = if (isBlocked) 0.25f else 1.0f
                                 val newOffset = currentVal + dragAmount * factor
+                                dragOffsetX = newOffset
                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                     state = org.melodist.connect.model.GestureSwipeState.DRAGGING,
                                     fraction = (newOffset / currentFullStepPx).coerceIn(-1f, 1f),
                                 )
-                                coroutineScope.launch {
-                                    dragOffsetX.snapTo(newOffset)
-                                }
                             },
                             onDragEnd = {
                                 isDragging = false
-                                val currentOffset = dragOffsetX.value
+                                val currentOffset = dragOffsetX
                                 val velocityX = velocityTracker.calculateVelocity().x
                                 val startSongMid = dragStartSongMid
                                 val targetNextMid = dragNextSongMid
@@ -234,10 +252,12 @@ fun PlayerCoverCarousel(
                                 isSettling = true
                                 if (canTriggerNext) {
                                     pendingTargetSongMid = targetNextMid
-                                    currentOnPlayNext()
+                                    pendingSwitch = PendingTrackSwitch(targetNextMid, isNext = true) { currentOnPlayNext() }
                                 } else if (canTriggerPrevious) {
                                     pendingTargetSongMid = targetPrevMid
-                                    currentOnPlayPrevious()
+                                    pendingSwitch = PendingTrackSwitch(targetPrevMid, isNext = false) { currentOnPlayPrevious() }
+                                } else {
+                                    pendingSwitch = null
                                 }
 
                                 settleJob =
@@ -250,12 +270,16 @@ fun PlayerCoverCarousel(
                                                     targetFraction = -1f,
                                                     durationMs = 180L,
                                                 )
-                                                dragOffsetX.animateTo(
+                                                animate(
+                                                    initialValue = currentOffset,
                                                     targetValue = -activeFullStepPx,
-                                                    animationSpec = tween(durationMillis = 180, easing = LinearEasing),
-                                                )
+                                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                ) { value, _ ->
+                                                    dragOffsetX = value
+                                                }
                                                 centerSlotIndex = (centerSlotIndex + 1).floorMod(3)
-                                                dragOffsetX.snapTo(0f)
+                                                dragOffsetX = 0f
+                                                flushPendingSwitch(advanceSlot = false)
                                             } else if (canTriggerPrevious || alreadyAtPrevious) {
                                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                                     state = org.melodist.connect.model.GestureSwipeState.SETTLING,
@@ -263,12 +287,16 @@ fun PlayerCoverCarousel(
                                                     targetFraction = 1f,
                                                     durationMs = 180L,
                                                 )
-                                                dragOffsetX.animateTo(
+                                                animate(
+                                                    initialValue = currentOffset,
                                                     targetValue = activeFullStepPx,
-                                                    animationSpec = tween(durationMillis = 180, easing = LinearEasing),
-                                                )
+                                                    animationSpec = tween(durationMillis = 180, easing = FastOutSlowInEasing),
+                                                ) { value, _ ->
+                                                    dragOffsetX = value
+                                                }
                                                 centerSlotIndex = (centerSlotIndex - 1).floorMod(3)
-                                                dragOffsetX.snapTo(0f)
+                                                dragOffsetX = 0f
+                                                flushPendingSwitch(advanceSlot = false)
                                             } else {
                                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                                     state = org.melodist.connect.model.GestureSwipeState.CANCEL,
@@ -276,14 +304,17 @@ fun PlayerCoverCarousel(
                                                     targetFraction = 0f,
                                                     durationMs = 200L,
                                                 )
-                                                dragOffsetX.animateTo(
+                                                animate(
+                                                    initialValue = currentOffset,
                                                     targetValue = 0f,
                                                     animationSpec =
                                                         spring(
                                                             dampingRatio = Spring.DampingRatioNoBouncy,
                                                             stiffness = Spring.StiffnessMediumLow,
                                                         ),
-                                                )
+                                                ) { value, _ ->
+                                                    dragOffsetX = value
+                                                }
                                             }
                                         } finally {
                                             if (settleGeneration == myGen) {
@@ -294,9 +325,10 @@ fun PlayerCoverCarousel(
                             },
                             onDragCancel = {
                                 isDragging = false
+                                val currentOffset = dragOffsetX
                                 org.melodist.mobile.connect.MobileConnectManager.sendGestureSwipe(
                                     state = org.melodist.connect.model.GestureSwipeState.CANCEL,
-                                    fraction = (dragOffsetX.value / currentFullStepPx).coerceIn(-1f, 1f),
+                                    fraction = (currentOffset / currentFullStepPx).coerceIn(-1f, 1f),
                                     targetFraction = 0f,
                                     durationMs = 200L,
                                 )
@@ -306,14 +338,17 @@ fun PlayerCoverCarousel(
                                 settleJob =
                                     coroutineScope.launch {
                                         try {
-                                            dragOffsetX.animateTo(
+                                            animate(
+                                                initialValue = currentOffset,
                                                 targetValue = 0f,
                                                 animationSpec =
                                                     spring(
                                                         dampingRatio = Spring.DampingRatioNoBouncy,
                                                         stiffness = Spring.StiffnessMediumLow,
                                                     ),
-                                            )
+                                            ) { value, _ ->
+                                                dragOffsetX = value
+                                            }
                                         } finally {
                                             if (settleGeneration == myGen) {
                                                 isSettling = false
@@ -354,7 +389,7 @@ fun PlayerCoverCarousel(
                                             Modifier
                                                 .fillMaxSize()
                                                 .graphicsLayer {
-                                                    val dragFraction = (abs(dragOffsetX.value) / fullStepPx).coerceIn(0f, 1f)
+                                                    val dragFraction = (abs(dragOffsetX) / fullStepPx).coerceIn(0f, 1f)
                                                     alpha = (1f - dragFraction * 2.5f).coerceIn(0f, 1f)
                                                 },
                                     ) {
@@ -368,12 +403,13 @@ fun PlayerCoverCarousel(
                         CoverCard(
                             song = slotSong,
                             coverWidthDp = coverWidthDp,
+                            targetSizePx = targetCoverSizePx,
                             shadowTint = shadowTint,
                             isDark = isDark,
                             overlay = overlayComposable,
                             modifier =
                                 Modifier.graphicsLayer {
-                                    val offsetVal = dragOffsetX.value
+                                    val offsetVal = dragOffsetX
                                     translationX = baseX + offsetVal
                                     val scale =
                                         if (isCenter) {
@@ -410,6 +446,7 @@ fun PlayerCoverCarousel(
 private fun CoverCard(
     song: Song?,
     coverWidthDp: androidx.compose.ui.unit.Dp,
+    targetSizePx: Int,
     shadowTint: Color,
     isDark: Boolean,
     overlay: (@Composable BoxScope.() -> Unit)? = null,
@@ -501,11 +538,18 @@ private fun CoverCard(
                 elevation = 0.dp,
                 border = null,
                 crossfade = false,
+                targetSizePx = targetSizePx,
                 modifier = Modifier.fillMaxSize(),
             )
             overlay?.invoke(this)
         }
     }
 }
+
+private data class PendingTrackSwitch(
+    val targetSongMid: String?,
+    val isNext: Boolean,
+    val action: () -> Unit,
+)
 
 private fun Int.floorMod(mod: Int): Int = ((this % mod) + mod) % mod
