@@ -80,6 +80,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -719,6 +720,7 @@ private fun NewSongFeedTabContent(
     onArtistClick: (artistMid: String, artistName: String) -> Unit,
     onLoadMore: () -> Unit,
 ) {
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
     when {
         isLoading && items.isEmpty() -> {
             LoadingCenterState()
@@ -953,7 +955,7 @@ private fun NewSongFeedTabContent(
                 if (hasMore) {
                     item(key = "new_song_load_more") {
                         LaunchedEffect(items.size) {
-                            onLoadMore()
+                            currentOnLoadMore()
                         }
                         Box(
                             modifier =

@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +66,7 @@ fun SongListFastScroller(
 
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val currentOnDragStateChanged by rememberUpdatedState(onDragStateChanged)
 
     var isDragging by remember { mutableStateOf(false) }
     var isVisibleByActivity by remember { mutableStateOf(false) }
@@ -85,9 +87,9 @@ fun SongListFastScroller(
     LaunchedEffect(isDragging) {
         if (!isDragging) {
             delay(500)
-            onDragStateChanged(false)
+            currentOnDragStateChanged(false)
         } else {
-            onDragStateChanged(true)
+            currentOnDragStateChanged(true)
         }
     }
 

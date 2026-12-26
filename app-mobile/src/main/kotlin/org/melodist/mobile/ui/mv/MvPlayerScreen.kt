@@ -59,6 +59,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -130,6 +131,7 @@ fun MvPlayerScreen(
     isClosing: Boolean = false,
 ) {
     val context = LocalContext.current
+    val currentOnFullscreenChange by rememberUpdatedState(onFullscreenChange)
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
     val apiService = remember { MusicApiService() }
@@ -212,7 +214,7 @@ fun MvPlayerScreen(
     }
 
     LaunchedEffect(isFullscreen) {
-        onFullscreenChange(isFullscreen)
+        currentOnFullscreenChange(isFullscreen)
     }
 
     LaunchedEffect(isClosing) {

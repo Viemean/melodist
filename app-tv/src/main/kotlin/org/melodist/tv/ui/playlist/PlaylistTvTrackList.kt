@@ -27,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
@@ -101,6 +102,7 @@ fun PlaylistTvTrackList(
     modifier: Modifier = Modifier,
 ) {
     val coroutineScope = rememberCoroutineScope()
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
     val transitionProgress by animateFloatAsState(
         targetValue = if (visible) 1f else 0f,
         animationSpec = tween(durationMillis = if (visible) 250 else 200),
@@ -270,7 +272,7 @@ fun PlaylistTvTrackList(
 
                 LaunchedEffect(shouldLoadMore) {
                     if (shouldLoadMore && hasMore && !isLoading && !isLoadingMore && UserSession.isLoggedIn) {
-                        onLoadMore()
+                        currentOnLoadMore()
                     }
                 }
 

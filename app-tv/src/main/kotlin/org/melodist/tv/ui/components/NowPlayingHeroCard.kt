@@ -152,12 +152,7 @@ fun NowPlayingHeroCard(
                     } else {
                         false
                     }
-                }.clickable(
-                    interactionSource = cardInteractionSource,
-                    indication = null,
-                    onClick = onCardClick,
-                ).focusable(interactionSource = cardInteractionSource)
-                .clip(MelodistShapes.CardCorner)
+                }.clip(MelodistShapes.CardCorner)
                 .background(
                     if (isCardFocused) surfaceColor.toMonetContainer(0.12f) else surfaceColor.toMonetContainer(0.05f),
                 ).border(
@@ -166,7 +161,11 @@ fun NowPlayingHeroCard(
                         color = if (isCardFocused) MelodistColors.FocusTeal else Color.White.copy(alpha = 0.10f),
                     ),
                     MelodistShapes.CardCorner,
-                ),
+                ).clickable(
+                    interactionSource = cardInteractionSource,
+                    indication = null,
+                    onClick = onCardClick,
+                ).focusable(interactionSource = cardInteractionSource),
     ) {
         Row(
             modifier =

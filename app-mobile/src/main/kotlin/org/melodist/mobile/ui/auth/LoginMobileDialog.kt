@@ -47,6 +47,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -93,6 +94,7 @@ fun LoginMobileDialog(
     onLoginSuccess: () -> Unit,
 ) {
     val context = LocalContext.current
+    val currentOnLoginSuccess by rememberUpdatedState(onLoginSuccess)
     val userProfile by UserSession.profileFlow.collectAsState()
     val isLoggedIn = UserSession.isLoggedIn
 
@@ -288,7 +290,7 @@ fun LoginMobileDialog(
                                                 }
                                                 UserSessionManager.save(context)
                                                 isPolling = false
-                                                onLoginSuccess()
+                                                currentOnLoginSuccess()
                                                 break
                                             }
 

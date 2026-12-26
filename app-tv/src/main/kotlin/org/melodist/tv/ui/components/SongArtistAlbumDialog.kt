@@ -55,9 +55,10 @@ fun SongArtistAlbumDialog(
     onSelectArtist: (artistMid: String, artistName: String) -> Unit,
     onSelectAlbum: (albumMid: String, albumName: String) -> Unit,
 ) {
+    val currentOnDismissRequest by androidx.compose.runtime.rememberUpdatedState(onDismissRequest)
     if (!song.canShowArtistAlbumDialog) {
         LaunchedEffect(Unit) {
-            onDismissRequest()
+            currentOnDismissRequest()
         }
         return
     }

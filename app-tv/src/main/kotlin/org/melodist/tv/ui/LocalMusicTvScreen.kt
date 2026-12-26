@@ -533,8 +533,6 @@ private fun LocalMusicLibrarySongRow(
             Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -545,7 +543,9 @@ private fun LocalMusicLibrarySongRow(
                 ).background(
                     color = if (isFocused) Color.White else Color.Transparent,
                     shape = RoundedCornerShape(8.dp),
-                ).padding(horizontal = 14.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -614,8 +614,6 @@ private fun LocalMusicParentFolderRow(
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -626,7 +624,9 @@ private fun LocalMusicParentFolderRow(
                 ).background(
                     color = if (isFocused) Color.White else Color.White.copy(alpha = 0.05f),
                     shape = RoundedCornerShape(8.dp),
-                ).padding(horizontal = 16.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -661,8 +661,6 @@ private fun LocalMusicItemRow(
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -673,7 +671,9 @@ private fun LocalMusicItemRow(
                 ).background(
                     color = if (isFocused) Color.White else Color.Transparent,
                     shape = RoundedCornerShape(8.dp),
-                ).padding(horizontal = 16.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
@@ -765,8 +765,6 @@ private fun LocalMusicNavButton(
         modifier =
             modifier
                 .height(38.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -777,7 +775,9 @@ private fun LocalMusicNavButton(
                 ).background(
                     color = if (isFocused) Color.White else baseBgColor,
                     shape = MelodistShapes.ButtonCorner,
-                ).padding(horizontal = 14.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -865,9 +865,6 @@ private fun StorageDriveSelectDialog(
                                     Modifier
                                         .fillMaxWidth()
                                         .height(56.dp)
-                                        .clickable(interactionSource = interactionSource, indication = null) {
-                                            onSelect(drive)
-                                        }.focusable(interactionSource = interactionSource)
                                         .border(
                                             border =
                                                 BorderStroke(
@@ -892,7 +889,10 @@ private fun StorageDriveSelectDialog(
                                                     Color.White.copy(alpha = 0.05f)
                                                 },
                                             shape = RoundedCornerShape(8.dp),
-                                        ).padding(horizontal = 14.dp),
+                                        ).clickable(interactionSource = interactionSource, indication = null) {
+                                            onSelect(drive)
+                                        }.focusable(interactionSource = interactionSource)
+                                        .padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {

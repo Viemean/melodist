@@ -122,9 +122,9 @@ fun PlaylistTvScreen(
     var selectedAlbumIndex by remember { mutableIntStateOf(0) }
 
     var totalCount by remember(cacheKey) {
-        mutableStateOf(if (hasValidCache) PlaylistScreenCache.totalCount else 0)
+        mutableIntStateOf(if (hasValidCache) PlaylistScreenCache.totalCount else 0)
     }
-    var currentPage by remember { mutableStateOf(1) }
+    var currentPage by remember { mutableIntStateOf(1) }
     var hasMore by remember(cacheKey) {
         mutableStateOf(if (hasValidCache) PlaylistScreenCache.hasMore else false)
     }

@@ -74,8 +74,6 @@ fun WebDavNavButton(
         modifier =
             modifier
                 .height(40.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -86,7 +84,9 @@ fun WebDavNavButton(
                 ).background(
                     color = if (isFocused) Color.White else baseBgColor,
                     shape = MelodistShapes.PillCorner,
-                ).padding(horizontal = 14.dp, vertical = 8.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -119,8 +119,6 @@ fun WebDavParentFolderRow(onClick: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -131,7 +129,9 @@ fun WebDavParentFolderRow(onClick: () -> Unit) {
                 ).background(
                     color = if (isFocused) Color.White else Color.White.copy(alpha = 0.06f),
                     shape = RoundedCornerShape(10.dp),
-                ).padding(horizontal = 14.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -173,12 +173,6 @@ fun WebDavItemRow(
             Modifier
                 .fillMaxWidth()
                 .height(54.dp)
-                .combinedClickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                    onLongClick = onLongClick,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -189,7 +183,13 @@ fun WebDavItemRow(
                 ).background(
                     color = if (isFocused) Color.White else Color.Transparent,
                     shape = RoundedCornerShape(10.dp),
-                ).padding(horizontal = 14.dp),
+                ).combinedClickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                ).focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

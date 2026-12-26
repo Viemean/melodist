@@ -190,11 +190,6 @@ private fun KeyButton(
     Box(
         modifier =
             modifier
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -205,7 +200,11 @@ private fun KeyButton(
                 ).background(
                     color = if (isFocused) Color.White else baseBgColor,
                     shape = RoundedCornerShape(8.dp),
-                ),
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).focusable(interactionSource = interactionSource),
         contentAlignment = Alignment.Center,
     ) {
         Text(

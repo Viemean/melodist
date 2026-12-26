@@ -222,6 +222,8 @@ fun WebDavInputField(
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val textFieldState = rememberTextFieldState(value)
+    val currentValue by androidx.compose.runtime.rememberUpdatedState(value)
+    val currentOnValueChange by androidx.compose.runtime.rememberUpdatedState(onValueChange)
 
     LaunchedEffect(value) {
         if (textFieldState.text.toString() != value) {
@@ -231,8 +233,8 @@ fun WebDavInputField(
 
     LaunchedEffect(textFieldState) {
         snapshotFlow { textFieldState.text.toString() }.collect { current ->
-            if (current != value) {
-                onValueChange(current)
+            if (current != currentValue) {
+                currentOnValueChange(current)
             }
         }
     }

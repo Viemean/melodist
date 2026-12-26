@@ -774,11 +774,6 @@ private fun KeywordChip(
             modifier
                 .fillMaxWidth()
                 .height(44.dp)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onSelect,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -789,7 +784,12 @@ private fun KeywordChip(
                 ).background(
                     color = if (isFocused) Color.White else Color.White.copy(alpha = 0.12f),
                     shape = MelodistShapes.PillCorner,
-                ).padding(horizontal = 14.dp),
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onSelect,
+                ).focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -819,11 +819,6 @@ private fun ClearHistoryButton(onClick: () -> Unit) {
         modifier =
             Modifier
                 .height(36.dp)
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -834,7 +829,12 @@ private fun ClearHistoryButton(onClick: () -> Unit) {
                 ).background(
                     color = if (isFocused) Color.White else Color.White.copy(alpha = 0.12f),
                     shape = MelodistShapes.PillCorner,
-                ).padding(horizontal = 14.dp, vertical = 6.dp),
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
@@ -864,11 +864,6 @@ private fun SearchBackButton(
     Row(
         modifier =
             modifier
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -879,7 +874,12 @@ private fun SearchBackButton(
                 ).background(
                     color = if (isFocused) Color.White else Color.White.copy(alpha = 0.12f),
                     shape = MelodistShapes.PillCorner,
-                ).padding(horizontal = 14.dp, vertical = 8.dp),
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

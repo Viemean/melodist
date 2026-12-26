@@ -973,11 +973,6 @@ private fun AcrHeaderBackButton(onClick: () -> Unit) {
     Row(
         modifier =
             Modifier
-                .clickable(
-                    interactionSource = interactionSource,
-                    indication = null,
-                    onClick = onClick,
-                ).focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -988,7 +983,12 @@ private fun AcrHeaderBackButton(onClick: () -> Unit) {
                 ).background(
                     color = if (isFocused) Color.White else Color.Black.copy(alpha = 0.3f),
                     shape = MelodistShapes.PillCorner,
-                ).padding(horizontal = 14.dp, vertical = 8.dp),
+                ).clickable(
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                ).focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {

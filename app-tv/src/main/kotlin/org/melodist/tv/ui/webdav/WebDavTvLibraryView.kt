@@ -174,8 +174,6 @@ fun WebDavLibrarySongRow(
             Modifier
                 .fillMaxWidth()
                 .height(56.dp)
-                .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
-                .focusable(interactionSource = interactionSource)
                 .border(
                     border =
                         BorderStroke(
@@ -186,7 +184,9 @@ fun WebDavLibrarySongRow(
                 ).background(
                     color = if (isFocused) Color.White else Color.Transparent,
                     shape = RoundedCornerShape(10.dp),
-                ).padding(horizontal = 14.dp),
+                ).clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+                .focusable(interactionSource = interactionSource)
+                .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // 序号

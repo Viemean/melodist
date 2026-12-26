@@ -531,6 +531,8 @@ private fun PlayerProgressBar(
 ) {
     val progressInteractionSource = remember { MutableInteractionSource() }
     val isProgressFocused by progressInteractionSource.collectIsFocusedAsState()
+    val currentProgressMsProvider by androidx.compose.runtime.rememberUpdatedState(progressMsProvider)
+    val currentOnSeekBy by androidx.compose.runtime.rememberUpdatedState(onSeekBy)
 
     val progressMs by remember {
         org.melodist.playback.PlaybackManager.currentPositionMs
@@ -545,7 +547,7 @@ private fun PlayerProgressBar(
         kotlinx.coroutines.delay(450L)
         if (pendingSeekTargetMs == target) {
             pendingSeekTargetMs = null
-            onSeekBy(target - progressMsProvider())
+            currentOnSeekBy(target - currentProgressMsProvider())
         }
     }
 
