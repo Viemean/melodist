@@ -6,7 +6,9 @@ import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,11 +39,14 @@ data class RecentSongEntry(
 object RecentPlaybackManager {
     private const val TAG = "RecentPlaybackManager"
     const val MAX_RECENT_ITEMS = 500
+    const val MOBILE_MAX_RECENT_ITEMS = 1000
     private const val FILE_NAME = "recent_playback_history.json"
     private const val SYNC_META_PREFS = "melodist_recent_sync_meta"
     private const val KEY_SYNCED_UIN = "synced_uin"
     private const val KEY_SONGS_UPDATE_TIME = "songs_update_time"
+    private const val KEY_SONGS_REQUEST_CNT = "songs_request_cnt"
     private const val SYNC_THROTTLE_MS = 30_000L
+    private const val SAVE_DEBOUNCE_MS = 300L
 
     private val json = org.melodist.model.MelodistJson.default
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -63,6 +68,9 @@ object RecentPlaybackManager {
     private var recentEntries = mutableListOf<RecentSongEntry>()
     private var historyFile: File? = null
     private var syncMetaPrefs: SharedPreferences? = null
+    @Volatile
+    private var maxRecentItems: Int = MAX_RECENT_ITEMS
+    private var saveJob: Job? = null
     private var lastSyncTimeMs: Long = 0L
     private var lastSyncedUin: String = ""
     private var songsUpdateTime: Long = 0L
@@ -91,16 +99,32 @@ object RecentPlaybackManager {
             ?.putString(KEY_SYNCED_UIN, newUin)
             ?.putLong(KEY_SONGS_UPDATE_TIME, 0L)
             ?.apply()
-        saveToDisk()
+        saveToDisk(immediate = true)
     }
 
-    fun init(context: Context) {
+    fun init(
+        context: Context,
+        maxRecentItems: Int = MAX_RECENT_ITEMS,
+    ) {
         val appContext = context.applicationContext
+        val resolvedMax = maxRecentItems.coerceAtLeast(MAX_RECENT_ITEMS)
+        this.maxRecentItems = resolvedMax
         historyFile = File(appContext.filesDir, FILE_NAME)
         val prefs = appContext.getSharedPreferences(SYNC_META_PREFS, Context.MODE_PRIVATE)
         syncMetaPrefs = prefs
         lastSyncedUin = prefs.getString(KEY_SYNCED_UIN, "").orEmpty()
-        songsUpdateTime = prefs.getLong(KEY_SONGS_UPDATE_TIME, 0L)
+        val prevRequestCnt = prefs.getInt(KEY_SONGS_REQUEST_CNT, MAX_RECENT_ITEMS)
+        songsUpdateTime =
+            if (prevRequestCnt != resolvedMax) {
+                prefs
+                    .edit()
+                    .putInt(KEY_SONGS_REQUEST_CNT, resolvedMax)
+                    .putLong(KEY_SONGS_UPDATE_TIME, 0L)
+                    .apply()
+                0L
+            } else {
+                prefs.getLong(KEY_SONGS_UPDATE_TIME, 0L)
+            }
         loadFromDisk()
     }
 
@@ -136,7 +160,7 @@ object RecentPlaybackManager {
                                 RecentSongEntry(song = song, lastTime = now - (idx + 1) * 3600)
                             }
                         }
-                    val loaded = entries.take(MAX_RECENT_ITEMS)
+                    val loaded = entries.take(maxRecentItems)
                     val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
                     val sanitized =
                         if (!UserSession.isLoggedIn || (lastSyncedUin.isNotBlank() && lastSyncedUin != currentUin)) {
@@ -159,17 +183,24 @@ object RecentPlaybackManager {
         }
     }
 
-    private fun saveToDisk() {
-        val snapshot = synchronized(entriesLock) { recentEntries.toList() }
-        scope.launch {
-            val file = historyFile ?: return@launch
-            try {
-                val content = json.encodeToString(snapshot)
-                JsonCacheFileHelper.writeTextAtomically(file, content, TAG)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.e(TAG, "Failed to save recent playback history to disk", e)
-            }
+    private fun saveToDisk(immediate: Boolean = false) {
+        synchronized(entriesLock) {
+            saveJob?.cancel()
+            saveJob =
+                scope.launch {
+                    if (!immediate) {
+                        delay(SAVE_DEBOUNCE_MS)
+                    }
+                    val file = historyFile ?: return@launch
+                    val snapshot = synchronized(entriesLock) { recentEntries.toList() }
+                    try {
+                        val content = json.encodeToString(snapshot)
+                        JsonCacheFileHelper.writeTextAtomically(file, content, TAG)
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        Log.e(TAG, "Failed to save recent playback history to disk", e)
+                    }
+                }
         }
     }
 
@@ -185,7 +216,7 @@ object RecentPlaybackManager {
             }
 
             current.add(0, RecentSongEntry(song = song, lastTime = now))
-            val trimmed = if (current.size > MAX_RECENT_ITEMS) current.take(MAX_RECENT_ITEMS) else current
+            val trimmed = if (current.size > maxRecentItems) current.take(maxRecentItems) else current
             recentEntries = trimmed.toMutableList()
             _recentSongsFlow.value = recentEntries.map { it.song }
         }
@@ -217,7 +248,11 @@ object RecentPlaybackManager {
                             recentEntries.any { isOnlineSong(it.song) }
                         }
                     val reqUpdateTime = if (hasOnlineSongs) songsUpdateTime else 0L
-                    val songsResult = apiService.getRecentSongs(updateTime = reqUpdateTime)
+                    val songsResult =
+                        apiService.getRecentSongs(
+                            updateTime = reqUpdateTime,
+                            requestCnt = maxRecentItems,
+                        )
                     if (!UserSession.isLoggedIn || UserSession.profile.uin != requestUin) {
                         return@launch
                     }
@@ -243,11 +278,11 @@ object RecentPlaybackManager {
                                         mergedEntries.add(entry)
                                     }
                                 }
-                                val sorted = mergedEntries.sortedByDescending { it.lastTime }.take(MAX_RECENT_ITEMS)
+                                val sorted = mergedEntries.sortedByDescending { it.lastTime }.take(maxRecentItems)
                                 recentEntries = sorted.toMutableList()
                                 _recentSongsFlow.value = recentEntries.map { it.song }
                             }
-                            saveToDisk()
+                            saveToDisk(immediate = true)
                             if (songsResult.updateTime > 0L) {
                                 persistSongsUpdateTime(songsResult.updateTime)
                             }

@@ -83,29 +83,37 @@ fun buildGetRecentHistoryPayload(
         } else {
             2
         },
-): String =
-    """
-    {
-      "comm": {
-        "ct": 11,
-        "cv": 14090008,
-        "v": 14090008,
-        "tmeAppID": "qqmusic",
-        "tmeLoginType": $loginType,
-        "format": "json",
-        "qq": "$uin",
-        "authst": "$authst"
-      },
-      "req_recent": {
-        "module": "music.musicasset.PlayRecentlyRead",
-        "method": "GetPlayRecentlyInfo",
-        "param": {
-          "type": $type,
-          "updateTime": $updateTime
+    requestCnt: Int? = null,
+): String {
+    val requestCntField =
+        if (requestCnt != null && requestCnt > 0) {
+            ",\n          \"requestCnt\": $requestCnt"
+        } else {
+            ""
         }
-      }
-    }
-    """.trimIndent()
+    return """
+        {
+          "comm": {
+            "ct": 11,
+            "cv": 14090008,
+            "v": 14090008,
+            "tmeAppID": "qqmusic",
+            "tmeLoginType": $loginType,
+            "format": "json",
+            "qq": "$uin",
+            "authst": "$authst"
+          },
+          "req_recent": {
+            "module": "music.musicasset.PlayRecentlyRead",
+            "method": "GetPlayRecentlyInfo",
+            "param": {
+              "type": $type,
+              "updateTime": $updateTime$requestCntField
+            }
+          }
+        }
+        """.trimIndent()
+}
 
 /**
  * 构建上报最近播放的 RPC 请求 Payload
@@ -455,7 +463,10 @@ internal fun getEffectiveAuthst(): String =
 /**
  * 获取最近播放单曲列表
  */
-suspend fun MusicApiService.getRecentSongs(updateTime: Long = 0L): RecentHistoryResult<RecentSongItem> =
+suspend fun MusicApiService.getRecentSongs(
+    updateTime: Long = 0L,
+    requestCnt: Int? = null,
+): RecentHistoryResult<RecentSongItem> =
     withContext(Dispatchers.IO) {
         if (!UserSession.isLoggedIn) return@withContext RecentHistoryResult(emptyList(), 0L)
         ensureMusicKeySafe()
@@ -467,6 +478,7 @@ suspend fun MusicApiService.getRecentSongs(updateTime: Long = 0L): RecentHistory
                         updateTime = updateTime,
                         uin = getEffectiveUin(),
                         authst = getEffectiveAuthst(),
+                        requestCnt = requestCnt,
                     ),
                 )
             if (hasAuthExpiredCode(resp, "req_recent") && forceRefreshMusicKeySafe()) {
@@ -477,6 +489,7 @@ suspend fun MusicApiService.getRecentSongs(updateTime: Long = 0L): RecentHistory
                             updateTime = updateTime,
                             uin = getEffectiveUin(),
                             authst = getEffectiveAuthst(),
+                            requestCnt = requestCnt,
                         ),
                     )
             }

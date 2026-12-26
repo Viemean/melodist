@@ -43,6 +43,22 @@ class MusicApiHistoryTest {
         assertNotNull(param)
         assertEquals(2, param?.get("type")?.jsonPrimitive?.intOrNull)
         assertEquals(1720000000L, param?.get("updateTime")?.jsonPrimitive?.longOrNull())
+        assertNull(param?.get("requestCnt"))
+    }
+
+    @Test
+    fun `buildGetRecentHistoryPayload includes requestCnt when positive`() {
+        val payload =
+            buildGetRecentHistoryPayload(
+                type = RecentHistoryType.Song.typeCode,
+                updateTime = 0L,
+                uin = "10001",
+                authst = "test_key",
+                requestCnt = 1000,
+            )
+        val root = Json.parseToJsonElement(payload).jsonObject
+        val param = root["req_recent"]?.jsonObject?.get("param")?.jsonObject
+        assertEquals(1000, param?.get("requestCnt")?.jsonPrimitive?.intOrNull)
     }
 
     @Test

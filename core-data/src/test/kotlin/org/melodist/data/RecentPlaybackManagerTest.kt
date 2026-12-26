@@ -136,6 +136,7 @@ class RecentPlaybackManagerTest {
     @Test
     fun `MAX_RECENT_ITEMS boundary truncation limits list size to 500`() {
         assertEquals(500, RecentPlaybackManager.MAX_RECENT_ITEMS)
+        assertEquals(1000, RecentPlaybackManager.MOBILE_MAX_RECENT_ITEMS)
 
         val entries =
             (1..550).map { i ->

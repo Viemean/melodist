@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         org.melodist.data.MillionRecommendCacheManager
             .init(this)
         org.melodist.data.RecentPlaybackManager
-            .init(this)
+            .init(this, maxRecentItems = org.melodist.data.RecentPlaybackManager.MOBILE_MAX_RECENT_ITEMS)
 
         val restoredMid =
             PlaybackManager.currentSong.value
