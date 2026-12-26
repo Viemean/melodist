@@ -15,8 +15,10 @@ import org.melodist.api.reportPlayStream
 import org.melodist.api.reportRecentHistory
 import org.melodist.data.AppLifecycleManager
 import org.melodist.data.ListeningStatsManager
+import org.melodist.data.scrobble.ScrobbleManager
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.PlaybackSourceContext
+import org.melodist.model.ScrobbleTrackEvent
 import org.melodist.model.Song
 
 /**
@@ -32,10 +34,15 @@ class PlaybackAnalyticsReporter(
     private val getPlaySpeed: () -> Float = { 1.0f },
     private val isListenTogetherActive: () -> Boolean = { false },
     private val getCurrentQualityTier: () -> AudioQualityTier? = { null },
+    private val isTrialActive: (Song) -> Boolean = { false },
 ) {
     private var hasReportedCurrentContext: Boolean = false
     private var lastReportedSongId: Long = 0L
     private var consecutiveRepeatCount: Int = 0
+    private var scrobbleSongKey: String? = null
+    private var scrobbleAccumulatedMs: Long = 0L
+    private var scrobbleStartedAtEpochSec: Long = 0L
+    private var scrobbleSubmitted: Boolean = false
 
     /**
      * 重置当前播放上下文上报标志位。
@@ -56,6 +63,11 @@ class PlaybackAnalyticsReporter(
         qualityTierSnapshot: AudioQualityTier? = null,
         isPauseFlush: Boolean = false,
     ) {
+        recordScrobbleSession(
+            song = song,
+            playedDurationMs = playedDurationMs,
+            isPauseFlush = isPauseFlush,
+        )
         if (song.isLocal || song.isWebDav || song.songMid.startsWith("local_") || song.songMid.startsWith("webdav_")) {
             return
         }
@@ -136,12 +148,51 @@ class PlaybackAnalyticsReporter(
         }
     }
 
+    private fun recordScrobbleSession(
+        song: Song,
+        playedDurationMs: Long,
+        isPauseFlush: Boolean,
+    ) {
+        if (isTrialActive(song)) return
+        val deltaMs = playedDurationMs.coerceAtLeast(0L)
+        if (deltaMs <= 0L) return
+
+        val songKey = song.songMid.ifBlank { "${song.name}|${song.singer}" }
+        if (songKey != scrobbleSongKey) {
+            scrobbleSongKey = songKey
+            scrobbleAccumulatedMs = 0L
+            scrobbleStartedAtEpochSec = ((System.currentTimeMillis() - deltaMs).coerceAtLeast(0L)) / 1000L
+            scrobbleSubmitted = false
+        }
+        scrobbleAccumulatedMs += deltaMs
+
+        val durationMs = song.durationSeconds.toLong().coerceAtLeast(0L) * 1000L
+        if (!scrobbleSubmitted && ScrobbleTrackEvent.isQualifiedScrobble(durationMs, scrobbleAccumulatedMs)) {
+            scrobbleSubmitted = true
+            ScrobbleManager.onTrackQualified(
+                song = song,
+                playedMs = scrobbleAccumulatedMs,
+                listenedAtEpochSec = scrobbleStartedAtEpochSec,
+            )
+        }
+
+        if (!isPauseFlush) {
+            scrobbleSongKey = null
+            scrobbleAccumulatedMs = 0L
+            scrobbleStartedAtEpochSec = 0L
+            scrobbleSubmitted = false
+        }
+    }
+
     /**
      * 上报当前曲目进入最近播放。
      *
      * @param song 播放曲目实体
      */
     fun onSongActivePlaybackQualified(song: Song) {
+        if (!isTrialActive(song)) {
+            ScrobbleManager.onNowPlaying(song = song)
+        }
         if (song.isLocal || song.isWebDav || song.songMid.startsWith("local_") || song.songMid.startsWith("webdav_")) {
             return
         }

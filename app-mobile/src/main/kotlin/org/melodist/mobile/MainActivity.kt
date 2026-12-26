@@ -116,6 +116,15 @@ class MainActivity : ComponentActivity() {
             .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this, maxRecentItems = org.melodist.data.RecentPlaybackManager.MOBILE_MAX_RECENT_ITEMS)
+        org.melodist.data.scrobble.ScrobbleManager.init(
+            context = this,
+            clientInfo =
+                org.melodist.model.ScrobbleClientInfo(
+                    mediaPlayer = "Melodist",
+                    submissionClient = "Melodist Mobile",
+                ),
+            appVersion = BuildConfig.MELODIST_VERSION_NAME,
+        )
 
         val restoredMid =
             PlaybackManager.currentSong.value

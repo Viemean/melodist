@@ -240,6 +240,15 @@ class MainActivity : ComponentActivity() {
             .init(this)
         org.melodist.data.RecentPlaybackManager
             .init(this)
+        org.melodist.data.scrobble.ScrobbleManager.init(
+            context = this,
+            clientInfo =
+                org.melodist.model.ScrobbleClientInfo(
+                    mediaPlayer = "Melodist",
+                    submissionClient = "Melodist TV",
+                ),
+            appVersion = BuildConfig.VERSION_NAME,
+        )
         ScreenSaverManager.init()
         val appCtx = applicationContext
         lifecycleScope.launch(Dispatchers.IO) {

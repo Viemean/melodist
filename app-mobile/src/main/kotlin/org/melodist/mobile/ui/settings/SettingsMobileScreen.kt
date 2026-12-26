@@ -68,6 +68,7 @@ import org.melodist.mobile.ui.settings.sections.SettingsAppearanceSection
 import org.melodist.mobile.ui.settings.sections.SettingsCredentialsDialogs
 import org.melodist.mobile.ui.settings.sections.SettingsMcpSection
 import org.melodist.mobile.ui.settings.sections.SettingsPlaybackSection
+import org.melodist.mobile.ui.settings.sections.SettingsScrobbleSection
 import org.melodist.mobile.ui.settings.sections.SettingsStorageSection
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.ArtistMedalInfo
@@ -266,6 +267,11 @@ fun SettingsMobileScreen(
                 // 播放、音质与歌词显示
                 item {
                     SettingsPlaybackSection(settings = settings)
+                }
+
+                // 听歌记录与 ListenBrainz 同步
+                item {
+                    SettingsScrobbleSection()
                 }
 
                 // 下载与存储缓存

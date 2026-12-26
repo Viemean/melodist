@@ -617,6 +617,7 @@ object PlaybackManager {
             getPlaySpeed = { exoPlayer?.playbackParameters?.speed ?: 1.0f },
             isListenTogetherActive = { ListenTogetherManager.isInRoom },
             getCurrentQualityTier = { _currentTier.value },
+            isTrialActive = { song -> policyCoordinator.isTrialActive(song) },
         )
 
     private val progressTracker: PlaybackProgressTracker =
