@@ -2,6 +2,8 @@ package org.melodist.model
 
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.io.File
 
 class CoverUrlResolverTest {
     private val onlineCdn1200 = "https://y.qq.com/music/photo_new/T002R1200x1200M000003yPnkT3h4fO8.jpg?max_age=2592000"
@@ -85,5 +87,16 @@ class CoverUrlResolverTest {
 
         val t062 = "https://y.qq.com/music/photo_new/T062R500x500M000456.jpg"
         assertEquals("https://y.qq.com/music/photo_new/T062R800x800M000456.jpg", CoverUrlResolver.upgradeTvCoverUrl(t062, 800))
+    }
+
+    @Test
+    fun testFindLocalRawCoverMatchesBaseHashAndStripsQuery(
+        @TempDir tempDir: File,
+    ) {
+        val rawFile = File(tempDir, "webdav_raw_n12345.jpg")
+        rawFile.writeBytes(ByteArray(1024))
+
+        val thumbWithModAndQuery = "file://${tempDir.absolutePath}/webdav_n12345_1730000000.webp?t=999"
+        assertEquals("file://${rawFile.absolutePath}", CoverUrlResolver.findLocalRawCover(thumbWithModAndQuery))
     }
 }

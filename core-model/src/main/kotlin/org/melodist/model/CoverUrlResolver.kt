@@ -192,7 +192,8 @@ object CoverUrlResolver {
     fun findLocalRawCover(url: String): String? {
         if (!url.startsWith("/") && !url.startsWith("file://")) return null
         return try {
-            val path = if (url.startsWith("file://")) url.removePrefix("file://") else url
+            val cleanUrl = url.substringBefore('?')
+            val path = if (cleanUrl.startsWith("file://")) cleanUrl.removePrefix("file://") else cleanUrl
             val file = File(path)
             val parent = file.parentFile ?: return null
             val name = file.name
@@ -210,11 +211,20 @@ object CoverUrlResolver {
                         return null
                     }
                 }
+            val candidateHashes =
+                if (baseHash.contains('_')) {
+                    listOf(baseHash, baseHash.substringBeforeLast('_'))
+                } else {
+                    listOf(baseHash)
+                }
             val extensions = listOf("jpg", "png", "webp", "jpeg")
-            for (ext in extensions) {
-                val candidate = File(parent, "$prefix$baseHash.$ext")
-                if (candidate.exists() && candidate.length() > 512L) {
-                    return "file://${candidate.absolutePath}"
+            for (h in candidateHashes) {
+                if (h.isBlank()) continue
+                for (ext in extensions) {
+                    val candidate = File(parent, "$prefix$h.$ext")
+                    if (candidate.exists() && candidate.length() > 512L) {
+                        return "file://${candidate.absolutePath}"
+                    }
                 }
             }
             null
