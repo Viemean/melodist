@@ -109,7 +109,7 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
             SettingsSwitchRow(
                 icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
                 title = "上报听歌状态",
-                subtitle = "仅QQ登录，需要在线状态为听歌中",
+                subtitle = "仅QQ，需要设置听歌中状态",
                 checked = scrobbleState.qqListeningStatusEnabled,
                 onCheckedChange = { ScrobbleManager.setQqListeningStatusEnabled(it) },
             )
@@ -130,12 +130,7 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
             SettingsClickableRow(
                 icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download),
                 title = "导出听歌记录",
-                subtitle =
-                    if (scrobbleState.localRecordCount > 0) {
-                        "导出全部 ${scrobbleState.localRecordCount} 条记录"
-                    } else {
-                        "暂无记录"
-                    },
+                subtitle = null,
                 onClick = {
                     if (scrobbleState.localRecordCount <= 0) {
                         Toast.makeText(context, "暂无可导出的本地听歌记录", Toast.LENGTH_SHORT).show()
@@ -154,7 +149,7 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
                 SettingsClickableRow(
                     icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_delete_outline),
                     title = "清空本地记录",
-                    subtitle = "仅清除本地记录，不影响云端",
+                    subtitle = null,
                     onClick = { showClearLogsDialog = true },
                 )
             }
