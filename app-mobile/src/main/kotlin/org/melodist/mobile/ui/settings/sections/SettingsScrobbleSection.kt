@@ -107,6 +107,14 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
         SettingsGroupTitle(title = "听歌记录")
         SettingsGroupCard {
             SettingsSwitchRow(
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_graphic_eq),
+                title = "上报听歌状态",
+                subtitle = "仅QQ登录，需要在线状态为听歌中",
+                checked = scrobbleState.qqListeningStatusEnabled,
+                onCheckedChange = { ScrobbleManager.setQqListeningStatusEnabled(it) },
+            )
+
+            SettingsSwitchRow(
                 icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_history),
                 title = "本地听歌记录",
                 subtitle =

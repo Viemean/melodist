@@ -27,6 +27,7 @@ import org.melodist.api.getPlayUrl
 import org.melodist.api.getSongVisualMid
 import org.melodist.data.LyricCacheManager
 import org.melodist.data.download.DownloadManager
+import org.melodist.data.scrobble.ScrobbleManager
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
 import org.melodist.model.PlaybackSourceContext
@@ -398,6 +399,15 @@ object PlaybackManager {
         val player = exoPlayer ?: return
         if (Math.abs(player.playbackParameters.speed - speed) > 0.005f) {
             player.setPlaybackSpeed(speed)
+            val song = _currentSong.value
+            if (song != null && _isPlaying.value) {
+                analyticsReporter.reportQqListeningStatus(
+                    song = song,
+                    pauseFlag = false,
+                    positionMs = _currentPositionMs.value,
+                    durationMs = _durationMs.value,
+                )
+            }
         }
     }
 
@@ -747,6 +757,7 @@ object PlaybackManager {
             LyricCacheManager.init(appCtx)
             LocalLyricAutoMatcher.init(appCtx)
             restorePlaybackState()
+            startQqListeningStatusObserver()
             if (UserSession.isLoggedIn) {
                 syncFavoriteSongsAsync()
             }
@@ -1649,7 +1660,70 @@ object PlaybackManager {
         exoPlayer?.seekTo(positionMs)
         _currentPositionMs.value = positionMs
         savePlaybackProgress(positionMs)
+        val song = _currentSong.value
+        if (song != null && _isPlaying.value) {
+            analyticsReporter.reportQqListeningStatus(
+                song = song,
+                pauseFlag = false,
+                positionMs = positionMs,
+                durationMs = _durationMs.value,
+            )
+        }
         playbackEventListeners.forEach { it.onSeekTo(positionMs) }
+    }
+
+    private var qqListeningStatusObserverJob: Job? = null
+
+    private fun startQqListeningStatusObserver() {
+        if (qqListeningStatusObserverJob?.isActive == true) return
+        qqListeningStatusObserverJob =
+            scope.launch {
+                var prevEnabled = ScrobbleManager.state.value.qqListeningStatusEnabled
+                var lastReportedMid: String? = null
+                var lastReportedPlaying: Boolean? = null
+                combine(
+                    _currentSong,
+                    _isPlaying,
+                    ScrobbleManager.state.map { it.qqListeningStatusEnabled }.distinctUntilChanged(),
+                ) { song, isPlaying, enabled ->
+                    Triple(song, isPlaying, enabled)
+                }.collect { (song, isPlaying, enabled) ->
+                    if (!enabled) {
+                        if (prevEnabled && song != null && lastReportedPlaying == true) {
+                            analyticsReporter.reportQqListeningStatus(
+                                song = song,
+                                pauseFlag = true,
+                                positionMs = _currentPositionMs.value,
+                                durationMs = _durationMs.value,
+                                forceWhenDisabled = true,
+                            )
+                        }
+                        prevEnabled = false
+                        lastReportedMid = null
+                        lastReportedPlaying = null
+                        return@collect
+                    }
+                    prevEnabled = true
+                    if (song == null) {
+                        lastReportedMid = null
+                        lastReportedPlaying = null
+                        return@collect
+                    }
+                    if (song.songMid != lastReportedMid || isPlaying != lastReportedPlaying) {
+                        val wasPlaying = lastReportedPlaying == true
+                        lastReportedMid = song.songMid
+                        lastReportedPlaying = isPlaying
+                        if (isPlaying || wasPlaying) {
+                            analyticsReporter.reportQqListeningStatus(
+                                song = song,
+                                pauseFlag = !isPlaying,
+                                positionMs = _currentPositionMs.value,
+                                durationMs = _durationMs.value,
+                            )
+                        }
+                    }
+                }
+            }
     }
 
     /**

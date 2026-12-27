@@ -74,6 +74,7 @@ private const val LASTFM_AUTH_MAX_POLL_ATTEMPTS = 60
 fun ScrobblePanel(menuRequester: FocusRequester) {
     val scrobbleState by ScrobbleManager.state.collectAsState()
     val scrollState = rememberScrollState()
+    val surfaceColor = LocalMonetSurface.current
     var selectedTab by remember { mutableStateOf(TvScrobbleTab.LISTENBRAINZ) }
 
     Column(
@@ -85,8 +86,46 @@ fun ScrobblePanel(menuRequester: FocusRequester) {
     ) {
         SettingPanelHeader(
             title = "听歌记录同步",
-            description = "支持同时启用 ListenBrainz 与 Last.fm，将达标播放同步至云端",
+            description = "支持上报 QQ 听歌状态，并可同时启用 ListenBrainz 与 Last.fm",
         )
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .clip(MelodistShapes.CardCorner)
+                    .background(surfaceColor.toMonetContainer(0.08f))
+                    .border(
+                        BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
+                        MelodistShapes.CardCorner,
+                    ).padding(horizontal = 20.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "上报听歌状态",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+                Text(
+                    text = "仅QQ登录，需要在线状态为听歌中",
+                    fontSize = 13.sp,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+            }
+            ScrobbleTvActionButton(
+                label = if (scrobbleState.qqListeningStatusEnabled) "已开启" else "已关闭",
+                modifier = Modifier.focusProperties { left = menuRequester },
+                onClick = {
+                    ScrobbleManager.setQqListeningStatusEnabled(!scrobbleState.qqListeningStatusEnabled)
+                },
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),

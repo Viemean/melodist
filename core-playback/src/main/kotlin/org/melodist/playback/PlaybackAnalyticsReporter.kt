@@ -11,6 +11,7 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.PlayReportScene
 import org.melodist.api.RecentHistoryType
 import org.melodist.api.UserSession
+import org.melodist.api.reportListeningStatus
 import org.melodist.api.reportPlayStream
 import org.melodist.api.reportRecentHistory
 import org.melodist.data.AppLifecycleManager
@@ -249,6 +250,52 @@ class PlaybackAnalyticsReporter(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("MelodistPlayback", "Failed to report recent context: $context", e)
+            }
+        }
+    }
+
+    /**
+     * 上报当前在线曲目的播放/暂停状态至 QQ 音乐「正在听」服务。
+     */
+    fun reportQqListeningStatus(
+        song: Song,
+        pauseFlag: Boolean,
+        positionMs: Long,
+        durationMs: Long,
+        forceWhenDisabled: Boolean = false,
+    ) {
+        if (!forceWhenDisabled && !ScrobbleManager.state.value.qqListeningStatusEnabled) {
+            return
+        }
+        if (song.isLocal || song.isWebDav || song.songMid.startsWith("local_") || song.songMid.startsWith("webdav_")) {
+            return
+        }
+        if (song.songId <= 0L || song.songMid.isBlank() || isTrialActive(song) || !UserSession.isLoggedIn) {
+            return
+        }
+        val effectiveDurationMs =
+            if (durationMs > 0L) {
+                durationMs
+            } else {
+                song.durationSeconds.toLong().coerceAtLeast(0L) * 1000L
+            }
+        val safePositionMs = positionMs.coerceAtLeast(0L)
+        val remainingMs = (effectiveDurationMs - safePositionMs).coerceAtLeast(0L)
+        val playSpeed = getPlaySpeed()
+
+        scope.launch(Dispatchers.IO) {
+            try {
+                apiService.reportListeningStatus(
+                    songId = song.songId,
+                    songMid = song.songMid,
+                    pauseFlag = pauseFlag,
+                    songPlayTimeMs = effectiveDurationMs,
+                    remainingTimeMs = remainingMs,
+                    speed = playSpeed,
+                )
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w("MelodistPlayback", "Failed to report QQ listening status for song: ${song.songMid}", e)
             }
         }
     }

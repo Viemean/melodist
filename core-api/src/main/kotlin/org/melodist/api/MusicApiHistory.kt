@@ -650,3 +650,107 @@ suspend fun MusicApiService.deleteRecentHistory(
     id: String,
     type: RecentHistoryType,
 ): Boolean = deleteRecentHistoryBatch(listOf(RecentDeleteItem(id = id, type = type.typeCode)))
+
+/**
+ * 构建 QQ 音乐「正在听」状态上报的 RPC 请求 Payload。
+ */
+internal fun buildReportListeningStatusPayload(
+    songId: Long,
+    songMid: String,
+    pauseFlag: Boolean,
+    songPlayTimeMs: Long,
+    remainingTimeMs: Long,
+    speed: Float = 1.0f,
+    songType: Int = 0,
+    uin: String = "",
+    authst: String = "",
+    loginType: Int =
+        if (UserSession.isLoggedIn) {
+            UserSession.loginType
+        } else if (authst.startsWith("W_X")) {
+            1
+        } else {
+            2
+        },
+): String {
+    val safeDuration = songPlayTimeMs.coerceAtLeast(0L)
+    val safeRemaining = remainingTimeMs.coerceIn(0L, safeDuration)
+    val safeSpeed = speed.coerceIn(0.25f, 4.0f)
+    return buildJsonObject {
+        putJsonObject("comm") {
+            put("ct", 11)
+            put("cv", 14090008)
+            put("v", 14090008)
+            put("tmeAppID", "qqmusic")
+            put("tmeLoginType", loginType)
+            put("format", "json")
+            put("qq", uin)
+            put("authst", authst)
+        }
+        putJsonObject("report_listening") {
+            put("module", "music.richFlag.listening")
+            put("method", "ListeningMusicReport")
+            putJsonObject("param") {
+                put("songmid", songMid)
+                put("songtype", songType)
+                put("pauseFlag", pauseFlag)
+                put("remainingTime", safeRemaining)
+                put("songPlayTime", safeDuration)
+                put("songid", songId)
+                put("speed", safeSpeed)
+                put("icon2", 0)
+            }
+        }
+    }.toString()
+}
+
+/**
+ * 上报当前播放或暂停状态至 QQ 音乐「正在听」服务。
+ */
+suspend fun MusicApiService.reportListeningStatus(
+    songId: Long,
+    songMid: String,
+    pauseFlag: Boolean,
+    songPlayTimeMs: Long,
+    remainingTimeMs: Long,
+    speed: Float = 1.0f,
+    songType: Int = 0,
+): Boolean =
+    withContext(Dispatchers.IO) {
+        if (!UserSession.isLoggedIn || songId <= 0L || songMid.isBlank()) {
+            return@withContext false
+        }
+        val uin = getEffectiveUin()
+        val authst = getEffectiveAuthst()
+        val payload =
+            buildReportListeningStatusPayload(
+                songId = songId,
+                songMid = songMid,
+                pauseFlag = pauseFlag,
+                songPlayTimeMs = songPlayTimeMs,
+                remainingTimeMs = remainingTimeMs,
+                speed = speed,
+                songType = songType,
+                uin = uin,
+                authst = authst,
+            )
+        try {
+            val resp = postGateway(payload)
+            val root = Json.parseToJsonElement(resp).jsonObject
+            val reqObj = root["report_listening"]?.jsonObject
+            val outerCode = reqObj?.get("code")?.jsonPrimitive?.intOrNull ?: -1
+            val innerCode =
+                reqObj
+                    ?.get("data")
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull
+                    ?: outerCode
+            outerCode == 0 && innerCode == 0
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiHistory", "reportListeningStatus failed: songMid=$songMid, pause=$pauseFlag", e)
+            false
+        }
+    }

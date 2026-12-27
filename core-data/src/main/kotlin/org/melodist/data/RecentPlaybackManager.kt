@@ -68,6 +68,7 @@ object RecentPlaybackManager {
     private var recentEntries = mutableListOf<RecentSongEntry>()
     private var historyFile: File? = null
     private var syncMetaPrefs: SharedPreferences? = null
+
     @Volatile
     private var maxRecentItems: Int = MAX_RECENT_ITEMS
     private var saveJob: Job? = null

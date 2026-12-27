@@ -46,6 +46,7 @@ interface ScrobbleEventListener {
  * 听歌记录与第三方 Scrobble 状态快照。
  */
 data class ScrobbleUiState(
+    val qqListeningStatusEnabled: Boolean = false,
     val localLogEnabled: Boolean = true,
     val localRecordCount: Int = 0,
     val listenBrainzEnabled: Boolean = false,
@@ -74,6 +75,7 @@ data class ScrobbleUiState(
 object ScrobbleManager {
     private const val TAG = "ScrobbleManager"
     private const val PREFS_NAME = "melodist_scrobble_prefs"
+    private const val KEY_QQ_LISTENING_STATUS_ENABLED = "qq_listening_status_enabled"
     private const val KEY_LOCAL_LOG_ENABLED = "local_log_enabled"
     private const val KEY_LB_ENABLED = "listenbrainz_enabled"
     private const val KEY_LB_TOKEN = "listenbrainz_token"
@@ -147,6 +149,7 @@ object ScrobbleManager {
         pendingQueueFile = File(appContext.filesDir, PENDING_QUEUE_FILE)
         lastFmPendingQueueFile = File(appContext.filesDir, LASTFM_PENDING_QUEUE_FILE)
 
+        val qqStatusEnabled = sp.getBoolean(KEY_QQ_LISTENING_STATUS_ENABLED, false)
         val localEnabled = sp.getBoolean(KEY_LOCAL_LOG_ENABLED, true)
         val lbEnabled = sp.getBoolean(KEY_LB_ENABLED, false)
         val savedToken = sp.getString(KEY_LB_TOKEN, "").orEmpty()
@@ -165,6 +168,7 @@ object ScrobbleManager {
 
         _state.value =
             ScrobbleUiState(
+                qqListeningStatusEnabled = qqStatusEnabled,
                 localLogEnabled = localEnabled,
                 listenBrainzEnabled = lbEnabled,
                 listenBrainzTokenConfigured = savedToken.isNotBlank(),
@@ -194,6 +198,11 @@ object ScrobbleManager {
                 flushLastFmPendingQueue()
             }
         }
+    }
+
+    fun setQqListeningStatusEnabled(enabled: Boolean) {
+        prefs?.edit()?.putBoolean(KEY_QQ_LISTENING_STATUS_ENABLED, enabled)?.apply()
+        _state.update { it.copy(qqListeningStatusEnabled = enabled) }
     }
 
     fun setLocalLogEnabled(enabled: Boolean) {
