@@ -115,14 +115,20 @@ fun SettingsSwitchRow(
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    onRowClick: (() -> Unit)? = null,
 ) {
     val alpha = if (enabled) 1f else 0.4f
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .clickable(enabled = enabled) { onCheckedChange(!checked) }
-                .padding(16.dp),
+                .clickable(enabled = enabled) {
+                    if (onRowClick != null) {
+                        onRowClick()
+                    } else {
+                        onCheckedChange(!checked)
+                    }
+                }.padding(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

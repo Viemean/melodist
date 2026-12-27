@@ -1,5 +1,6 @@
 package org.melodist.mobile.ui.settings.sections
 
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,12 +9,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedSecureTextField
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,6 +30,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.unit.dp
+import androidx.core.net.toUri
 import kotlinx.coroutines.launch
 import org.melodist.data.scrobble.ScrobbleManager
 import org.melodist.mobile.ui.settings.SettingsClickableRow
@@ -42,7 +47,8 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
     val scope = rememberCoroutineScope()
     val scrobbleState by ScrobbleManager.state.collectAsState()
 
-    var showTokenDialog by remember { mutableStateOf(false) }
+    var showListenBrainzDialog by remember { mutableStateOf(false) }
+    var showLastFmDialog by remember { mutableStateOf(false) }
     var showClearLogsDialog by remember { mutableStateOf(false) }
 
     val exportLauncher =
@@ -70,15 +76,30 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
     val lbSubtitle =
         when {
             scrobbleState.listenBrainzTokenConfigured && scrobbleState.listenBrainzUserName.isNotBlank() -> {
-                "已绑定：${scrobbleState.listenBrainzUserName}"
+                "已绑定：${scrobbleState.listenBrainzUserName} · 点击配置"
             }
 
             scrobbleState.listenBrainzTokenConfigured -> {
-                "已配置 Token"
+                "已配置 Token · 点击配置"
             }
 
             else -> {
-                "未配置"
+                "未配置 · 点击绑定"
+            }
+        }
+
+    val lastFmSubtitle =
+        when {
+            scrobbleState.lastFmConfigured && scrobbleState.lastFmUserName.isNotBlank() -> {
+                "已绑定：${scrobbleState.lastFmUserName} · 点击配置"
+            }
+
+            scrobbleState.lastFmConfigured -> {
+                "已绑定 · 点击配置"
+            }
+
+            else -> {
+                "未配置 · 需自带 API Key"
             }
         }
 
@@ -132,36 +153,54 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
 
             SettingsSwitchRow(
                 icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cloud),
-                title = "ListenBrainz 同步",
+                title = "ListenBrainz",
                 subtitle = lbSubtitle,
                 checked = scrobbleState.listenBrainzEnabled,
                 onCheckedChange = { enabled ->
                     if (enabled && !scrobbleState.listenBrainzTokenConfigured) {
-                        showTokenDialog = true
+                        showListenBrainzDialog = true
                     } else {
                         ScrobbleManager.setListenBrainzEnabled(enabled)
                     }
                 },
+                onRowClick = { showListenBrainzDialog = true },
             )
 
-            SettingsClickableRow(
-                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_vpn_key),
-                title = "ListenBrainz Token",
-                subtitle = if (scrobbleState.listenBrainzTokenConfigured) "已保存" else "未配置",
-                onClick = { showTokenDialog = true },
+            SettingsSwitchRow(
+                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cloud),
+                title = "Last.fm",
+                subtitle = lastFmSubtitle,
+                checked = scrobbleState.lastFmEnabled,
+                onCheckedChange = { enabled ->
+                    if (enabled && !scrobbleState.lastFmConfigured) {
+                        showLastFmDialog = true
+                    } else {
+                        ScrobbleManager.setLastFmEnabled(enabled)
+                    }
+                },
+                onRowClick = { showLastFmDialog = true },
             )
 
-            if (scrobbleState.pendingQueueCount > 0 || scrobbleState.lastSyncError != null) {
+            val hasPendingOrError =
+                scrobbleState.totalPendingQueueCount > 0 ||
+                    scrobbleState.lastSyncError != null ||
+                    scrobbleState.lastFmSyncError != null
+            if (hasPendingOrError) {
                 val queueSubtitle =
                     buildString {
-                        if (scrobbleState.isSyncing) {
+                        if (scrobbleState.isAnySyncing) {
                             append("正在同步...")
                         } else {
-                            append("待补传 ${scrobbleState.pendingQueueCount} 条")
+                            append("待补传 ${scrobbleState.totalPendingQueueCount} 条")
                         }
-                        scrobbleState.lastSyncError?.let { err ->
+                        val errors =
+                            listOfNotNull(
+                                scrobbleState.lastSyncError?.let { "ListenBrainz: $it" },
+                                scrobbleState.lastFmSyncError?.let { "Last.fm: $it" },
+                            )
+                        if (errors.isNotEmpty()) {
                             append(" · ")
-                            append(err)
+                            append(errors.joinToString("；"))
                         }
                     }
                 SettingsClickableRow(
@@ -169,7 +208,7 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
                     title = "同步离线队列",
                     subtitle = queueSubtitle,
                     onClick = {
-                        if (!scrobbleState.isSyncing) {
+                        if (!scrobbleState.isAnySyncing) {
                             ScrobbleManager.flushPendingQueue()
                             Toast.makeText(context, "已触发离线队列同步", Toast.LENGTH_SHORT).show()
                         }
@@ -179,20 +218,39 @@ fun SettingsScrobbleSection(modifier: Modifier = Modifier) {
         }
     }
 
-    if (showTokenDialog) {
+    if (showListenBrainzDialog) {
         ListenBrainzTokenDialog(
             initialToken = ScrobbleManager.getSavedListenBrainzToken(),
             isConfigured = scrobbleState.listenBrainzTokenConfigured,
             boundUserName = scrobbleState.listenBrainzUserName,
-            onDismiss = { showTokenDialog = false },
+            onDismiss = { showListenBrainzDialog = false },
             onSaveSuccess = { userName ->
-                showTokenDialog = false
+                showListenBrainzDialog = false
                 val text = if (userName.isNotBlank()) "已绑定 ListenBrainz：$userName" else "Token 验证成功"
                 Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
             },
             onCleared = {
-                showTokenDialog = false
+                showListenBrainzDialog = false
                 Toast.makeText(context, "已解绑 ListenBrainz", Toast.LENGTH_SHORT).show()
+            },
+        )
+    }
+
+    if (showLastFmDialog) {
+        LastFmConfigDialog(
+            initialApiKey = ScrobbleManager.getSavedLastFmApiKey(),
+            initialApiSecret = ScrobbleManager.getSavedLastFmApiSecret(),
+            isConfigured = scrobbleState.lastFmConfigured,
+            boundUserName = scrobbleState.lastFmUserName,
+            onDismiss = { showLastFmDialog = false },
+            onAuthSuccess = { userName ->
+                showLastFmDialog = false
+                val text = if (userName.isNotBlank()) "已绑定 Last.fm：$userName" else "Last.fm 绑定成功"
+                Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+            },
+            onCleared = {
+                showLastFmDialog = false
+                Toast.makeText(context, "已解绑 Last.fm", Toast.LENGTH_SHORT).show()
             },
         )
     }
@@ -317,6 +375,171 @@ private fun ListenBrainzTokenDialog(
                     },
                 ) {
                     Text(if (isValidating) "验证中..." else "验证并保存")
+                }
+            }
+        },
+    )
+}
+
+@Composable
+private fun LastFmConfigDialog(
+    initialApiKey: String,
+    initialApiSecret: String,
+    isConfigured: Boolean,
+    boundUserName: String,
+    onDismiss: () -> Unit,
+    onAuthSuccess: (String) -> Unit,
+    onCleared: () -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var apiKeyInput by remember(initialApiKey) { mutableStateOf(initialApiKey) }
+    val apiSecretState = rememberTextFieldState(initialText = initialApiSecret)
+    var pendingToken by remember { mutableStateOf<String?>(null) }
+    var isWorking by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(apiSecretState.text) {
+        pendingToken = null
+        statusText = null
+        errorText = null
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isWorking) onDismiss()
+        },
+        title = { Text("配置 Last.fm") },
+        text = {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text =
+                        buildString {
+                            if (isConfigured && boundUserName.isNotBlank()) {
+                                append("当前已绑定：$boundUserName。\n")
+                            } else {
+                                append("请填写你自己的 API Key 与 Shared Secret。\n")
+                            }
+                            append("新建 API Key 需要 Last.fm Pro，已有 Key 可直接免费上报。")
+                        },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = {
+                        apiKeyInput = it
+                        pendingToken = null
+                        statusText = null
+                        errorText = null
+                    },
+                    label = { Text("API Key") },
+                    singleLine = true,
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedSecureTextField(
+                    state = apiSecretState,
+                    label = { Text("Shared Secret") },
+                    enabled = !isWorking,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                statusText?.let { msg ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+                errorText?.let { err ->
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = err,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isConfigured) {
+                    TextButton(
+                        enabled = !isWorking,
+                        onClick = {
+                            ScrobbleManager.clearLastFmCredentials()
+                            onCleared()
+                        },
+                    ) {
+                        Text("解绑账号", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                TextButton(
+                    enabled = !isWorking,
+                    onClick = onDismiss,
+                ) {
+                    Text("取消")
+                }
+                if (pendingToken == null) {
+                    TextButton(
+                        enabled = !isWorking && apiKeyInput.isNotBlank() && apiSecretState.text.isNotBlank(),
+                        onClick = {
+                            isWorking = true
+                            errorText = null
+                            statusText = null
+                            val secret = apiSecretState.text.toString()
+                            scope.launch {
+                                val res = ScrobbleManager.requestLastFmAuthToken(apiKeyInput, secret)
+                                isWorking = false
+                                if (res.success) {
+                                    pendingToken = res.token
+                                    statusText = "请在浏览器确认授权，完成后返回点击「完成绑定」。"
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW, res.authorizeUrl.toUri()))
+                                    }.onFailure {
+                                        errorText = "无法打开浏览器，请手动访问：${res.authorizeUrl}"
+                                    }
+                                } else {
+                                    errorText = res.message.ifBlank { "获取授权链接失败" }
+                                }
+                            }
+                        },
+                    ) {
+                        Text(if (isWorking) "请求中..." else "前往授权")
+                    }
+                } else {
+                    TextButton(
+                        enabled = !isWorking,
+                        onClick = {
+                            val token = pendingToken ?: return@TextButton
+                            val secret = apiSecretState.text.toString()
+                            isWorking = true
+                            errorText = null
+                            scope.launch {
+                                val res = ScrobbleManager.completeLastFmAuth(apiKeyInput, secret, token)
+                                isWorking = false
+                                if (res.success) {
+                                    onAuthSuccess(res.userName)
+                                } else {
+                                    errorText = res.message.ifBlank { "授权确认失败" }
+                                    if (!res.pendingAuth) {
+                                        pendingToken = null
+                                        statusText = null
+                                    }
+                                }
+                            }
+                        },
+                    ) {
+                        Text(if (isWorking) "确认中..." else "完成绑定")
+                    }
                 }
             }
         },
