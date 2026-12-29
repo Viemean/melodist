@@ -16,7 +16,7 @@ import java.io.File
  * QQ 音乐开放协议与内部数据模型的适配转换器。
  */
 object QQMusicDataConverter {
-    const val PLAY_STATUS_STOPPED = 3
+    const val PLAY_STATUS_STOPPED = 6
     const val PLAY_STATUS_STARTED = 4
     const val PLAY_STATUS_PAUSED = 5
 
@@ -24,6 +24,7 @@ object QQMusicDataConverter {
     const val EVENT_PLAY_SONG_CHANGED = "API_EVENT_PLAY_SONG_CHANGED"
     const val EVENT_PLAY_MODE_CHANGED = "API_EVENT_PLAY_MODE_CHANGED"
     const val EVENT_FAVORITE_STATE_CHANGED = "API_EVENT_SONG_FAVORITE_STATE_CHANGED"
+    const val EVENT_PLAY_LIST_CHANGED = "API_EVENT_PLAY_LIST_CHANGED"
 
     private class CachedSongEntry(
         val song: Song,

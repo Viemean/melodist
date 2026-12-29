@@ -36,6 +36,7 @@ class QQMusicCommandDispatcher(
     private val eventNotifier: QQMusicEventNotifier,
 ) : IQQMusicApi.Stub() {
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val apiService = MusicApiService()
 
     @Volatile
     private var lastSearchResults: List<Song> = emptyList()
@@ -170,7 +171,7 @@ class QQMusicCommandDispatcher(
                     Bundle().apply { putInt("code", 0) }
                 }
 
-                "pause", "pauseMusic" -> {
+                "pause", "pauseMusic", "stopMusic" -> {
                     runOnMain { PlaybackManager.pause() }
                     Bundle().apply { putInt("code", 0) }
                 }
@@ -248,11 +249,13 @@ class QQMusicCommandDispatcher(
                     val boolArray =
                         when {
                             !midList.isNullOrEmpty() -> {
-                                BooleanArray(midList.size) { i -> PlaybackManager.isSongFavorite(midList[i]) }
+                                BooleanArray(midList.size) { i ->
+                                    isSongFavoriteByIdentifier(midList[i])
+                                }
                             }
 
                             !singleMid.isNullOrBlank() -> {
-                                booleanArrayOf(PlaybackManager.isSongFavorite(singleMid))
+                                booleanArrayOf(isSongFavoriteByIdentifier(singleMid))
                             }
 
                             else -> {
@@ -278,7 +281,8 @@ class QQMusicCommandDispatcher(
                 }
 
                 "getPlayList" -> {
-                    buildBoundedSongListBundle(PlaybackManager.playlist.value)
+                    val page = params?.getInt("page", 0) ?: 0
+                    buildBoundedSongListBundle(PlaybackManager.playlist.value, page = page)
                 }
 
                 "getSongList", "getUserSongList" -> {
@@ -296,6 +300,29 @@ class QQMusicCommandDispatcher(
 
                 "setPlayMode", "setLoopMode", "switchPlayMode" -> {
                     handleSetPlayMode(params)
+                }
+
+                "requestAuth" -> {
+                    Bundle().apply {
+                        putInt("code", 0)
+                        putString("data", "")
+                    }
+                }
+
+                "getLoginState" -> {
+                    val state = if (org.melodist.api.UserSession.isLoggedIn) 2 else 0
+                    Bundle().apply {
+                        putInt("code", 0)
+                        putInt("data", state)
+                    }
+                }
+
+                "isQQMusicForeground" -> {
+                    val fg = if (org.melodist.data.AppLifecycleManager.isForeground.value) 1 else 0
+                    Bundle().apply {
+                        putInt("code", 0)
+                        putInt("data", fg)
+                    }
                 }
 
                 else -> {
@@ -363,6 +390,11 @@ class QQMusicCommandDispatcher(
 
         if (action == "search" && callback != null) {
             handleSearchAsync(params, callback)
+            return
+        }
+
+        if ((action == "getSongList" || action == "getUserSongList") && callback != null) {
+            handleGetSongListAsync(params, callback)
             return
         }
 
@@ -490,30 +522,22 @@ class QQMusicCommandDispatcher(
 
         runOnMain {
             val currSong = PlaybackManager.currentSong.value
-            val targetSong =
+            val normalizedId =
                 when {
-                    !midList.isNullOrEmpty() -> {
-                        val mid = midList.first()
-                        if (currSong != null && (currSong.songMid == mid || QQMusicDataConverter.resolveSongId(currSong) == mid)) {
-                            currSong
-                        } else {
-                            PlaybackManager.playlist.value.find { it.songMid == mid || QQMusicDataConverter.resolveSongId(it) == mid }
-                                ?: currSong
-                        }
-                    }
-
-                    !singleMid.isNullOrBlank() -> {
-                        if (currSong != null && (currSong.songMid == singleMid || QQMusicDataConverter.resolveSongId(currSong) == singleMid)) {
-                            currSong
-                        } else {
-                            PlaybackManager.playlist.value.find { it.songMid == singleMid || QQMusicDataConverter.resolveSongId(it) == singleMid }
-                                ?: currSong
-                        }
-                    }
-
-                    else -> {
+                    !midList.isNullOrEmpty() -> midList.first().substringBefore('|').trim()
+                    !singleMid.isNullOrBlank() -> singleMid.substringBefore('|').trim()
+                    else -> null
+                }
+            val targetSong =
+                if (!normalizedId.isNullOrBlank()) {
+                    if (currSong != null && matchesSongIdentifier(currSong, normalizedId)) {
                         currSong
+                    } else {
+                        PlaybackManager.playlist.value.find { matchesSongIdentifier(it, normalizedId) }
+                            ?: currSong
                     }
+                } else {
+                    currSong
                 }
 
             if (targetSong != null) {
@@ -620,49 +644,88 @@ class QQMusicCommandDispatcher(
     }
 
     private fun handleGetSongList(params: Bundle?): Bundle {
-        val folderType = params?.getInt("folderType", -1) ?: -1
-        val folderId = params?.getString("folderId") ?: ""
-        val songs: List<Song> =
-            when {
-                folderType == 1 || folderType == 101 || folderType == 201 ||
-                    folderId == "fav_folder_101" || folderId == "1" -> {
-                    UserLibraryCacheManager.favoriteSongsFlow.value
-                }
-
-                folderType == 100 || folderId == "100" || folderId == "local_100" -> {
-                    val downloaded = DownloadManager.completedTasks.value.map { it.song }
-                    val scanned = LocalMusicManager.getScannedSongs()
-                    (downloaded + scanned).distinctBy { it.songMid.ifBlank { it.songId.toString() } }
-                }
-
-                folderType == 3 || folderType == 103 || folderId == "recommend_103" || folderId == "3" -> {
-                    var dailySongs = DailyRecommendCacheManager.recommendFlow.value.songs
-                    if (dailySongs.isEmpty()) {
-                        try {
-                            runBlocking {
-                                withTimeoutOrNull(2500L) {
-                                    DailyRecommendCacheManager.loadRecommendSongs(MusicApiService()).songs
-                                }
-                            }?.let {
-                                dailySongs = it
+        val songs =
+            resolveSongListFromMemory(params) ?: run {
+                val dailySongs =
+                    try {
+                        runBlocking(Dispatchers.IO) {
+                            withTimeoutOrNull(2000L) {
+                                DailyRecommendCacheManager.loadRecommendSongs(apiService).songs
                             }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to load daily recommend songs synchronously", e)
-                        }
+                        }.orEmpty()
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Failed to load daily recommend songs synchronously", e)
+                        emptyList()
                     }
-                    if (dailySongs.isNotEmpty()) {
-                        dailySongs
-                    } else {
-                        UserLibraryCacheManager.favoriteSongsFlow.value
-                    }
-                }
-
-                else -> {
-                    PlaybackManager.playlist.value
-                }
+                dailySongs.ifEmpty { UserLibraryCacheManager.favoriteSongsFlow.value }
             }
         lastFetchedSongList = songs
-        return buildBoundedSongListBundle(songs)
+        val page = params?.getInt("page", 0) ?: 0
+        return buildBoundedSongListBundle(songs, page = page)
+    }
+
+    private fun handleGetSongListAsync(
+        params: Bundle?,
+        callback: IQQMusicApiCallback,
+    ) {
+        val page = params?.getInt("page", 0) ?: 0
+        val memorySongs = resolveSongListFromMemory(params)
+        if (memorySongs != null) {
+            lastFetchedSongList = memorySongs
+            val result = buildBoundedSongListBundle(memorySongs, page = page)
+            try {
+                callback.onReturn(result)
+            } catch (e: Exception) {
+                Log.e(TAG, "Callback invocation failed for getSongList", e)
+            }
+            return
+        }
+
+        scope.launch(Dispatchers.IO) {
+            val dailySongs =
+                try {
+                    withTimeoutOrNull(3500L) {
+                        DailyRecommendCacheManager.loadRecommendSongs(apiService).songs
+                    }.orEmpty()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to load daily recommend songs asynchronously", e)
+                    emptyList()
+                }
+            val songs = dailySongs.ifEmpty { UserLibraryCacheManager.favoriteSongsFlow.value }
+            lastFetchedSongList = songs
+            val result = buildBoundedSongListBundle(songs, page = page)
+            try {
+                callback.onReturn(result)
+            } catch (e: Exception) {
+                Log.e(TAG, "Callback invocation failed for getSongList", e)
+            }
+        }
+    }
+
+    private fun resolveSongListFromMemory(params: Bundle?): List<Song>? {
+        val folderType = params?.getInt("folderType", -1) ?: -1
+        val folderId = params?.getString("folderId") ?: ""
+        return when {
+            folderType == 1 || folderType == 101 || folderType == 201 ||
+                folderId == "fav_folder_101" || folderId == "1" -> {
+                UserLibraryCacheManager.favoriteSongsFlow.value
+            }
+
+            folderType == 100 || folderId == "100" || folderId == "local_100" -> {
+                val downloaded = DownloadManager.completedTasks.value.map { it.song }
+                val scanned = LocalMusicManager.getScannedSongs()
+                (downloaded + scanned).distinctBy { it.songMid.ifBlank { it.songId.toString() } }
+            }
+
+            folderType == 3 || folderType == 103 || folderId == "recommend_103" || folderId == "3" -> {
+                DailyRecommendCacheManager.recommendFlow.value.songs
+                    .takeIf { it.isNotEmpty() }
+            }
+
+            else -> {
+                PlaybackManager.playlist.value
+            }
+        }
     }
 
     private fun handleVoicePlay(params: Bundle?) {
@@ -701,7 +764,7 @@ class QQMusicCommandDispatcher(
 
         scope.launch {
             try {
-                val results = MusicApiService().search(query, page = 1, pageSize = 20)
+                val results = apiService.search(query, page = 1, pageSize = 20)
                 if (results.isNotEmpty()) {
                     runOnMain {
                         PlaybackManager.setPlaylist(results, startIndex = 0)
@@ -780,8 +843,10 @@ class QQMusicCommandDispatcher(
         val query = extractSearchQuery(params)
         val songs =
             try {
-                runBlocking {
-                    performSongSearch(query)
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(2500L) {
+                        performSongSearch(query, onlineTimeoutMs = 2000L)
+                    }.orEmpty()
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Search sync failed for query=$query", e)
@@ -790,7 +855,10 @@ class QQMusicCommandDispatcher(
         return buildSearchResultBundle(songs)
     }
 
-    private suspend fun performSongSearch(query: String): List<Song> {
+    private suspend fun performSongSearch(
+        query: String,
+        onlineTimeoutMs: Long = 3500L,
+    ): List<Song> {
         lastFetchedSongList = emptyList()
         if (query.isBlank()) {
             val fallback =
@@ -811,8 +879,8 @@ class QQMusicCommandDispatcher(
 
         val onlineResults =
             try {
-                withTimeoutOrNull(3500L) {
-                    MusicApiService().search(query, page = 1, pageSize = 30)
+                withTimeoutOrNull(onlineTimeoutMs) {
+                    apiService.search(query, page = 1, pageSize = 30)
                 }.orEmpty()
             } catch (e: Exception) {
                 Log.w(TAG, "Online search failed for query=$query", e)
@@ -843,33 +911,58 @@ class QQMusicCommandDispatcher(
         return ""
     }
 
-    private fun buildSearchResultBundle(songs: List<Song>): Bundle = buildBoundedSongListBundle(songs, includeCount = true)
+    private fun buildSearchResultBundle(songs: List<Song>): Bundle = buildBoundedSongListBundle(songs, page = 0, includeCount = true)
 
     private fun buildBoundedSongListBundle(
         songs: List<Song>,
+        page: Int = 0,
         includeCount: Boolean = false,
     ): Bundle {
+        val safePage = page.coerceAtLeast(0)
+        val startIndex = safePage * SONG_LIST_PAGE_SIZE
         val array = JSONArray()
-        var approxBytes = 2
-        var truncated = false
-        for (song in songs) {
-            val itemObj = QQMusicDataConverter.buildSongJsonObject(context, song)
-            val itemSize = itemObj.toString().toByteArray(Charsets.UTF_8).size + 1
-            if (array.length() > 0 && approxBytes + itemSize > MAX_BINDER_SONG_LIST_BYTES) {
-                truncated = true
-                break
+        if (startIndex < songs.size) {
+            var approxBytes = 2
+            val endLimit = minOf(startIndex + SONG_LIST_PAGE_SIZE, songs.size)
+            for (i in startIndex until endLimit) {
+                val itemObj = QQMusicDataConverter.buildSongJsonObject(context, songs[i])
+                val itemSize = itemObj.toString().toByteArray(Charsets.UTF_8).size + 1
+                if (array.length() > 0 && approxBytes + itemSize > MAX_BINDER_SONG_LIST_BYTES) {
+                    break
+                }
+                array.put(itemObj)
+                approxBytes += itemSize
             }
-            array.put(itemObj)
-            approxBytes += itemSize
         }
+        val hasMore = array.length() > 0 && (startIndex + array.length()) < songs.size
         return Bundle().apply {
             putInt("code", 0)
             putString("data", array.toString())
             if (includeCount) {
                 putInt("count", array.length())
             }
-            putBoolean("hasMore", truncated)
+            putBoolean("hasMore", hasMore)
         }
+    }
+
+    private fun matchesSongIdentifier(
+        song: Song,
+        identifier: String,
+    ): Boolean =
+        song.songMid == identifier ||
+            QQMusicDataConverter.resolveSongId(song) == identifier ||
+            (song.songId > 0L && song.songId.toString() == identifier)
+
+    private fun isSongFavoriteByIdentifier(rawIdentifier: String): Boolean {
+        val id = rawIdentifier.substringBefore('|').trim()
+        if (id.isBlank()) return false
+        if (PlaybackManager.isSongFavorite(id)) return true
+        val curr = PlaybackManager.currentSong.value
+        if (curr != null && matchesSongIdentifier(curr, id)) {
+            return PlaybackManager.isSongFavorite(curr.songMid)
+        }
+        val matched = PlaybackManager.playlist.value.find { matchesSongIdentifier(it, id) }
+        return matched != null && PlaybackManager.isSongFavorite(matched.songMid)
     }
 
     private fun resolveFullPlaylistIfSubset(
@@ -889,6 +982,7 @@ class QQMusicCommandDispatcher(
 
     companion object {
         private const val TAG = "MelodistQQMusicDispatcher"
+        private const val SONG_LIST_PAGE_SIZE = 100
         private const val MAX_BINDER_SONG_LIST_BYTES = 256 * 1024
     }
 }

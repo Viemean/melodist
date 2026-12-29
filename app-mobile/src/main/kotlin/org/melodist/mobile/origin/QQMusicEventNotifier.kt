@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.melodist.data.AppSettingsManager
@@ -125,6 +126,21 @@ class QQMusicEventNotifier(
                     }
                 dispatchSystemEvent(QQMusicDataConverter.EVENT_FAVORITE_STATE_CHANGED, favBundle)
             }
+        }
+
+        scope.launch {
+            PlaybackManager.playlist
+                .map { list -> list.size to list.map { it.songMid } }
+                .distinctUntilChanged()
+                .drop(1)
+                .collectLatest { (size, _) ->
+                    val listBundle =
+                        Bundle().apply {
+                            putInt("code", 0)
+                            putInt("playListSize", size)
+                        }
+                    dispatchSystemEvent(QQMusicDataConverter.EVENT_PLAY_LIST_CHANGED, listBundle)
+                }
         }
 
         notifyVivoWidgetInit()
