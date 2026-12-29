@@ -30,9 +30,9 @@ class PlaybackLyricsCoordinator(
 
     fun loadLyricsForSong(song: Song) {
         lyricLoadJob?.cancel()
-        val cached = LyricCacheManager.getLyrics(song.songMid)
-        if (cached != null && cached.isNotEmpty()) {
-            onLyricsUpdated(cached)
+        val memoryCached = LyricCacheManager.getMemoryCachedLyrics(song.songMid)
+        if (memoryCached != null && memoryCached.isNotEmpty()) {
+            onLyricsUpdated(memoryCached)
         } else {
             onLyricsUpdated(emptyList())
         }
@@ -42,6 +42,12 @@ class PlaybackLyricsCoordinator(
         lyricLoadJob =
             scope.launch(Dispatchers.IO) {
                 try {
+                    if (memoryCached.isNullOrEmpty()) {
+                        val diskCached = LyricCacheManager.getLyrics(song.songMid)
+                        if (!diskCached.isNullOrEmpty()) {
+                            deliverLyricsIfCurrent(song, diskCached)
+                        }
+                    }
                     if (song.songMid.startsWith("webdav_")) {
                         val lrcText = WebDavManager.getSongLyrics(song)
                         val baseLyrics =

@@ -40,6 +40,7 @@ class PlaybackService : MediaSessionService() {
     private var cachedSessionCompat: androidx.media3.session.legacy.MediaSessionCompat? = null
     private var lastGuardRestoreKey: String? = null
     private var lastGuardRestoreElapsedMs: Long = 0L
+    private var lastLegacyMetadataKey: String? = null
 
     private val usbReceiver =
         object : android.content.BroadcastReceiver() {
@@ -168,6 +169,7 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        PlaybackManager.isPlaybackServiceRunning = true
         setupNotificationChannel()
 
         val powerManager = getSystemService(android.content.Context.POWER_SERVICE) as? android.os.PowerManager
@@ -387,6 +389,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        PlaybackManager.isPlaybackServiceRunning = false
+        lastLegacyMetadataKey = null
         try {
             unregisterReceiver(usbReceiver)
         } catch (_: Exception) {
@@ -412,20 +416,30 @@ class PlaybackService : MediaSessionService() {
     private fun syncLegacyMediaMetadata(
         song: org.melodist.model.Song,
         lyrics: List<org.melodist.model.LyricLine>,
+        force: Boolean = false,
     ) {
         val session = mediaSession ?: return
         try {
             val sessionCompat = getSessionCompat(session) ?: return
             val fwkSession = sessionCompat.mediaSession as? android.media.session.MediaSession ?: return
             ensureLegacyMetadataGuard(fwkSession)
+            val duration =
+                PlaybackManager.durationMs.value.takeIf { it > 0 }
+                    ?: (if (song.durationSeconds > 0) song.durationSeconds * 1000L else 0L)
+            val extras = PlaybackMediaItemFactory.extraMetadataProvider?.invoke(song, lyrics)
+            val hasLyricInfo = extras?.containsKey("lyricInfo") == true
+            val lyricInfoHash = extras?.getString("lyricInfo")?.hashCode() ?: 0
+            val metadataKey =
+                "${song.songMid}|${song.name}|${song.singer}|${song.album}|$duration|${lyrics.size}|$hasLyricInfo|$lyricInfoHash"
+            if (!force && metadataKey == lastLegacyMetadataKey) {
+                return
+            }
+
             val builder = android.media.MediaMetadata.Builder()
             builder.putString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID, song.songMid)
             builder.putString(android.media.MediaMetadata.METADATA_KEY_TITLE, song.name)
             builder.putString(android.media.MediaMetadata.METADATA_KEY_ARTIST, song.singer)
             builder.putString(android.media.MediaMetadata.METADATA_KEY_ALBUM, song.album)
-            val duration =
-                PlaybackManager.durationMs.value.takeIf { it > 0 }
-                    ?: (if (song.durationSeconds > 0) song.durationSeconds * 1000L else 0L)
             if (duration > 0) {
                 builder.putLong(android.media.MediaMetadata.METADATA_KEY_DURATION, duration)
             }
@@ -439,8 +453,6 @@ class PlaybackService : MediaSessionService() {
                     builder.putBitmap(android.media.MediaMetadata.METADATA_KEY_ART, existingArt)
                 }
             }
-            val extras = PlaybackMediaItemFactory.extraMetadataProvider?.invoke(song, lyrics)
-            val hasLyricInfo = extras?.containsKey("lyricInfo") == true
             if (extras != null && !extras.isEmpty) {
                 for (key in extras.keySet()) {
                     @Suppress("DEPRECATION")
@@ -465,6 +477,7 @@ class PlaybackService : MediaSessionService() {
                 }
             }
             fwkSession.setMetadata(builder.build())
+            lastLegacyMetadataKey = metadataKey
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w("PlaybackService", "Failed to sync legacy MediaMetadata: $e")
@@ -501,7 +514,7 @@ class PlaybackService : MediaSessionService() {
                     serviceScope.launch {
                         val latestSong = PlaybackManager.currentSong.value ?: return@launch
                         if (latestSong.songMid == currentSong.songMid) {
-                            syncLegacyMediaMetadata(latestSong, PlaybackManager.lyrics.value)
+                            syncLegacyMediaMetadata(latestSong, PlaybackManager.lyrics.value, force = true)
                         }
                     }
                 }

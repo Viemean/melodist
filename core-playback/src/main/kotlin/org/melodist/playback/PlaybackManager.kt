@@ -703,6 +703,9 @@ object PlaybackManager {
         legacyMetadataSyncCallback?.invoke(song, _lyrics.value)
     }
 
+    @Volatile
+    internal var isPlaybackServiceRunning: Boolean = false
+
     /**
      * 启动后台播放服务。
      *
@@ -713,6 +716,7 @@ object PlaybackManager {
         context: Context,
         foreground: Boolean = false,
     ) {
+        if (!foreground && isPlaybackServiceRunning) return
         try {
             val intent = Intent(context.applicationContext, PlaybackService::class.java)
             if (foreground) {
@@ -955,7 +959,7 @@ object PlaybackManager {
         if (restored.currentSong != null) {
             _currentSong.value = restored.currentSong
             _currentTier.value = restored.currentSong.currentTier
-            val cached = LyricCacheManager.getLyrics(restored.currentSong.songMid).orEmpty()
+            val cached = LyricCacheManager.getMemoryCachedLyrics(restored.currentSong.songMid).orEmpty()
             _lyrics.value = cached
             loadLyricsForSong(restored.currentSong)
         }
@@ -1177,6 +1181,35 @@ object PlaybackManager {
      * @param seekToMs 起播起始跳转时间戳（毫秒），默认 0L
      * @param isQueueAdvance 是否由队列自动切歌触发
      */
+    private fun resolveValidatedCoverUrl(song: Song): String {
+        val coverFile =
+            if (song.coverUrl.startsWith("file://")) {
+                java.io.File(song.coverUrl.removePrefix("file://").substringBefore('?'))
+            } else {
+                null
+            }
+        val isCoverInvalid = coverFile != null && (!coverFile.exists() || coverFile.length() == 0L)
+        if (song.coverUrl.isBlank() || isCoverInvalid) {
+            if (song.songMid.startsWith("webdav_")) {
+                val server =
+                    org.melodist.data.WebDavManager
+                        .getActiveServer()
+                val relativeHref = song.mediaMid.ifBlank { song.localFilePath ?: "" }
+                return if (server != null && relativeHref.isNotBlank()) {
+                    org.melodist.data.WebDavManager
+                        .getSongCoverPath(server.id, relativeHref)
+                        .orEmpty()
+                } else {
+                    ""
+                }
+            }
+            if (isCoverInvalid) {
+                return ""
+            }
+        }
+        return song.coverUrl
+    }
+
     fun playSong(
         song: Song,
         forceTier: AudioQualityTier? = null,
@@ -1248,40 +1281,13 @@ object PlaybackManager {
             }
         }
 
-        var effectiveSong = song
-        val coverFile =
-            if (effectiveSong.coverUrl.startsWith("file://")) {
-                java.io.File(effectiveSong.coverUrl.removePrefix("file://").substringBefore('?'))
-            } else {
-                null
-            }
-        val isCoverInvalid = coverFile != null && (!coverFile.exists() || coverFile.length() == 0L)
-        if (effectiveSong.coverUrl.isBlank() || isCoverInvalid) {
-            if (effectiveSong.songMid.startsWith("webdav_")) {
-                val server =
-                    org.melodist.data.WebDavManager
-                        .getActiveServer()
-                val relativeHref = effectiveSong.mediaMid.ifBlank { effectiveSong.localFilePath ?: "" }
-                if (server != null && relativeHref.isNotBlank()) {
-                    val cachedCover =
-                        org.melodist.data.WebDavManager
-                            .getSongCoverPath(server.id, relativeHref)
-                    effectiveSong = effectiveSong.copy(coverUrl = cachedCover.orEmpty())
-                } else {
-                    effectiveSong = effectiveSong.copy(coverUrl = "")
-                }
-            } else if (isCoverInvalid) {
-                effectiveSong = effectiveSong.copy(coverUrl = "")
-            }
-        }
+        val effectiveSong = song
 
         _currentSong.value = effectiveSong
         _currentPositionMs.value = seekToMs
         _bufferedPositionMs.value = seekToMs
         _durationMs.value = policyCoordinator.resolveDurationMs(effectiveSong)
 
-        val initialLyrics = LyricCacheManager.getLyrics(effectiveSong.songMid).orEmpty()
-        _lyrics.value = initialLyrics
         loadLyricsForSong(effectiveSong)
         prefetchAdjacentCoversAndMetadata()
 
@@ -1315,8 +1321,8 @@ object PlaybackManager {
                 null
             } else {
                 completedDownloadTier
-                    ?: MediaCacheManager.findHigherOrEqualStereoCachedTier(effectiveSong.songMid, targetTierInit)
-                    ?: if (MediaCacheManager.isSongTierCached(effectiveSong.songMid, targetTierInit)) targetTierInit else null
+                    ?: MediaCacheManager.findMemoryCachedHigherOrEqualStereoTier(effectiveSong.songMid, targetTierInit)
+                    ?: if (MediaCacheManager.getCachedSongTier(effectiveSong.songMid) == targetTierInit) targetTierInit else null
             }
         val isDirectCachedInit =
             !shouldBypassCache &&
@@ -1333,7 +1339,6 @@ object PlaybackManager {
             (policyTier ?: initialCachedTier)?.let { _currentTier.value = it }
         }
 
-        updateCurrentMediaMetadata(effectiveSong)
         statePersistenceScope.launch {
             org.melodist.data.RecentPlaybackManager
                 .recordSong(effectiveSong)
@@ -1386,30 +1391,31 @@ object PlaybackManager {
 
                 val resolveTargetDeferred =
                     async(Dispatchers.IO) {
-                        PlaybackMediaLoader.resolveTarget(
-                            context = ctx,
-                            song = song,
-                            targetTier = resolvedTargetTier,
-                            apiService = apiService,
-                            isSongFavorite = { isSongFavorite(it) },
-                            metadataBuilder = { buildMediaMetadata(it) },
-                            prefetchedUrlInfo = if (forceTier == null && !bypassPrefetch) preloadCoordinator.prefetchedUrlInfo else null,
-                            forceTrial = isForceTrial,
-                        )
+                        val sanitizedCoverUrl = resolveValidatedCoverUrl(song)
+                        val resolvedSong =
+                            if (sanitizedCoverUrl != song.coverUrl) {
+                                song.copy(coverUrl = sanitizedCoverUrl)
+                            } else {
+                                song
+                            }
+                        resolvedSong to
+                            PlaybackMediaLoader.resolveTarget(
+                                context = ctx,
+                                song = resolvedSong,
+                                targetTier = resolvedTargetTier,
+                                apiService = apiService,
+                                isSongFavorite = { isSongFavorite(it) },
+                                metadataBuilder = { buildMediaMetadata(it) },
+                                prefetchedUrlInfo = if (forceTier == null && !bypassPrefetch) preloadCoordinator.prefetchedUrlInfo else null,
+                                forceTrial = isForceTrial,
+                            )
                     }
 
-                if (player.isPlaying && player.volume > 0f) {
-                    val initialVol = player.volume
-                    player.volume = initialVol * 0.4f
-                    delay(12L)
-                    player.volume = 0f
-                    delay(8L)
+                val (resolvedSong, target) = resolveTargetDeferred.await()
+                if (resolvedSong.coverUrl != song.coverUrl && _currentSong.value?.songMid == song.songMid) {
+                    _currentSong.value = _currentSong.value?.copy(coverUrl = resolvedSong.coverUrl)
                 }
-                player.stop()
-                player.clearMediaItems()
-
-                val target = resolveTargetDeferred.await()
-                updateLoudnessGain(song)
+                updateLoudnessGain(resolvedSong)
 
                 PlaybackPlayerBinder.bindAndPlay(
                     player = player,

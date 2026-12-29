@@ -639,6 +639,26 @@ object MediaCacheManager : MediaCacheExporter {
     }
 
     /**
+     * 仅基于内存缓存索引检查本地是否已记录相同或更高等级的立体声完整缓存，不访问 SimpleCache 锁，适合主线程快速预判。
+     */
+    fun findMemoryCachedHigherOrEqualStereoTier(
+        songMid: String,
+        targetTier: org.melodist.model.AudioQualityTier,
+    ): org.melodist.model.AudioQualityTier? {
+        if (songMid.isBlank()) return null
+        val targetStereoRank =
+            org.melodist.model.AudioQualityTier
+                .getStereoRank(targetTier)
+        if (targetStereoRank <= 0) return null
+
+        val recordedTier = cachedSongTiers[songMid] ?: return null
+        val cachedStereoRank =
+            org.melodist.model.AudioQualityTier
+                .getStereoRank(recordedTier)
+        return if (cachedStereoRank >= targetStereoRank) recordedTier else null
+    }
+
+    /**
      * 检查本地是否已经完整缓存了相同或更高等级的立体声音质。
      * 若存在且 100% 完整落盘，返回本地已缓存的最佳音质级别，业务层可直接免流复用本地数据起播。
      */

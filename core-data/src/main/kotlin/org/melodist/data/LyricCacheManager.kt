@@ -126,6 +126,17 @@ object LyricCacheManager {
     }
 
     /**
+     * 仅从内存缓存获取指定歌曲的歌词，不触发任何磁盘读取或 JSON 反序列化，适合主线程快速路径。
+     *
+     * @param songMid 歌曲唯一标识符
+     * @return 内存命中的歌词行列表；未命中返回 null
+     */
+    fun getMemoryCachedLyrics(songMid: String): List<LyricLine>? {
+        if (songMid.isBlank()) return null
+        return memoryCache[songMid]
+    }
+
+    /**
      * 获取指定歌曲的缓存歌词（内存缓存优先，未命中则同步从磁盘 JSON 文件读取并回填内存）。
      *
      * @param songMid 歌曲唯一标识符

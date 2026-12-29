@@ -218,7 +218,7 @@ object MelodistWidgetUpdater {
     private const val SHIFT_GREEN = 8
     private const val ARTWORK_CACHE_CAPACITY = 6
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
     private val originSyncDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val artworkCache =
         object : LinkedHashMap<String, CachedWidgetArtwork>(ARTWORK_CACHE_CAPACITY, 0.75f, true) {
@@ -468,15 +468,7 @@ object MelodistWidgetUpdater {
         val manager = AppWidgetManager.getInstance(appContext)
         val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
         val targetIds = appWidgetIds ?: manager.getAppWidgetIds(provider)
-        val hasOriginWidget =
-            if (appWidgetIds == null) {
-                isOriginWidgetInstalled(appContext).also {
-                    cachedOriginWidgetInstalled = it
-                    lastOriginWidgetCheckElapsedMs = SystemClock.elapsedRealtime()
-                }
-            } else {
-                isOriginWidgetInstalledCached(appContext)
-            }
+        val hasOriginWidget = isOriginWidgetInstalledCached(appContext)
         val now = SystemClock.elapsedRealtime()
         if (appWidgetIds == null) {
             cachedStandardWidgetPresent = targetIds.isNotEmpty()
