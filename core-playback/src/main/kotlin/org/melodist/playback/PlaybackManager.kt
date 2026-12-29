@@ -446,7 +446,9 @@ object PlaybackManager {
                         reloadAudioPipeline()
                     }
                 } else {
-                    pause()
+                    if (!remoteStateHolder.isRemoteActive.value) {
+                        pause()
+                    }
                     onUsbDeviceDisconnected()
                     updateUsbExclusiveRouting()
                     reloadAudioPipeline(forcePause = true)

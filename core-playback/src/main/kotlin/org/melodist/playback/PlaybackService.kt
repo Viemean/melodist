@@ -65,7 +65,9 @@ class PlaybackService : MediaSessionService() {
                                 activeDev != null &&
                                     (activeDev.deviceId == device.deviceId || activeDev.deviceName == device.deviceName)
                             if (isActiveUsbAudio) {
-                                PlaybackManager.pause()
+                                if (!PlaybackManager.isRemoteActive.value) {
+                                    PlaybackManager.pause()
+                                }
                                 usbAudio.onDeviceDetached(device)
                                 PlaybackManager.onUsbDeviceDisconnected()
                                 PlaybackManager.reloadAudioPipeline(forcePause = true)
@@ -98,12 +100,14 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     android.media.AudioManager.ACTION_AUDIO_BECOMING_NOISY -> {
-                        PlaybackManager.pause()
+                        if (!PlaybackManager.isRemoteActive.value) {
+                            PlaybackManager.pause()
+                        }
                     }
 
                     android.content.Intent.ACTION_HEADSET_PLUG -> {
                         val state = intent.getIntExtra("state", -1)
-                        if (state == 0) {
+                        if (state == 0 && !PlaybackManager.isRemoteActive.value) {
                             PlaybackManager.pause()
                         }
                     }
