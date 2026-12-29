@@ -8,6 +8,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.melodist.data.DailyRecommendCacheManager
+import org.melodist.data.LocalMusicManager
+import org.melodist.data.UserLibraryCacheManager
+import org.melodist.data.download.DownloadManager
 
 /**
  * 适配 OriginOS 原子随身听与系统控制中心 AIDL 协议的播放接口服务。
@@ -23,6 +28,14 @@ open class OriginQQMusicApiService : Service() {
     override fun onCreate() {
         super.onCreate()
         Log.i(TAG, "QQMusicApiService created")
+
+        val appCtx = applicationContext
+        UserLibraryCacheManager.init(appCtx)
+        DailyRecommendCacheManager.init(appCtx)
+        serviceScope.launch(Dispatchers.IO) {
+            LocalMusicManager.init(appCtx)
+            DownloadManager.init(appCtx)
+        }
 
         eventNotifier = QQMusicEventNotifier(this, serviceScope)
         commandDispatcher = QQMusicCommandDispatcher(this, serviceScope, eventNotifier)

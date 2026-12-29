@@ -106,6 +106,9 @@ object UserLibraryCacheManager {
     private val playlistMetadataMemoryCache = TimedLruCache<String, Playlist>(100, 24 * 60 * 60 * 1000L)
     private var isObservingUser = false
     private var periodicRefreshJob: Job? = null
+
+    @Volatile
+    private var favSongsDiskLoadJob: Job? = null
     private var favSongsCache = FavoriteSongsCache()
     private var favCategoriesCache = FavoriteCategoriesCache()
 
@@ -120,13 +123,14 @@ object UserLibraryCacheManager {
      * @param context 应用上下文对象
      */
     fun init(context: Context) {
+        if (cacheFile != null) return
         val appContext = context.applicationContext
         cacheFile = File(appContext.cacheDir, CACHE_FILE_NAME)
         favSongsCacheFile = File(appContext.cacheDir, FAV_SONGS_CACHE_FILE_NAME)
         favCategoriesCacheFile = File(appContext.cacheDir, FAV_CATEGORIES_CACHE_FILE_NAME)
         playlistCacheDir = File(appContext.cacheDir, "playlist_cache").apply { mkdirs() }
         loadFromDisk()
-        loadFavSongsFromDisk()
+        favSongsDiskLoadJob = loadFavSongsFromDisk()
         loadFavCategoriesFromDisk()
 
         if (!isObservingUser) {
@@ -189,7 +193,14 @@ object UserLibraryCacheManager {
         }
     }
 
-    private fun loadFavSongsFromDisk() {
+    /**
+     * 等待启动阶段的收藏歌曲磁盘缓存加载完成。
+     */
+    suspend fun ensureFavoriteSongsLoadedFromDisk() {
+        favSongsDiskLoadJob?.join()
+    }
+
+    private fun loadFavSongsFromDisk(): Job =
         scope.launch {
             try {
                 val file = favSongsCacheFile ?: return@launch
@@ -207,7 +218,6 @@ object UserLibraryCacheManager {
             }
             startPeriodicRefresh()
         }
-    }
 
     private fun saveToDisk(data: UserLibraryData) {
         scope.launch {

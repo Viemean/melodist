@@ -77,18 +77,30 @@ object DailyRecommendCacheManager {
     private var preloader: ((List<String>) -> Unit)? = null
     private var isObservingUser = false
 
+    @Volatile
+    private var diskLoadJob: kotlinx.coroutines.Job? = null
+
     fun init(
         context: Context,
         preloader: ((List<String>) -> Unit)? = null,
     ) {
+        if (preloader != null) {
+            this.preloader = preloader
+        }
+        if (cacheDirectory != null) {
+            if (preloader != null) {
+                triggerPreload(_recommendFlow.value.songs)
+            }
+            return
+        }
         val appContext = context.applicationContext
         val cDir = appContext.cacheDir
         cacheDirectory = cDir
-        this.preloader = preloader
-        scope.launch {
-            cleanupOldCacheFiles(getUtc8DateString())
-            loadFromDiskSync()
-        }
+        diskLoadJob =
+            scope.launch {
+                cleanupOldCacheFiles(getUtc8DateString())
+                loadFromDiskSync()
+            }
 
         if (!isObservingUser) {
             isObservingUser = true
@@ -221,10 +233,20 @@ object DailyRecommendCacheManager {
         return currentDay == cacheDay
     }
 
+    /**
+     * 等待启动阶段的每日推荐磁盘缓存加载完成。
+     */
+    suspend fun ensureLoadedFromDisk() {
+        diskLoadJob?.join()
+    }
+
     suspend fun loadRecommendSongs(
         apiService: MusicApiService,
         forceRefresh: Boolean = false,
     ): DailyRecommendData {
+        if (!forceRefresh) {
+            diskLoadJob?.join()
+        }
         val currentUin = if (UserSession.isLoggedIn) UserSession.profile.uin else ""
         val currentData = _recommendFlow.value
 
