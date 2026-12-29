@@ -320,7 +320,7 @@ object MelodistWidgetUpdater {
                 .collect {
                     lastWidgetLyricKey = null
                     lastWidgetProgressKey = null
-                    updateAllWidgets(appContext)
+                    updateAllWidgetsInternal(appContext)
                 }
         }
         scope.launch {
@@ -402,7 +402,7 @@ object MelodistWidgetUpdater {
                 }
 
                 if (idsToUpdate.isNotEmpty() && coverLoadJob?.isActive != true) {
-                    updateAllWidgets(appContext, idsToUpdate.toIntArray())
+                    updateAllWidgetsInternal(appContext, idsToUpdate.toIntArray())
                 }
             }.collect {}
         }
@@ -465,6 +465,16 @@ object MelodistWidgetUpdater {
         appWidgetIds: IntArray? = null,
     ) {
         val appContext = context.applicationContext
+        val idsCopy = appWidgetIds?.copyOf()
+        scope.launch {
+            updateAllWidgetsInternal(appContext, idsCopy)
+        }
+    }
+
+    private fun updateAllWidgetsInternal(
+        appContext: Context,
+        appWidgetIds: IntArray? = null,
+    ) {
         val manager = AppWidgetManager.getInstance(appContext)
         val provider = ComponentName(appContext, MelodistWidgetProvider::class.java)
         val targetIds = appWidgetIds ?: manager.getAppWidgetIds(provider)

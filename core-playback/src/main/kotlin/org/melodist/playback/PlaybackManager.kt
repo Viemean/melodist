@@ -1313,8 +1313,7 @@ object PlaybackManager {
         val targetTierInit = PlaybackSourceResolver.clampCodecSupportedTier(cellularTier, effectiveSong)
         val completedDownloadTier =
             org.melodist.data.download.DownloadManager
-                .getCompletedDownload(effectiveSong.songMid)
-                ?.second
+                .getCompletedDownloadTierInMemory(effectiveSong.songMid)
         val shouldBypassCache = policyCoordinator.shouldBypassCache(effectiveSong)
         val initialCachedTier =
             if (shouldBypassCache) {

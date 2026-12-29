@@ -49,7 +49,9 @@ object LyricCacheManager {
             dir.mkdirs()
         }
         lyricsDir = dir
-        loadOffsetMap(appCache)
+        scope.launch {
+            loadOffsetMap(appCache)
+        }
     }
 
     /**

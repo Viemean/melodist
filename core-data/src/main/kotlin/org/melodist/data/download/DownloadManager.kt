@@ -78,6 +78,7 @@ object DownloadManager {
     private var appContext: Context? = null
     private var prefs: SharedPreferences? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val persistenceDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val httpClient =
         OkHttpClient
             .Builder()
@@ -136,6 +137,14 @@ object DownloadManager {
     fun sanitizeCoverArt(rawBytes: ByteArray): ByteArray = DownloadMetadataEmbedder.sanitizeCoverArt(rawBytes)
 
     /**
+     * 基于内存记录查询曲目已完成的离线下载音质。
+     */
+    fun getCompletedDownloadTierInMemory(songMid: String): AudioQualityTier? {
+        if (songMid.isBlank()) return null
+        return _completedTasks.value.find { it.song.songMid == songMid && it.filePath.isNotBlank() }?.tier
+    }
+
+    /**
      * 根据歌曲唯一标识查询本地已完成的有效下载音频文件与对应音质。
      */
     fun getCompletedDownload(songMid: String): Pair<File, AudioQualityTier>? {
@@ -166,11 +175,17 @@ object DownloadManager {
     }
 
     private fun saveActiveTasks() {
-        DownloadStore.saveActiveTasks(prefs, _activeTasks.value)
+        val targetPrefs = prefs ?: return
+        scope.launch(persistenceDispatcher) {
+            DownloadStore.saveActiveTasks(targetPrefs, _activeTasks.value)
+        }
     }
 
     private fun saveCompletedTasks() {
-        DownloadStore.saveCompletedTasks(prefs, _completedTasks.value)
+        val targetPrefs = prefs ?: return
+        scope.launch(persistenceDispatcher) {
+            DownloadStore.saveCompletedTasks(targetPrefs, _completedTasks.value)
+        }
     }
 
     /**

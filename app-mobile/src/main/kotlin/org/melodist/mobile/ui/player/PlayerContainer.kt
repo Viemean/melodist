@@ -94,7 +94,6 @@ fun PlayerContainer(
     val currentSong by PlaybackManager.currentSong.collectAsState()
     val isPlaying by PlaybackManager.isPlaying.collectAsState()
     val loopMode by PlaybackManager.loopMode.collectAsState()
-    val lyrics by PlaybackManager.lyrics.collectAsState()
     val remotePrevSong by PlaybackManager.remotePrevSong.collectAsState()
     val remoteNextSong by PlaybackManager.remoteNextSong.collectAsState()
 
@@ -433,7 +432,6 @@ fun PlayerContainer(
                     song = currentSong,
                     isPlaying = isPlaying,
                     loopMode = loopMode,
-                    lyrics = lyrics,
                     isFullyExpanded = effectiveExpanded && isPanelAtRest && !isNavigatingOut,
                     onCollapse = { collapseNormally() },
                     onCollapseAndNavigate = { navigateAction -> collapseWithHorizontalExit(navigateAction) },

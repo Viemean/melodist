@@ -104,7 +104,6 @@ import org.melodist.mobile.ui.player.components.PlayerSongInfoSection
 import org.melodist.mobile.ui.theme.isAppInAmoledDark
 import org.melodist.mobile.ui.theme.isAppInDarkTheme
 import org.melodist.model.AudioQualityTier
-import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.playback.ListenTogetherManager
 import org.melodist.playback.PlaybackLoopMode
@@ -122,7 +121,6 @@ fun FullPlayerSheet(
     song: Song?,
     isPlaying: Boolean,
     loopMode: PlaybackLoopMode,
-    lyrics: List<LyricLine>,
     onCollapse: () -> Unit,
     modifier: Modifier = Modifier,
     onCollapseAndNavigate: ((() -> Unit) -> Unit)? = null,
@@ -139,6 +137,7 @@ fun FullPlayerSheet(
 ) {
     val context = LocalContext.current
     val navController = LocalAppNavigation.current
+    val lyrics by PlaybackManager.lyrics.collectAsState()
     val durationMs by PlaybackManager.durationMs.collectAsState()
     val playlist by PlaybackManager.playlist.collectAsState()
     val currentIndex by PlaybackManager.currentIndex.collectAsState()
