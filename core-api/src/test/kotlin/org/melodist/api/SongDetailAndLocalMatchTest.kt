@@ -157,4 +157,30 @@ class SongDetailAndLocalMatchTest {
         assertEquals("002eFUFm2XYZ7z", song.albumMid)
         assertEquals("l00131om505", song.mvVid)
     }
+
+    @Test
+    fun parseSongLabelIdsResponse_extractsRuleIdsAndPreservesEmptyLists() {
+        val sampleJson =
+            """
+            {
+              "req_0": {
+                "code": 0,
+                "data": {
+                  "retCode": 0,
+                  "msg": "success",
+                  "resultData": [
+                    { "mediaId": 718477, "totalNum": 1, "ruleIdList": [75] },
+                    { "mediaId": 200380820, "totalNum": 1, "ruleIdList": [19] },
+                    { "mediaId": 97773, "totalNum": 0, "ruleIdList": [] }
+                  ]
+                }
+              }
+            }
+            """.trimIndent()
+
+        val parsed = parseSongLabelIdsResponse(sampleJson)
+        assertEquals(listOf(75), parsed[718477L])
+        assertEquals(listOf(19), parsed[200380820L])
+        assertEquals(emptyList<Int>(), parsed[97773L])
+    }
 }

@@ -6,6 +6,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -125,4 +127,76 @@ internal fun parseSongCreditsResponse(respJson: String): SongCredits? {
         language = parseBasicContent("language"),
         companyName = parseBasicContent("company_name"),
     )
+}
+
+/**
+ * 批量获取歌曲情绪风格分类标签 ID 列表。
+ */
+suspend fun MusicApiService.getSongLabelIds(songIds: List<Long>): Map<Long, List<Int>> =
+    withContext(Dispatchers.IO) {
+        val validIds = songIds.filter { it > 0L }.distinct()
+        if (validIds.isEmpty()) return@withContext emptyMap()
+
+        val payload =
+            buildJsonObject {
+                put(
+                    "comm",
+                    buildJsonObject {
+                        put("ct", 11)
+                        put("cv", "13020508")
+                    },
+                )
+                put(
+                    "req_0",
+                    buildJsonObject {
+                        put("module", "quku.RulesContent.MediaRules")
+                        put("method", "GetMediaRules")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("bid", 31)
+                                put("mediaType", 0)
+                                put(
+                                    "mediaIdList",
+                                    buildJsonArray {
+                                        validIds.forEach { add(it) }
+                                    },
+                                )
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val respJson = postGateway(payload)
+            parseSongLabelIdsResponse(respJson)
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiSongDetail", "getSongLabelIds failed: ${e.message}")
+            emptyMap()
+        }
+    }
+
+internal fun parseSongLabelIdsResponse(respJson: String): Map<Long, List<Int>> {
+    val root = Json.parseToJsonElement(respJson).jsonObject
+    val req0 = root["req_0"]?.jsonObject ?: return emptyMap()
+    if ((req0["code"]?.jsonPrimitive?.intOrNull ?: -1) != 0) return emptyMap()
+
+    val data = req0["data"]?.jsonObject ?: return emptyMap()
+    if ((data["retCode"]?.jsonPrimitive?.intOrNull ?: -1) != 0) return emptyMap()
+
+    val resultData = data["resultData"] as? JsonArray ?: return emptyMap()
+    val result = LinkedHashMap<Long, List<Int>>(resultData.size)
+    for (elem in resultData) {
+        val obj = elem as? JsonObject ?: continue
+        val mediaId = obj["mediaId"]?.jsonPrimitive?.longOrNull ?: continue
+        if (mediaId <= 0L) continue
+        val ruleIds =
+            (obj["ruleIdList"] as? JsonArray)
+                ?.mapNotNull { it.jsonPrimitive.intOrNull }
+                .orEmpty()
+        result[mediaId] = ruleIds
+    }
+    return result
 }

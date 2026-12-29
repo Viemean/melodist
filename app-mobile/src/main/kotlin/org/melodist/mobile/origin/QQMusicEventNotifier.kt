@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import org.melodist.api.MusicApiService
+import org.melodist.api.getSongLabelIds
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.UserLibraryCacheManager
 import org.melodist.playback.PlaybackManager
@@ -26,6 +28,7 @@ class QQMusicEventNotifier(
 ) {
     private val callbackList = RemoteCallbackList<IQQMusicApiEventListener>()
     private val binderDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val apiService = MusicApiService()
 
     /**
      * 启动状态流监听与自动广播机制。
@@ -62,6 +65,32 @@ class QQMusicEventNotifier(
                         putString("song", songJson)
                     }
                 dispatchSystemEvent(QQMusicDataConverter.EVENT_PLAY_SONG_CHANGED, bundle)
+                if (song != null && song.songId > 0L && QQMusicDataConverter.getCachedSongLabels(song.songId) == null) {
+                    val missingIds =
+                        listOfNotNull(
+                            song.songId,
+                            PlaybackManager.getNextSong()?.songId,
+                            PlaybackManager.getPreviousSong()?.songId,
+                        ).filter { it > 0L && QQMusicDataConverter.getCachedSongLabels(it) == null }
+                            .distinct()
+                    if (missingIds.isNotEmpty()) {
+                        val fetched = apiService.getSongLabelIds(missingIds)
+                        if (fetched.isNotEmpty()) {
+                            QQMusicDataConverter.cacheSongLabels(fetched)
+                            if (PlaybackManager.currentSong.value?.songId == song.songId && !fetched[song.songId].isNullOrEmpty()) {
+                                val updatedJson = QQMusicDataConverter.buildSongJson(context, song)
+                                val updatedBundle =
+                                    Bundle().apply {
+                                        putInt("code", 0)
+                                        putString("data", updatedJson)
+                                        putString("playSong", updatedJson)
+                                        putString("song", updatedJson)
+                                    }
+                                dispatchSystemEvent(QQMusicDataConverter.EVENT_PLAY_SONG_CHANGED, updatedBundle)
+                            }
+                        }
+                    }
+                }
             }
         }
 

@@ -3,6 +3,7 @@ package org.melodist.mobile.origin
 import android.content.Context
 import android.net.Uri
 import android.os.Bundle
+import org.json.JSONArray
 import org.json.JSONObject
 import org.melodist.data.AppSettingsManager
 import org.melodist.data.LocalMusicManager
@@ -11,6 +12,7 @@ import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackLoopMode
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * QQ 音乐开放协议与内部数据模型的适配转换器。
@@ -43,6 +45,29 @@ object QQMusicDataConverter {
 
     @Volatile
     private var cachedLrcEntry: CachedLrcEntry? = null
+
+    private const val LABEL_CACHE_MAX_SIZE = 500
+    private val songLabelCache = ConcurrentHashMap<Long, List<Int>>()
+
+    /**
+     * 从内存缓存查询歌曲的情绪风格标签 ID 列表。
+     */
+    fun getCachedSongLabels(songId: Long): List<Int>? = if (songId > 0L) songLabelCache[songId] else null
+
+    /**
+     * 写入歌曲情绪风格标签缓存。
+     */
+    fun cacheSongLabels(labels: Map<Long, List<Int>>) {
+        if (labels.isEmpty()) return
+        if (songLabelCache.size + labels.size > LABEL_CACHE_MAX_SIZE) {
+            songLabelCache.clear()
+        }
+        songLabelCache.putAll(labels)
+        val cachedSongId = cachedSongEntry?.song?.songId
+        if (cachedSongId != null && labels.containsKey(cachedSongId)) {
+            cachedSongEntry = null
+        }
+    }
 
     /**
      * 解析歌曲唯一标识字符串。
@@ -144,6 +169,10 @@ object QQMusicDataConverter {
             put("coverUri", resolvedCover)
             put("singer", singerObj)
             put("album", albumObj)
+            val labels = getCachedSongLabels(song.songId)
+            if (!labels.isNullOrEmpty()) {
+                put("labelIdList", JSONArray(labels))
+            }
         }
     }
 
