@@ -21,9 +21,7 @@ object MobileCoverCacheResolver {
     }
 
     /**
-     * 莫奈取色候选链：
-     * - 500x500 缩略图：优先复用歌曲列表与抽屉已缓存的缩略图，避免重复网络请求并降低解码开销；
-     * - 1200x1200 播放器大图：若 500 图像未能解析则回退至播放器常规大图。
+     * 莫奈取色候选链：优先 500x500 缩略图，回退至 1200x1200 播放器大图。
      */
     fun resolvePaletteCandidates(song: Song?): List<String> {
         if (song == null) return emptyList()

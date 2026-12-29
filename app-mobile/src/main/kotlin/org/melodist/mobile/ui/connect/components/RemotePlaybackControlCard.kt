@@ -74,7 +74,7 @@ import kotlin.math.roundToInt
 import org.melodist.core.ui.R as CoreUiR
 
 /**
- * 远程控制主卡片组件（支持被控模式开关、多设备待命切换、Connect 远控与 DLNA 投屏控制器）
+ * 远程控制主卡片组件。
  */
 @Composable
 fun RemotePlaybackControlCard(

@@ -174,7 +174,7 @@ suspend fun MusicApiService.renamePlaylist(
 ): Pair<Boolean, String> = renamePlaylistInternal(dirId, newName, canRetryWithRenew = true)
 
 /**
- * 编辑自建歌单信息（支持按需组合修改名称、简介与封面图片 URL）。
+ * 编辑自建歌单信息。
  *
  * @param dirId 自建歌单目录 ID
  * @param newName 新歌单名称（null 表示不修改）
@@ -197,7 +197,7 @@ suspend fun MusicApiService.editPlaylist(
     )
 
 /**
- * 编辑自建歌单信息（支持按需组合修改名称、简介与封面图片 URL）。
+ * 编辑自建歌单信息。
  */
 suspend fun MusicApiService.editPlaylist(
     playlist: Playlist,

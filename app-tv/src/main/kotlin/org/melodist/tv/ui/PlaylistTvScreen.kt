@@ -984,7 +984,6 @@ fun PlaylistTvScreen(
         }
     }
 
-    // 首次进入歌单时，确保焦点准确落在左侧“播放全部”按钮上
     LaunchedEffect(isReturning) {
         if (!isReturning && screenMode == PlaylistScreenMode.List) {
             for (attempt in 0..9) {

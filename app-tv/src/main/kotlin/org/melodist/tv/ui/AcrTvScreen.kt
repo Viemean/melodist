@@ -747,7 +747,6 @@ private fun AcrListeningVisualCard(
                 .border(BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)), MelodistShapes.ButtonCorner),
         contentAlignment = Alignment.Center,
     ) {
-        // 声波脉冲环（独立子作用域收集 audioEnergy 并于 graphicsLayer 读取，避免驱动父级重组）
         AcrPulseRing(audioEnergyFlow = audioEnergyFlow)
 
         // 麦克风核心图标

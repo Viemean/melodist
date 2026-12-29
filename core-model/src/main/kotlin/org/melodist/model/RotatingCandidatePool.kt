@@ -41,10 +41,7 @@ object RotatingCandidatePool {
 }
 
 /**
- * 维持轮播卡片跨页面生命周期状态的通用队列持有者。
- *
- * 保证在源列表未发生实质变更时，不重置播放索引与乱序序列，
- * 避免因页面出栈/入栈重新组合引发的意外切歌跳动。
+ * 维持轮播卡片跨页面生命周期状态的通用队列持有者，在源列表未变更时保持播放索引与乱序序列不变。
  */
 class RotatingQueueState<T> {
     private var sourceList: List<T> = emptyList()

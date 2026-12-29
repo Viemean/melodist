@@ -422,7 +422,6 @@ fun NowPlayingHeroCard(
 
             Spacer(modifier = Modifier.width(28.dp))
 
-            // 封面展示（支持手机全面接管手势联动）
             TakeoverGestureCoverCarousel(
                 currentSong = song,
                 coverUrl = coverUrl,

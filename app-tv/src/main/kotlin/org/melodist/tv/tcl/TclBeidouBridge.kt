@@ -56,7 +56,6 @@ object TclBeidouBridge {
             buildBeidouExtras(song, lyrics)
         }
 
-        // 后台异步预解码本地封面并限制尺寸，避免主线程 I/O 与 Binder 事务超限
         scope.launch {
             PlaybackManager.currentSong
                 .map { song -> song?.let { it.songMid to it.coverUrl } }

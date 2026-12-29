@@ -102,7 +102,7 @@ private object RelationUserPickerCache {
 }
 
 /**
- * 好友 / 关注 / 粉丝选择底部弹窗（复用于消息中心发起私信与一起听发送邀请）。
+ * 好友 / 关注 / 粉丝选择底部弹窗。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

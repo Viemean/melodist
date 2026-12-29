@@ -113,7 +113,7 @@ import kotlin.math.absoluteValue
 import org.melodist.core.ui.R as CoreUiR
 
 /**
- * 评论区通用弹窗抽屉组件（支持歌曲、专辑、歌单）。
+ * 评论区通用弹窗抽屉组件。
  *
  * @param target 评论目标（歌曲/专辑/歌单）
  * @param onDismissRequest 关闭抽屉回调
@@ -498,7 +498,6 @@ fun SongCommentsBottomSheet(
                     .fillMaxHeight(0.92f)
                     .navigationBarsPadding(),
         ) {
-            // 顶栏：标题与评论数统计（无冗余关闭按钮，支持返回键与下拉关闭）
             Column(
                 modifier =
                     Modifier
@@ -871,7 +870,6 @@ fun SongCommentsBottomSheet(
         }
     }
 
-    // 评论配图全屏大图预览（复用 FullScreenImageViewer，支持手势缩放、规格信息与保存至相册）
     previewImageUrl?.let { imgUrl ->
         FullScreenImageViewer(
             imageUrl = imgUrl,
@@ -929,7 +927,7 @@ fun SongCommentsBottomSheet(
 }
 
 /**
- * 歌曲评论区通用弹窗抽屉组件（向下兼容重载）。
+ * 歌曲评论区通用弹窗抽屉组件。
  *
  * @param song 目标歌曲
  * @param onDismissRequest 关闭抽屉回调

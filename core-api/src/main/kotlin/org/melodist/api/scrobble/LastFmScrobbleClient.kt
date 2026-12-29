@@ -126,7 +126,7 @@ class LastFmScrobbleClient(
         }
 
         /**
-         * 提取主歌手名用于 Last.fm 单歌手字段（按 ` / `、`; ` 拆分，避免误拆 `AC/DC` 等无空格组合名）。
+         * 提取主歌手名用于 Last.fm 单歌手字段，按 ` / `、`; ` 与 `；` 拆分。
          */
         internal fun extractPrimaryArtist(artistName: String): String {
             val trimmed = artistName.trim()

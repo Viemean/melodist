@@ -889,7 +889,7 @@ object ListenTogetherManager {
     }
 
     /**
-     * 解析并还原一起听分享目标（支持识别落地页 URL、原始房间号以及短链接重定向）。
+     * 解析并还原一起听分享目标。
      *
      * @param rawText 用户输入的文本
      * @return Triple(showId, encUin, songId)
@@ -905,7 +905,7 @@ object ListenTogetherManager {
     }
 
     /**
-     * 拉取或刷新当前账号的历史一起听房间记录（支持内存 SWR 缓存）。
+     * 拉取或刷新当前账号的历史一起听房间记录。
      */
     suspend fun getHistory(
         reqNum: Int = 50,
@@ -999,7 +999,7 @@ object ListenTogetherManager {
      *
      * @param showId 房间唯一标识
      * @param partnerEncUin 对方加密 UIN
-     * @param force 是否强制拉取（用于首次同步或周期性对齐）
+     * @param force 是否强制拉取
      */
     private fun fetchSpaceStats(
         showId: String,

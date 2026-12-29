@@ -1081,7 +1081,7 @@ object WebDavManager {
         }
 
     /**
-     * 实时按需确保 WebDAV 歌曲具备原画高分辨率封面（本地已缓存直接返回，缺失时提取落盘）。
+     * 获取或按需提取 WebDAV 歌曲原画封面。
      *
      * @param song 目标歌曲实体
      * @return 原画封面的 `file://` URI 链接；提取失败或服务未连接返回 null

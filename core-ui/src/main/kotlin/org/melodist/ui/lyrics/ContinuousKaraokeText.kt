@@ -54,7 +54,7 @@ fun ContinuousKaraokeText(
 }
 
 /**
- * 跨端无状态平滑卡拉 OK 逐字歌词原子渲染组件（支持将进度读取延迟至 Draw 阶段，避免高频重组）。
+ * 跨端无状态平滑卡拉 OK 逐字歌词原子渲染组件，进度读取延迟至 Draw 阶段执行。
  */
 @Composable
 fun ContinuousKaraokeText(

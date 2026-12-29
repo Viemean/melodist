@@ -48,7 +48,7 @@ object SongSorter {
         }
 
     /**
-     * 获取歌曲在当前排序模式下的展示索引标识（用于快速滚动条指示气泡）。
+     * 获取歌曲在当前排序模式下的展示索引标识。
      */
     fun getInitial(
         song: Song,

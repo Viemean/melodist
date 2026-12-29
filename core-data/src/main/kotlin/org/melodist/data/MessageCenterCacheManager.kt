@@ -267,7 +267,7 @@ object MessageCenterCacheManager {
     }
 
     /**
-     * 刷新官方通知（自动合并官方通知与活动推送）。
+     * 刷新官方通知。
      */
     suspend fun refreshOfficialNotices(
         apiService: MusicApiService,

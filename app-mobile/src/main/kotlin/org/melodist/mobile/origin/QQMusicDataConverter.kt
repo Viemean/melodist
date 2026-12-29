@@ -114,7 +114,7 @@ object QQMusicDataConverter {
     }
 
     /**
-     * 将歌曲模型构建为协议 JSONObject（用于批量歌单构建，不污染单曲缓存）。
+     * 将歌曲模型构建为协议 JSONObject。
      */
     fun buildSongJsonObject(
         context: Context,

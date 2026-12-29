@@ -192,7 +192,6 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
             ),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 远程控制主卡片（支持被控模式、多设备待命切换与 DLNA 投屏控制器）
         item {
             RemotePlaybackControlCard(
                 connectionState = connectionState,

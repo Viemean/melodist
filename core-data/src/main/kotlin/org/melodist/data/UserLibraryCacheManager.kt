@@ -972,7 +972,7 @@ object UserLibraryCacheManager {
     }
 
     /**
-     * 加载指定歌单的完整歌曲列表（自动处理网络拉取与磁盘写入）。
+     * 加载指定歌单的完整歌曲列表。
      *
      * @param apiService 音乐 API 客户端服务实例
      * @param dirId 歌单本地目录标识 ID

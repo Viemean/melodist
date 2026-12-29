@@ -51,7 +51,7 @@ import kotlin.math.roundToInt
 import org.melodist.core.ui.R as CoreUiR
 
 /**
- * DLNA 投屏控制器面板（播放/暂停、进度、上下曲、可选音量与断开投屏；实际可用性视接收端设备支持而定）
+ * DLNA 投屏控制器面板。
  */
 @Composable
 fun RemoteDlnaControlSection(

@@ -59,7 +59,7 @@ object ScreenSaverManager {
     }
 
     /**
-     * 手动触发进入屏保（用于预览或即时休眠）
+     * 手动触发进入屏保。
      */
     fun triggerScreenSaver() {
         _isScreenSaverActive.value = true

@@ -258,7 +258,7 @@ class QQMusicEventNotifier(
     }
 
     /**
-     * 广播事件至所有已注册回调的客户端（在单线程 IO 调度器上串行执行，避免阻塞主线程或重入 beginBroadcast）。
+     * 在单线程 IO 调度器上串行广播事件至所有已注册回调的客户端。
      */
     fun dispatchSystemEvent(
         event: String,

@@ -186,7 +186,6 @@ fun HomeCoreTracksRow(
         }
     }
 
-    // 30 秒轮换定时器：仅在轨道可见时错峰逐张切换，避免同帧并发解码掉帧
     LaunchedEffect(isRowVisible, favSongs.size, dailySongs.size, radarSongs.size, millionSongs.size, playlistItems.size, albumItems.size) {
         if (!isRowVisible) return@LaunchedEffect
 

@@ -42,7 +42,7 @@ import kotlinx.coroutines.flow.map
 import org.melodist.playback.PlaybackManager
 
 /**
- * 仅在组件宿主处于 STARTED 及以上生命周期时收集当前播放进度，避免退后台后触发无效重组与无障碍语义树遍历。
+ * 仅在组件宿主处于 STARTED 及以上生命周期时收集当前播放进度。
  */
 @Composable
 internal fun rememberStartedPositionMs(bucketMs: Long = 0L): State<Long> {

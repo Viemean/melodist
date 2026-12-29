@@ -20,7 +20,7 @@ enum class MessageQuickEntryType(
 }
 
 /**
- * 消息中心 Tab 类型（用于 `music.musicMessageCenter.musicMessageCenterRead.GetMessage`）。
+ * 消息中心 Tab 类型。
  */
 enum class OfficialNoticeTab(
     val tabId: Int,
@@ -31,7 +31,7 @@ enum class OfficialNoticeTab(
 }
 
 /**
- * 消息中心用户信息（用于会话、私信及通知列表）。
+ * 消息中心用户信息。
  */
 @Serializable
 data class MessageUser(
@@ -133,7 +133,7 @@ data class PrivateMessageListPage(
 )
 
 /**
- * 通知中心消息条目（兼容官方通知/活动、评论/@我、赞与收藏）。
+ * 通知中心消息条目。
  */
 @Serializable
 data class NoticeMessageItem(

@@ -178,7 +178,7 @@ class ShuffleQueueManager(
     }
 
     /**
-     * 将指定原始索引的歌曲提升至当前指针后一位，确保下一首必然播放该曲目
+     * 将指定原始索引的歌曲提升至当前指针后一位。
      */
     @Synchronized
     fun promoteToNext(originalIndex: Int) {

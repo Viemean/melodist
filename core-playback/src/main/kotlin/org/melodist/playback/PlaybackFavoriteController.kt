@@ -164,7 +164,7 @@ class PlaybackFavoriteController(
     }
 
     /**
-     * 反转指定歌曲的当前收藏状态（自动拦截不支持收藏的本地与 WebDAV 曲目并提示用户）。
+     * 切换指定歌曲的收藏状态。
      *
      * @param song 目标歌曲实体
      * @param appContext 应用程序上下文，用于主线程弹出提示

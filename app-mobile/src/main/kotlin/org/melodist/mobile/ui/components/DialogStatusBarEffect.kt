@@ -8,8 +8,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 /**
- * 在横屏沉浸模式下，同步为 ModalBottomSheet 的独立 Dialog 窗口隐藏系统状态栏，
- * 避免弹窗打开时重新拉出状态栏导致底层界面高度跳变。
+ * 在横屏沉浸模式下，为 ModalBottomSheet 的独立 Dialog 窗口同步隐藏系统状态栏。
  */
 @Composable
 fun HideDialogStatusBarEffect(hideStatusBar: Boolean) {

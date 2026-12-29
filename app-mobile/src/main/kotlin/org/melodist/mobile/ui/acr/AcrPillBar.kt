@@ -186,14 +186,13 @@ private fun ListeningPillContent(
             modifier = Modifier.size(18.dp),
         )
 
-        // 识别计时文本隔离在独立子作用域收集，避免高频计时重组外层导航与胶囊
         ListeningElapsedText(
             elapsedSecondsFlow = elapsedSecondsFlow,
             fallbackElapsedSeconds = fallbackElapsedSeconds,
             modifier = Modifier.weight(1f),
         )
 
-        // 固定的取消识别按钮（独立事件拦截，不跟随高频动画重绘）
+        // 取消识别按钮
         Box(
             modifier =
                 Modifier

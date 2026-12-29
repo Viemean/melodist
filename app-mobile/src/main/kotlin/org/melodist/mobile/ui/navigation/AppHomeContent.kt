@@ -423,7 +423,6 @@ internal fun AppHomeContent(
                     }
                 }
 
-                // 一起听邀请结果卡片（复用首页顶部槽位，柔和垂直展开）
                 AnimatedVisibility(
                     visible = isListenTogetherPillActive && showListenTogetherCard,
                     enter =

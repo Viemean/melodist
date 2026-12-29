@@ -639,7 +639,7 @@ object MediaCacheManager : MediaCacheExporter {
     }
 
     /**
-     * 仅基于内存缓存索引检查本地是否已记录相同或更高等级的立体声完整缓存，不访问 SimpleCache 锁，适合主线程快速预判。
+     * 基于内存索引查询不低于目标等级的已缓存立体声音质。
      */
     fun findMemoryCachedHigherOrEqualStereoTier(
         songMid: String,

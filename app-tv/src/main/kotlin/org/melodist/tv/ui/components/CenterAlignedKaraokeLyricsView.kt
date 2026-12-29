@@ -63,7 +63,6 @@ fun CenterAlignedKaraokeLyricsView(
 
     val isUntimed = remember(lyrics) { lyrics.all { !it.isTimed } }
 
-    // 仅在活跃行索引变化时重组 LazyColumn，避免 50ms 播放进度更新引发整列重组风暴
     val initialIndex =
         remember(songMid, lyrics, isUntimed, lyricOffsetMs, isActive) {
             if (isUntimed) {

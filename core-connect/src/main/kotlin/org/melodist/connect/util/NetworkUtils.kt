@@ -54,7 +54,7 @@ object NetworkUtils {
     // 判断网络接口名是否属于虚拟/隧道接口
     internal fun isVirtualInterface(name: String): Boolean = VIRTUAL_INTERFACE_PATTERNS.any { name.lowercase().contains(it) }
 
-    // 计算 IP 地址的优先级得分（越高越优先推荐为本机地址）
+    // 计算 IP 地址优先级得分
     internal fun scoreIp(
         host: String,
         interfaceName: String,

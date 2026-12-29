@@ -124,14 +124,14 @@ class MobileConnectClient(
     }
 
     /**
-     * 清除所有端点的协议不匹配冷却状态（用于手动重试）。
+     * 清除所有端点的协议不匹配冷却状态。
      */
     fun clearAllProtocolCooldowns() {
         protocolMismatchCooldownUntilMs.clear()
     }
 
     /**
-     * 清除指定主机下的协议不匹配冷却状态（用于用户手动发起连接）。
+     * 清除指定主机下的协议不匹配冷却状态。
      */
     fun clearProtocolCooldownForHost(host: String) {
         val prefix = "$host:"
@@ -240,7 +240,7 @@ class MobileConnectClient(
     fun isDevicePaired(deviceId: String): Boolean = sessions[deviceId]?.connectionState is MobileConnectionState.Paired
 
     /**
-     * 向指定设备发送暂停指令（用于切换活跃设备时暂停旧设备）。
+     * 向指定设备发送暂停指令。
      */
     fun pauseDevice(deviceId: String) {
         val session = sessions[deviceId] ?: return

@@ -84,7 +84,7 @@ object AppUpdateDownloader {
     }
 
     /**
-     * 清理历史残余 APK 及临时文件，保留当前目标文件以便断点续传
+     * 清理历史残余 APK 及临时文件，保留当前目标文件。
      */
     fun clearOldApks(
         context: Context,
@@ -105,7 +105,7 @@ object AppUpdateDownloader {
     }
 
     /**
-     * 流式下载 APK 文件（支持 HTTP Range 断点续传与单调进度保护）
+     * 流式下载 APK 文件。
      */
     fun downloadApk(
         context: Context,
@@ -249,7 +249,6 @@ object AppUpdateDownloader {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
-                        // 保留已下载分片，便于下一轮重试或切换镜像续传
                         lastErrorMessage = e.message ?: "下载过程中发生异常"
                         if (tmpApk.exists() && tmpApk.length() == existingBytes) {
                             // 本次未推进任何字节，直接切换下一镜像节点

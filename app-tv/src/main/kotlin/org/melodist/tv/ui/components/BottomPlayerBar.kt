@@ -110,7 +110,6 @@ fun BottomPlayerBar(
                 .padding(horizontal = horizontalPadding, vertical = 14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // 通栏进度条（支持遥控器上键选中，选中后左右键每次快进/快退 15 秒）
         PlayerProgressBar(
             progressMsProvider = actualProgressProvider,
             durationMs = durationMs,

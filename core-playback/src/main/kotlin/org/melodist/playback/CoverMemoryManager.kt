@@ -37,8 +37,7 @@ object CoverMemoryManager {
     }
 
     /**
-     * 归一化封面缓存 key：去除查询参数与 CDN 分辨率标记（如 R500x500 / R1200x1200），
-     * 避免队列中保存的缩略图 URL 无法匹配播放器实际缓存的大图 key。
+     * 归一化封面缓存 key，去除查询参数与 CDN 分辨率标记。
      */
     private fun normalizeCoverKey(url: String): String {
         val clean = url.substringBefore('?')

@@ -17,8 +17,7 @@ import org.melodist.data.ThemeMode
 import org.melodist.mobile.ui.theme.MelodistMobileTheme
 
 /**
- * 运行在独立 `:web` 子进程中的应用内网页容器。
- * 退出页面后在空闲超时后自动终止子进程，避免 Chromium 运行时长期驻留主进程内存。
+ * 运行在独立 `:web` 子进程中的应用内网页容器，退出页面后空闲超时自动终止子进程。
  */
 class InAppWebViewActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

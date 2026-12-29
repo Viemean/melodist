@@ -333,7 +333,6 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    // ACR 识曲 ViewModel（由 ViewModelStore 托管生命周期，确保 onCleared 正确清理 viewModelScope）
     val acrViewModel: AcrMobileViewModel = viewModel()
     val acrUiState by acrViewModel.uiState.collectAsState()
     // 搜索状态持有者（跨详情页导航保留搜索关键词与滚动位置）

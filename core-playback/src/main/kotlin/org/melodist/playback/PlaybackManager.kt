@@ -744,7 +744,7 @@ object PlaybackManager {
      * 初始化播放管理器单例运行环境，绑定缓存配额提供者并恢复历史持久化状态。
      *
      * @param context 应用程序上下文
-     * @param deferEngineInit 为 true 时延后音频缓存、ExoPlayer 与 PlaybackService 初始化至首帧后，避免冷启动阻塞主线程
+     * @param deferEngineInit 为 true 时将音频缓存、ExoPlayer 与 PlaybackService 初始化延后至首帧后
      */
     fun init(
         context: Context,
@@ -1173,14 +1173,6 @@ object PlaybackManager {
         queueManager.clearPlaylist()
     }
 
-    /**
-     * 起播指定歌曲，支持从指定断点续播、本地/WebDAV/在线多源加载以及音质级联降级。
-     *
-     * @param song 目标曲目实体
-     * @param forceTier 强制指定的音质级别；为 null 时采用用户全局首选音质偏好
-     * @param seekToMs 起播起始跳转时间戳（毫秒），默认 0L
-     * @param isQueueAdvance 是否由队列自动切歌触发
-     */
     private fun resolveValidatedCoverUrl(song: Song): String {
         val coverFile =
             if (song.coverUrl.startsWith("file://")) {
@@ -1210,6 +1202,14 @@ object PlaybackManager {
         return song.coverUrl
     }
 
+    /**
+     * 起播指定歌曲，支持从指定断点续播、本地/WebDAV/在线多源加载以及音质级联降级。
+     *
+     * @param song 目标曲目实体
+     * @param forceTier 强制指定的音质级别；为 null 时采用用户全局首选音质偏好
+     * @param seekToMs 起播起始跳转时间戳（毫秒），默认 0L
+     * @param isQueueAdvance 是否由队列自动切歌触发
+     */
     fun playSong(
         song: Song,
         forceTier: AudioQualityTier? = null,
@@ -1568,7 +1568,7 @@ object PlaybackManager {
     }
 
     /**
-     * 播放自定义直链音频流（支持 WebDAV 或外部流式播放）。
+     * 播放自定义直链音频流。
      *
      * @param song 曲目元数据对象
      * @param streamUrl 音频媒体资源 URL
@@ -2067,12 +2067,12 @@ object PlaybackManager {
     }
 
     /**
-     * 获取上一首即将播放的歌曲（用于滑动预览），不推进播放状态
+     * 获取上一首即将播放的歌曲，不推进播放状态。
      */
     fun getPreviousSong(): Song? = queueManager.getPreviousSong(remoteStateHolder.isRemoteActive.value, remoteStateHolder.remotePrevSong.value)
 
     /**
-     * 获取下一首即将播放的歌曲（用于滑动预览），不推进播放状态
+     * 获取下一首即将播放的歌曲，不推进播放状态。
      */
     fun getNextSong(): Song? = queueManager.getNextSong(remoteStateHolder.isRemoteActive.value, remoteStateHolder.remoteNextSong.value)
 
@@ -2107,7 +2107,7 @@ object PlaybackManager {
     }
 
     /**
-     * 后台预加载相邻曲目（优先下一首）的原始封面图与歌曲信息。
+     * 后台预加载相邻曲目的原始封面图与歌曲信息。
      */
     fun prefetchAdjacentCoversAndMetadata() = preloadCoordinator.prefetchAdjacentCoversAndMetadata()
 

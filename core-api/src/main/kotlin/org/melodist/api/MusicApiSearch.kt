@@ -683,7 +683,7 @@ suspend fun MusicApiService.searchUsers(
     }
 
 /**
- * 通过 songMid 或 songId 获取单曲详情（用于音乐分享链接直达播放）。
+ * 通过 songMid 或 songId 获取单曲详情。
  */
 suspend fun MusicApiService.getSongDetail(
     songMid: String = "",

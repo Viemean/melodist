@@ -149,7 +149,7 @@ object LocalMusicManager {
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
 
     /**
-     * 初始化本地音乐管理器，同步加载持久化配置（避免冷启动空态或覆盖曲库），异步执行目录创建与封面修复。
+     * 初始化本地音乐管理器，同步加载持久化配置，异步执行目录创建与封面修复。
      *
      * @param context 应用程序上下文
      */
@@ -881,7 +881,7 @@ object LocalMusicManager {
     }
 
     /**
-     * 根据路径与文件名快速构造未入库的临时歌曲对象（用于文件夹浏览即点即播）。
+     * 根据路径与文件名构造未入库的临时歌曲对象。
      *
      * @param path 本地音频文件绝对路径
      * @param fileName 音频文件名
@@ -925,7 +925,7 @@ object LocalMusicManager {
     }
 
     /**
-     * 读取指定本地歌曲的歌词文本（优先尝试同名外挂 .lrc，不存在时读取文件头解析内嵌歌词）。
+     * 读取指定本地歌曲的歌词文本，优先读取同名外挂 .lrc，否则解析音频内嵌歌词。
      *
      * @param song 目标歌曲实体
      * @return 提取并解码的歌词文本字符串；无外挂且无内嵌歌词时返回 null
@@ -951,7 +951,6 @@ object LocalMusicManager {
                 }
             }
 
-            // 内嵌歌词提取（优先通过纯字节轻量解析 VorbisComment / ID3v2 USLT）
             try {
                 if (audioFile.length() > 64) {
                     val readLen = (audioFile.length()).coerceAtMost(512 * 1024L).toInt()

@@ -262,7 +262,6 @@ object DirectMessageNotifier {
         val profile = UserSession.profile
         val activeUin = profile.uin.ifBlank { profile.encryptedUin }
         if (activeUin.isBlank() || !UserSession.isLoggedIn) return
-        // 如果前台或播放轮询已经在运行，直接跳过，避免重复请求
         if (pollJob?.isActive == true) return
         ensureMarkersLoadedFromDisk(app, activeUin)
         pollOnce(activeUin)

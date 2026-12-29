@@ -133,7 +133,7 @@ suspend fun MusicApiService.getMvDetail(vid: String): MvDetail? =
     }
 
 /**
- * 按 songMid 兜底查询歌曲关联的 MV vid（用于未携带 mvVid 的缓存曲目）。
+ * 按 songMid 查询歌曲关联的 MV vid。
  */
 suspend fun MusicApiService.resolveSongMvVid(songMid: String): String =
     withContext(Dispatchers.IO) {

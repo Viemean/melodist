@@ -58,10 +58,8 @@ fun FeedRecommendRow(
         return
     }
 
-    // 轮换槽位控制：每槽位独立错峰轮换（6 轮完整轮播 36 首）
     val slotRotations = remember { mutableStateListOf(0, 0, 0, 0, 0, 0) }
 
-    // 仅在轨道可见时触发轮换，且逐张错峰 300ms 避免 6 张卡片同帧解码造成掉帧
     LaunchedEffect(isRowVisible, songs.size) {
         if (!isRowVisible || songs.size < 6) return@LaunchedEffect
         delay(15_000L)

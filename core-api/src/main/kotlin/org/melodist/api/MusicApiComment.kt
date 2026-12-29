@@ -12,7 +12,7 @@ import org.melodist.model.SongComment
 import java.io.IOException
 
 /**
- * 通用评论区 API（支持歌曲、专辑、歌单）。
+ * 通用评论区 API。
  */
 suspend fun MusicApiService.getComments(
     target: CommentTarget,
@@ -934,7 +934,7 @@ suspend fun MusicApiService.praiseComment(
     }
 
 /**
- * 点赞或取消点赞评论（向下兼容重载）。
+ * 点赞或取消点赞评论。
  *
  * @param songId 歌曲数字 ID
  * @param commentId 目标评论 ID
@@ -1115,7 +1115,7 @@ suspend fun MusicApiService.deleteComment(
     }
 
 /**
- * 删除评论（向下兼容重载）。
+ * 删除评论。
  *
  * @param songId 歌曲数字 ID
  * @param commentId 待删除的评论 ID

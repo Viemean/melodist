@@ -488,7 +488,7 @@ class MusicApiService(
         }
 
     /**
-     * 安全地确保 MusicKey 有效，自动透传协程取消并记录日志
+     * 校验并刷新 MusicKey 有效性。
      */
     suspend fun ensureMusicKeySafe(forceRefresh: Boolean = false): Boolean =
         try {
