@@ -1219,6 +1219,26 @@ object PlaybackManager {
         queueManager.clearPlaylist()
     }
 
+    private data class PendingTrackEviction(
+        val songMid: String,
+        val playedMs: Long,
+        val durationMs: Long,
+        val tier: AudioQualityTier?,
+    )
+
+    private var pendingTrackEviction: PendingTrackEviction? = null
+
+    private fun flushPendingTrackEviction() {
+        val pending = pendingTrackEviction ?: return
+        pendingTrackEviction = null
+        MediaCacheManager.handleTrackSwitchEviction(
+            pending.songMid,
+            pending.playedMs,
+            pending.durationMs,
+            pending.tier,
+        )
+    }
+
     private fun resolveValidatedCoverUrl(song: Song): String {
         val coverFile =
             if (song.coverUrl.startsWith("file://")) {
@@ -1302,7 +1322,10 @@ object PlaybackManager {
         val prevTier = _currentTier.value
         val isSongSwitching = (prevSong == null || prevSong.songMid != song.songMid)
         if (isSongSwitching) {
-            MediaCacheManager.handleTrackSwitchEviction(prevSong?.songMid.orEmpty(), prevPos, prevDur, prevTier)
+            flushPendingTrackEviction()
+            if (prevSong != null && prevSong.songMid.isNotBlank()) {
+                pendingTrackEviction = PendingTrackEviction(prevSong.songMid, prevPos, prevDur, prevTier)
+            }
             _lyrics.value = emptyList()
             _isLoading.value = true
             _currentPositionMs.value = seekToMs
@@ -1320,8 +1343,7 @@ object PlaybackManager {
         exoPlayer?.let { player ->
             try {
                 player.volume = 0f
-                player.stop()
-                player.clearMediaItems()
+                player.pause()
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
             }
@@ -1354,6 +1376,7 @@ object PlaybackManager {
         if (playbackInterceptor?.onInterceptPlaySong(effectiveSong, forceTier, seekToMs) == true) {
             exoPlayer?.stop()
             exoPlayer?.clearMediaItems()
+            flushPendingTrackEviction()
             _currentTier.value = forceTier ?: _preferredTier.value
             _isPlaying.value = true
             _isLoading.value = false
@@ -1483,6 +1506,7 @@ object PlaybackManager {
                     isMuted = _isMuted.value,
                     targetVolume = targetVolume,
                     onPlaybackStarted = { actualTier, isCache, fraction ->
+                        flushPendingTrackEviction()
                         if (!remoteStateHolder.isRemoteActive.value) {
                             _currentTier.value = actualTier
                         }
@@ -1524,6 +1548,13 @@ object PlaybackManager {
                         }
                     },
                     onFailure = { msg, retry, isNetworkError ->
+                        try {
+                            player.stop()
+                            player.clearMediaItems()
+                        } catch (e: Exception) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                        }
+                        flushPendingTrackEviction()
                         if (isNetworkError) {
                             playerEventBridge.handleNetworkPlaybackFailure(msg)
                         } else {
@@ -1600,7 +1631,9 @@ object PlaybackManager {
         )
         if (!player.isPlaying) {
             if (playJob?.isActive == true) {
-                player.playWhenReady = true
+                if (!_isTransitioning.value) {
+                    player.playWhenReady = true
+                }
                 appContext?.let { startPlaybackService(it) }
             } else if (player.playbackState == androidx.media3.common.Player.STATE_IDLE && currSong != null) {
                 playSong(currSong, seekToMs = _currentPositionMs.value)

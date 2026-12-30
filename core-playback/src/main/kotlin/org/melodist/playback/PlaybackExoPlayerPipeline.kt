@@ -1,6 +1,7 @@
 package org.melodist.playback
 
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.media3.exoplayer.ExoPlayer
 import org.melodist.data.AppSettingsManager
@@ -17,6 +18,9 @@ class PlaybackExoPlayerPipeline(
 ) {
     @Volatile
     private var exoPlayer: ExoPlayer? = null
+
+    private var lastReloadElapsedMs: Long = 0L
+    private var lastReloadForcePause: Boolean = false
 
     val player: ExoPlayer?
         get() = exoPlayer
@@ -98,6 +102,12 @@ class PlaybackExoPlayerPipeline(
 
     fun reloadAudioPipeline(forcePause: Boolean = false) {
         val p = exoPlayer ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastReloadElapsedMs < RELOAD_DEBOUNCE_MS && lastReloadForcePause == forcePause) {
+            return
+        }
+        lastReloadElapsedMs = now
+        lastReloadForcePause = forcePause
         val pos = p.currentPosition
         val wasPlaying = !forcePause && p.playWhenReady
         if (!wasPlaying) {
@@ -123,5 +133,9 @@ class PlaybackExoPlayerPipeline(
     fun release() {
         exoPlayer?.release()
         exoPlayer = null
+    }
+
+    private companion object {
+        const val RELOAD_DEBOUNCE_MS = 300L
     }
 }
