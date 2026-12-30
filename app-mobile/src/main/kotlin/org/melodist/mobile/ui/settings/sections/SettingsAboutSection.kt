@@ -290,7 +290,7 @@ fun SettingsAboutSection(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "仅含设备与播放状态，不含账号或歌单，保存至下载目录",
+                        text = "仅含设备与播放状态，保存至下载目录",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
