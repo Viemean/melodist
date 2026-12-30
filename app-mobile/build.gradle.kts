@@ -44,20 +44,20 @@ android {
     }
 
     flavorDimensions += "channel"
-    val injectedAbi = providers.gradleProperty("android.injected.build.abi").orNull
-    val targetAbis =
-        injectedAbi
+    val injectedAbis =
+        providers
+            .gradleProperty("android.injected.build.abi")
+            .orNull
             ?.split(',')
             ?.map { it.trim() }
             ?.filter { it.isNotEmpty() }
             ?.takeIf { it.isNotEmpty() }
-            ?: listOf("arm64-v8a")
 
     productFlavors {
         create("standard") {
             dimension = "channel"
             ndk {
-                abiFilters += targetAbis
+                abiFilters += (injectedAbis ?: listOf("arm64-v8a", "x86_64"))
             }
         }
         create("originOs") {
@@ -65,7 +65,7 @@ android {
             applicationId = "com.tencent.qqmusic"
             versionName = "20.2.0.7"
             ndk {
-                abiFilters += targetAbis
+                abiFilters += (injectedAbis ?: listOf("arm64-v8a"))
             }
         }
     }
