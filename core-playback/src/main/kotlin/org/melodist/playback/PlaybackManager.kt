@@ -761,6 +761,7 @@ object PlaybackManager {
             org.melodist.data.AppSettingsManager.mediaQuotaProvider = { MediaCacheManager.activeCacheQuotaBytes }
             org.melodist.data.AppSettingsManager.cachedTrackCountProvider = { MediaCacheManager.getCachedKeyCount() }
             org.melodist.data.AppSettingsManager.mediaCacheClearAction = { MediaCacheManager.clearAllCache() }
+            registerDiagnosticSnapshot()
             DownloadManager.cacheExporter = MediaCacheManager
             LyricCacheManager.init(appCtx)
             LocalLyricAutoMatcher.init(appCtx)
@@ -779,6 +780,49 @@ object PlaybackManager {
             return
         }
         ensureEngineReady(appCtx)
+    }
+
+    private fun registerDiagnosticSnapshot() {
+        org.melodist.data.diag.DiagnosticLogHub.registerSnapshotProvider("PlaybackSnapshot") {
+            val song = _currentSong.value
+            val trackRef =
+                org.melodist.data.diag.DiagnosticSanitizer.summarizeTrackRef(
+                    songMid = song?.songMid,
+                    isLocal = song?.isLocal == true,
+                    isWebDav = song?.isWebDav == true,
+                    localFilePath = song?.localFilePath,
+                )
+            val analytics = playerPipeline.diagnosticAnalyticsListener
+            val queueSize = queueManager.playlist.value.size
+            val currentIdx = queueManager.currentIndex.value
+            val loopModeName = queueManager.loopMode.value.name
+            val radioMode = queueManager.isRadioMode.value
+            val remoteActive = remoteStateHolder.isRemoteActive.value
+            linkedMapOf(
+                "track" to trackRef,
+                "preferredTier" to _preferredTier.value.name,
+                "currentTier" to _currentTier.value.name,
+                "isPlaying" to _isPlaying.value.toString(),
+                "isLoading" to _isLoading.value.toString(),
+                "isTransitioning" to _isTransitioning.value.toString(),
+                "isSwitchingQuality" to _isSwitchingQuality.value.toString(),
+                "isFromCache" to _isCurrentTrackFromCache.value.toString(),
+                "positionMs" to _currentPositionMs.value.toString(),
+                "bufferedPositionMs" to _bufferedPositionMs.value.toString(),
+                "durationMs" to _durationMs.value.toString(),
+                "queueSize" to queueSize.toString(),
+                "currentIndex" to currentIdx.toString(),
+                "loopMode" to loopModeName,
+                "isRadioMode" to radioMode.toString(),
+                "isRemoteActive" to remoteActive.toString(),
+                "usbStreaming" to _usbBitPerfectStatus.value.isStreaming.toString(),
+                "lastDecoder" to analytics.lastAudioDecoderName.ifBlank { "none" },
+                "lastAudioFormat" to analytics.lastAudioFormatSummary.ifBlank { "none" },
+                "dolbySupported" to DeviceAudioCapability.isDolbySupported().toString(),
+                "dtsSupported" to DeviceAudioCapability.isDtsSupported().toString(),
+                "flacSupported" to DeviceAudioCapability.isTierSupported(AudioQualityTier.SQ).toString(),
+            )
+        }
     }
 
     private fun scheduleDeferredEngineInit(
@@ -1285,6 +1329,20 @@ object PlaybackManager {
 
         val effectiveSong = song
 
+        org.melodist.data.diag.DiagnosticLogHub.record(
+            category = "PLAYBACK",
+            event = "PLAY_SONG",
+            detail =
+                "track=${
+                    org.melodist.data.diag.DiagnosticSanitizer.summarizeTrackRef(
+                        songMid = effectiveSong.songMid,
+                        isLocal = effectiveSong.isLocal,
+                        isWebDav = effectiveSong.isWebDav,
+                        localFilePath = effectiveSong.localFilePath,
+                    )
+                } tier=${(forceTier ?: _preferredTier.value).name} seekMs=$seekToMs queueSize=${queueManager.playlist.value.size}",
+        )
+
         _currentSong.value = effectiveSong
         _currentPositionMs.value = seekToMs
         _bufferedPositionMs.value = seekToMs
@@ -1504,6 +1562,11 @@ object PlaybackManager {
         if (playbackInterceptor?.onInterceptPause() == true) return
         playerEventBridge.clearNetworkRecoveryState(preserveBufferingStall = true)
         val player = exoPlayer ?: return
+        org.melodist.data.diag.DiagnosticLogHub.record(
+            category = "PLAYBACK",
+            event = "PAUSE",
+            detail = "pos=${player.currentPosition} state=${player.playbackState}",
+        )
         player.pause()
         progressTracker.flushActivePlaybackSession(isPauseFlush = true)
         savePlaybackProgress(player.currentPosition.coerceAtLeast(0L))
@@ -1530,6 +1593,11 @@ object PlaybackManager {
             return
         }
         val player = exoPlayer ?: return
+        org.melodist.data.diag.DiagnosticLogHub.record(
+            category = "PLAYBACK",
+            event = "PLAY",
+            detail = "isPlaying=${player.isPlaying} state=${player.playbackState} pos=${player.currentPosition}",
+        )
         if (!player.isPlaying) {
             if (playJob?.isActive == true) {
                 player.playWhenReady = true
@@ -1666,6 +1734,11 @@ object PlaybackManager {
     fun seekTo(positionMs: Long) {
         if (playbackInterceptor?.onInterceptSeekTo(positionMs) == true) return
         ensureEngineReady()
+        org.melodist.data.diag.DiagnosticLogHub.record(
+            category = "PLAYBACK",
+            event = "SEEK_TO",
+            detail = "targetMs=$positionMs fromMs=${_currentPositionMs.value}",
+        )
         exoPlayer?.seekTo(positionMs)
         _currentPositionMs.value = positionMs
         savePlaybackProgress(positionMs)

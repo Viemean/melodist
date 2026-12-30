@@ -47,6 +47,35 @@ class MelodistMobileApp :
         }
         org.melodist.data.AppLifecycleManager
             .init(this)
+        org.melodist.data.diag.DiagnosticLogHub.configureAppMetadata(
+            linkedMapOf(
+                "appName" to "Melodist Mobile",
+                "versionName" to BuildConfig.MELODIST_VERSION_NAME,
+                "versionCode" to BuildConfig.VERSION_CODE.toString(),
+                "variant" to if (packageName == "com.tencent.qqmusic") "originOs" else "standard",
+                "debuggable" to BuildConfig.DEBUG.toString(),
+            ),
+        )
+        org.melodist.data.diag.DiagnosticLogHub.registerSnapshotProvider("Settings") {
+            val s = org.melodist.data.AppSettingsManager.settings.value
+            linkedMapOf(
+                "enableAudioPassthrough" to s.enableAudioPassthrough.toString(),
+                "enableUsbBitPerfect" to s.enableUsbBitPerfect.toString(),
+                "enableLoudnessNormalization" to s.enableLoudnessNormalization.toString(),
+                "enableLiveUpdateLyrics" to s.enableLiveUpdateLyrics.toString(),
+                "enableHyperSuperIsland" to s.enableHyperSuperIsland.toString(),
+                "enableWordByWordAnim" to s.enableWordByWordAnim.toString(),
+                "themeMode" to s.themeMode.name,
+                "amoledDark" to s.amoledDark.toString(),
+                "enableMcpServer" to s.enableMcpServer.toString(),
+            )
+        }
+        org.melodist.data.diag.MainThreadStallWatchdog.start()
+        appScope.launch {
+            org.melodist.data.AppLifecycleManager.isForeground.collect { isForeground ->
+                org.melodist.data.diag.MainThreadStallWatchdog.setForeground(isForeground)
+            }
+        }
         org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->
             org.melodist.data.cache.MemoryCacheRegistry
                 .trimMemory(level)

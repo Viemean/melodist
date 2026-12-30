@@ -3,8 +3,6 @@ package org.melodist.playback
 import android.content.Context
 import android.util.Log
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioSink
 import org.melodist.data.AppSettingsManager
 import org.melodist.playback.usb.UsbAudioRouter
 
@@ -23,24 +21,13 @@ class PlaybackExoPlayerPipeline(
     val player: ExoPlayer?
         get() = exoPlayer
 
-    private val analyticsListener =
-        object : AnalyticsListener {
-            override fun onAudioTrackInitialized(
-                eventTime: AnalyticsListener.EventTime,
-                audioTrackConfig: AudioSink.AudioTrackConfig,
-            ) {
-                Log.i(
-                    "MelodistPlayback",
-                    "AudioTrack initialized: rate=${audioTrackConfig.sampleRate}, enc=${audioTrackConfig.encoding}, ch=${audioTrackConfig.channelConfig}, offload=${audioTrackConfig.offload}",
-                )
-            }
-        }
+    internal val diagnosticAnalyticsListener = DiagnosticAnalyticsListener()
 
     fun buildExoPlayer(context: Context): ExoPlayer =
         PlaybackEngineFactory.buildExoPlayer(
             context = context,
             listener = playerListener,
-            analyticsListener = analyticsListener,
+            analyticsListener = diagnosticAnalyticsListener,
         )
 
     fun getOrCreatePlayer(context: Context): ExoPlayer =

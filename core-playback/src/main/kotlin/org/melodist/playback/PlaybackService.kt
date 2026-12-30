@@ -476,7 +476,16 @@ class PlaybackService : MediaSessionService() {
                     builder.putString("oplus.media.config", existingConfig)
                 }
             }
+            val startMs = android.os.SystemClock.elapsedRealtime()
             fwkSession.setMetadata(builder.build())
+            val costMs = android.os.SystemClock.elapsedRealtime() - startMs
+            if (costMs >= 16L) {
+                org.melodist.data.diag.DiagnosticLogHub.record(
+                    category = "BRIDGE",
+                    event = "LEGACY_METADATA_SLOW",
+                    detail = "costMs=$costMs lyricsSize=${lyrics.size} hasLyricInfo=$hasLyricInfo",
+                )
+            }
             lastLegacyMetadataKey = metadataKey
         } catch (e: Exception) {
             if (e is CancellationException) throw e

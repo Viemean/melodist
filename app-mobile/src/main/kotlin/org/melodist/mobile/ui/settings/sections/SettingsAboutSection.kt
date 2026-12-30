@@ -3,6 +3,8 @@ package org.melodist.mobile.ui.settings.sections
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import org.melodist.api.PlaybackCredentials
 import org.melodist.api.PlaybackCredentialsManager
+import org.melodist.data.diag.DiagnosticExportResult
+import org.melodist.data.diag.DiagnosticReportExporter
 import org.melodist.data.update.UpdateChecker
 import org.melodist.data.update.UpdateResult
 import org.melodist.mobile.BuildConfig
@@ -58,6 +62,26 @@ fun SettingsAboutSection(
     var isCheckingUpdate by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf<String?>(null) }
     var newVersionDialogResult by remember { mutableStateOf<UpdateResult.NewVersion?>(null) }
+    var isExportingDiag by remember { mutableStateOf(false) }
+
+    val diagExportFallbackLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("text/plain"),
+        ) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            coroutineScope.launch {
+                isExportingDiag = true
+                val bytes =
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            DiagnosticReportExporter.exportToOutputStream(context, out)
+                        } ?: -1
+                    }.getOrDefault(-1)
+                isExportingDiag = false
+                val msg = if (bytes > 0) "诊断日志已导出" else "导出诊断日志失败"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        }
 
     Column(modifier = modifier) {
         SettingsGroupTitle(title = "关于")
@@ -199,6 +223,82 @@ fun SettingsAboutSection(
                             } else {
                                 MaterialTheme.colorScheme.onSurfaceVariant
                             },
+                    )
+                } else {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_right),
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(enabled = !isExportingDiag) {
+                            isExportingDiag = true
+                            coroutineScope.launch {
+                                val result =
+                                    DiagnosticReportExporter.exportToDownloads(
+                                        context = context,
+                                        appName = "Melodist",
+                                        versionName = BuildConfig.MELODIST_VERSION_NAME,
+                                    )
+                                isExportingDiag = false
+                                when (result) {
+                                    is DiagnosticExportResult.SavedToDownloads -> {
+                                        Toast
+                                            .makeText(
+                                                context,
+                                                "已导出至 ${result.displayPath}",
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                    }
+
+                                    is DiagnosticExportResult.RequiresDocumentPicker -> {
+                                        diagExportFallbackLauncher.launch(result.suggestedFileName)
+                                    }
+
+                                    is DiagnosticExportResult.Failure -> {
+                                        Toast
+                                            .makeText(
+                                                context,
+                                                "导出失败: ${result.message}",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                    }
+                                }
+                            }
+                        }.padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_download),
+                    contentDescription = "导出诊断日志",
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(24.dp),
+                )
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "导出诊断日志",
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "仅含设备与播放状态，不含账号或歌单，保存至下载目录",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (isExportingDiag) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp,
                     )
                 } else {
                     Icon(
