@@ -1,26 +1,50 @@
 # Melodist
 
-简单的音乐播放器
+简洁的第三方 QQ音乐播放器，支持 Android 8.0+ 与 Android TV 8.0+（API 26+）。
 
-- 支持 Android 8.0+ 与 Android TV 8.0+ (API 26+)
-  - 标准版：支持 `arm64-v8a`
-  - OriginOS：支持 `arm64-v8a`（通过伪装包名支持 OriginOS 与 ColorOS 媒体控制中心）
-  - originos-widget：OriginOS 桌面原子组件，需要打开关联启动权限，否则被系统杀死或者冻结后无法响应歌曲信息
-  - Android TV：支持 `arm64-v8a`、`armeabi-v7a`
-  - Android TV (qqtv)：支持 `arm64-v8a`、`armeabi-v7a`（通过伪装 QQ 音乐 TV 包名以通过系统白名单，支持部分厂商桌面音乐卡片与语音点播功能，小T助手 6.20 测试通过）
-- 杜比需要手机或TV支持对应的解码器才会显示。DTS仅在TV可用
+- 支持版本
+  - **Android 手机端**
+    - 标准版（`mobile`）：`arm64-v8a`、`x86_64`
+    - 伪装版（`mobile-originos`）：`arm64-v8a`（伪装 QQ音乐包名 `com.tencent.qqmusic`，以适配 OriginOS 与 ColorOS 灵动岛）
+    - 组件（`originos-widget`）：OriginOS 负一屏原子组件，需开启关联启动权限，否则被系统杀死或冻结后无法响应歌曲信息
+  - **Android TV 端**
+    - 标准版（`tv`）：`arm64-v8a`、`armeabi-v7a`
+    - 伪装版（`qqtv`）：`arm64-v8a`、`armeabi-v7a`（伪装 QQ音乐 TV 包名 `com.tencent.qqmusictv` 以通过系统白名单，支持部分厂商桌面音乐卡片与语音点播；目前支持 TCL、雷鸟电视上的小 T 助手，6.20 测试通过，新版本可能存在问题）
+- 功能与说明
+  - 支持在线播放、本地音乐与 WebDAV，可选 Last.fm 听歌记录同步（需自备 API Key）
+  - 手机端支持 HyperOS 3 超级岛歌词（需 Shizuku 授权）
+  - 杜比需设备支持 `audio/eac3-joc`（E-AC-3 JOC）或 `audio/ac4`（AC-4）解码器或直通输出才会显示
+  - DTS:X 仅在 Android TV 可用，需设备支持 `audio/vnd.dts`、`audio/vnd.dts.hd` 或 `audio/vnd.dts.uhd` 解码器
 
 ## 屏幕截图
 
+### Android 手机端
+
 | 主页 | 播放界面 |
 | :---: | :---: |
-| <img src="docs/screenshots/home.jpg" width="320" alt="主页" /> | <img src="docs/screenshots/player.jpg" width="320" alt="播放界面" /> |
+| <img src="docs/screenshots/home.jpg" width="420" alt="手机端主页" /> | <img src="docs/screenshots/player.jpg" width="420" alt="手机端播放界面" /> |
+
+### OriginOS 原子组件与灵动岛
+
+| 负一屏原子组件 | 桌面原子组件与灵动岛 |
+| :---: | :---: |
+| <img src="docs/screenshots/originos_widget.jpg" width="420" alt="OriginOS 负一屏原子组件" /> | <img src="docs/screenshots/originos_desktop_island.jpg" width="420" alt="OriginOS 桌面原子组件与灵动岛" /> |
+
+### Android TV 端
+
+| 主页 |
+| :---: |
+| <img src="docs/screenshots/tv_home.jpg" width="840" alt="TV 端主页" /> |
+
+| 播放界面 |
+| :---: |
+| <img src="docs/screenshots/tv_player.jpg" width="840" alt="TV 端播放界面" /> |
 
 ## 免责声明
 
-1. 本项目仅供个人学习研究、Android TV 大屏交互体验探索使用，严禁用于任何商业目的或非法牟利。
-2. 本应用自身不提供、不存储任何音视频媒体资源。在线播放与检索服务均通过公开网络接口、用户自建 WebDAV 或本地存储提供，相关媒体资源的知识产权归原作者或版权方所有。
-3. 用户使用本软件所产生的版权争议由使用者自行承担，开发者不对因使用本软件造成的任何直接或间接后果承担法律责任。
+1. 本项目为非官方客户端，与腾讯及 QQ音乐无关联，仅供个人学习研究与技术交流，严禁用于商业用途。
+2. 本应用不提供或存储任何音视频资源，相关内容来自公开网络接口、用户自建 WebDAV 或本地存储，版权归各自权利人所有。
+3. 使用本项目产生的版权及其他争议由使用者自行承担。
 
 ## 开源协议
 
