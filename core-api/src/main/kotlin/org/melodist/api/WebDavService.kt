@@ -60,11 +60,15 @@ class WebDavService {
             return out.toString(Charsets.UTF_8.name())
         }
 
-        private fun createSecureDocumentBuilderFactory(): DocumentBuilderFactory =
-            DocumentBuilderFactory.newInstance().apply {
+        internal fun configureSecureDocumentBuilderFactory(factory: DocumentBuilderFactory): DocumentBuilderFactory =
+            factory.apply {
                 isNamespaceAware = true
-                isXIncludeAware = false
                 isExpandEntityReferences = false
+                try {
+                    isXIncludeAware = false
+                } catch (_: UnsupportedOperationException) {
+                    // Android 内置解析器未实现 setXIncludeAware
+                }
                 val features =
                     listOf(
                         "http://apache.org/xml/features/disallow-doctype-decl" to true,
@@ -76,10 +80,12 @@ class WebDavService {
                     try {
                         setFeature(feature, value)
                     } catch (_: Exception) {
-                        // Ignore parser implementations that do not support a specific Xerces feature flag.
+                        // 忽略解析器不支持的 Xerces 特性
                     }
                 }
             }
+
+        private fun createSecureDocumentBuilderFactory(): DocumentBuilderFactory = configureSecureDocumentBuilderFactory(DocumentBuilderFactory.newInstance())
 
         private fun getClient(server: WebDavServer): OkHttpClient {
             return clientCache.computeIfAbsent(server.id) {
