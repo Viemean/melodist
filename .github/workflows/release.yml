@@ -156,16 +156,24 @@ jobs:
         run: |
           CLEAN_VERSION="${{ needs.determine-targets.outputs.clean_version }}"
           VERSION_CODE="${{ needs.determine-targets.outputs.version_code }}"
-          mkdir -p tv-assets
+          mkdir -p tv-assets tv-mappings
 
           TV_SRC="app-tv/build/outputs/apk/standard/release/app-tv-standard-release.apk"
           if [ -f "$TV_SRC" ]; then
             cp "$TV_SRC" "tv-assets/melodist-tv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
           fi
+          TV_MAPPING="app-tv/build/outputs/mapping/standardRelease/mapping.txt"
+          if [ -f "$TV_MAPPING" ]; then
+            cp "$TV_MAPPING" "tv-mappings/melodist-tv-${CLEAN_VERSION}-${VERSION_CODE}-mapping.txt"
+          fi
 
           QQTV_SRC="app-tv/build/outputs/apk/qqtv/release/app-tv-qqtv-release.apk"
           if [ -f "$QQTV_SRC" ]; then
             cp "$QQTV_SRC" "tv-assets/melodist-qqtv-${CLEAN_VERSION}-${VERSION_CODE}.apk"
+          fi
+          QQTV_MAPPING="app-tv/build/outputs/mapping/qqtvRelease/mapping.txt"
+          if [ -f "$QQTV_MAPPING" ]; then
+            cp "$QQTV_MAPPING" "tv-mappings/melodist-qqtv-${CLEAN_VERSION}-${VERSION_CODE}-mapping.txt"
           fi
 
       - name: Upload TV Intermediate Artifacts
@@ -175,6 +183,14 @@ jobs:
           path: tv-assets/*
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload TV Mapping Files
+        uses: actions/upload-artifact@v7
+        with:
+          name: tv-mappings
+          path: tv-mappings/*
+          if-no-files-found: warn
+          retention-days: 90
 
   build-mobile:
     needs: determine-targets
@@ -268,16 +284,24 @@ jobs:
         run: |
           CLEAN_VERSION="${{ needs.determine-targets.outputs.clean_version }}"
           VERSION_CODE="${{ needs.determine-targets.outputs.version_code }}"
-          mkdir -p mobile-assets
+          mkdir -p mobile-assets mobile-mappings
 
           MOBILE_SRC="app-mobile/build/outputs/apk/standard/release/app-mobile-standard-release.apk"
           if [ -f "$MOBILE_SRC" ]; then
             cp "$MOBILE_SRC" "mobile-assets/melodist-mobile-${CLEAN_VERSION}-${VERSION_CODE}.apk"
           fi
+          MOBILE_MAPPING="app-mobile/build/outputs/mapping/standardRelease/mapping.txt"
+          if [ -f "$MOBILE_MAPPING" ]; then
+            cp "$MOBILE_MAPPING" "mobile-mappings/melodist-mobile-${CLEAN_VERSION}-${VERSION_CODE}-mapping.txt"
+          fi
 
           ORIGINOS_SRC="app-mobile/build/outputs/apk/originOs/release/app-mobile-originOs-release.apk"
           if [ -f "$ORIGINOS_SRC" ]; then
             cp "$ORIGINOS_SRC" "mobile-assets/melodist-mobile-originos-${CLEAN_VERSION}-${VERSION_CODE}.apk"
+          fi
+          ORIGINOS_MAPPING="app-mobile/build/outputs/mapping/originOsRelease/mapping.txt"
+          if [ -f "$ORIGINOS_MAPPING" ]; then
+            cp "$ORIGINOS_MAPPING" "mobile-mappings/melodist-mobile-originos-${CLEAN_VERSION}-${VERSION_CODE}-mapping.txt"
           fi
 
           WIDGET_SRC="widget-originos/build/outputs/apk/release/widget-originos-release.apk"
@@ -285,6 +309,10 @@ jobs:
           WIDGET_VERSION_CODE=$(grep -m1 'versionCode' widget-originos/build.gradle.kts | sed -E 's/.*=[[:space:]]*([0-9]+).*/\1/')
           if [ -f "$WIDGET_SRC" ]; then
             cp "$WIDGET_SRC" "mobile-assets/melodist-originos-widget-${WIDGET_VERSION_NAME:-1.0.0}-${WIDGET_VERSION_CODE:-100}.apk"
+          fi
+          WIDGET_MAPPING="widget-originos/build/outputs/mapping/release/mapping.txt"
+          if [ -f "$WIDGET_MAPPING" ]; then
+            cp "$WIDGET_MAPPING" "mobile-mappings/melodist-originos-widget-${WIDGET_VERSION_NAME:-1.0.0}-${WIDGET_VERSION_CODE:-100}-mapping.txt"
           fi
 
       - name: Upload Mobile Intermediate Artifacts
@@ -294,6 +322,14 @@ jobs:
           path: mobile-assets/*
           if-no-files-found: error
           retention-days: 1
+
+      - name: Upload Mobile & Widget Mapping Files
+        uses: actions/upload-artifact@v7
+        with:
+          name: mobile-mappings
+          path: mobile-mappings/*
+          if-no-files-found: warn
+          retention-days: 90
 
   package-and-release:
     needs: [determine-targets, build-tv, build-mobile]
