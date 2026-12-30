@@ -20,19 +20,35 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.data.AppSettingsManager
 
 class PlaybackService : MediaSessionService() {
+    private data class LegacyMetadataSyncRequest(
+        val fwkSession: android.media.session.MediaSession,
+        val song: org.melodist.model.Song,
+        val lyrics: List<org.melodist.model.LyricLine>,
+        val durationMs: Long,
+        val force: Boolean,
+    )
+
     private var mediaSession: MediaSession? = null
     private var forwardingPlayer: MelodistForwardingPlayer? = null
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val legacyMetadataDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val legacyMetadataChannel = Channel<LegacyMetadataSyncRequest>(Channel.CONFLATED)
     private var wakeLock: android.os.PowerManager.WakeLock? = null
     private var guardedFwkSession: android.media.session.MediaSession? = null
     private var fwkMetadataCallback: android.media.session.MediaController.Callback? = null
@@ -40,7 +56,10 @@ class PlaybackService : MediaSessionService() {
     private var cachedSessionCompat: androidx.media3.session.legacy.MediaSessionCompat? = null
     private var lastGuardRestoreKey: String? = null
     private var lastGuardRestoreElapsedMs: Long = 0L
+
+    @Volatile
     private var lastLegacyMetadataKey: String? = null
+    private var guardRestoreJob: kotlinx.coroutines.Job? = null
 
     private val usbReceiver =
         object : android.content.BroadcastReceiver() {
@@ -270,6 +289,13 @@ class PlaybackService : MediaSessionService() {
                 ?.sendSessionEvent(event, extras)
         }
 
+        serviceScope.launch(legacyMetadataDispatcher) {
+            for (request in legacyMetadataChannel) {
+                if (!isActive) break
+                performLegacyMediaMetadataSync(request)
+            }
+        }
+
         serviceScope.launch {
             combine(
                 PlaybackManager.currentSong,
@@ -400,7 +426,10 @@ class PlaybackService : MediaSessionService() {
         PlaybackManager.legacySessionEventCallback = null
         unregisterLegacyMetadataGuard()
         PlaybackManager.flushActivePlaybackSession()
+        guardRestoreJob?.cancel()
+        guardRestoreJob = null
         updateWakeLock(false)
+        legacyMetadataChannel.close()
         serviceScope.cancel()
         forwardingPlayer = null
         cachedSessionCompatOwner = null
@@ -419,19 +448,37 @@ class PlaybackService : MediaSessionService() {
         force: Boolean = false,
     ) {
         val session = mediaSession ?: return
+        val sessionCompat = getSessionCompat(session) ?: return
+        val fwkSession = sessionCompat.mediaSession as? android.media.session.MediaSession ?: return
+        ensureLegacyMetadataGuard(fwkSession)
+        val duration =
+            PlaybackManager.durationMs.value.takeIf { it > 0 }
+                ?: (if (song.durationSeconds > 0) song.durationSeconds * 1000L else 0L)
+        val _ =
+            legacyMetadataChannel.trySend(
+                LegacyMetadataSyncRequest(
+                    fwkSession = fwkSession,
+                    song = song,
+                    lyrics = lyrics,
+                    durationMs = duration,
+                    force = force,
+                ),
+            )
+    }
+
+    private fun performLegacyMediaMetadataSync(request: LegacyMetadataSyncRequest) {
+        val song = request.song
+        if (PlaybackManager.currentSong.value?.songMid != song.songMid) return
+        val lyrics = request.lyrics
+        val duration = request.durationMs
+        val fwkSession = request.fwkSession
         try {
-            val sessionCompat = getSessionCompat(session) ?: return
-            val fwkSession = sessionCompat.mediaSession as? android.media.session.MediaSession ?: return
-            ensureLegacyMetadataGuard(fwkSession)
-            val duration =
-                PlaybackManager.durationMs.value.takeIf { it > 0 }
-                    ?: (if (song.durationSeconds > 0) song.durationSeconds * 1000L else 0L)
             val extras = PlaybackMediaItemFactory.extraMetadataProvider?.invoke(song, lyrics)
             val hasLyricInfo = extras?.containsKey("lyricInfo") == true
             val lyricInfoHash = extras?.getString("lyricInfo")?.hashCode() ?: 0
             val metadataKey =
                 "${song.songMid}|${song.name}|${song.singer}|${song.album}|$duration|${lyrics.size}|$hasLyricInfo|$lyricInfoHash"
-            if (!force && metadataKey == lastLegacyMetadataKey) {
+            if (!request.force && metadataKey == lastLegacyMetadataKey) {
                 return
             }
 
@@ -476,6 +523,7 @@ class PlaybackService : MediaSessionService() {
                     builder.putString("oplus.media.config", existingConfig)
                 }
             }
+            if (PlaybackManager.currentSong.value?.songMid != song.songMid) return
             val startMs = android.os.SystemClock.elapsedRealtime()
             fwkSession.setMetadata(builder.build())
             val costMs = android.os.SystemClock.elapsedRealtime() - startMs
@@ -502,17 +550,12 @@ class PlaybackService : MediaSessionService() {
                     val currentSong = PlaybackManager.currentSong.value ?: return
                     val currentLyrics = PlaybackManager.lyrics.value
                     if (currentLyrics.isEmpty()) return
-                    val hasLyricInfo = metadata?.containsKey("lyricInfo") == true
-                    if (hasLyricInfo) return
+                    if (metadata?.containsKey("lyricInfo") == true) return
                     val mediaId = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_MEDIA_ID)
                     val title = metadata?.getString(android.media.MediaMetadata.METADATA_KEY_TITLE)
                     val matchesCurrentSong = mediaId == currentSong.songMid || title == currentSong.name
                     if (!matchesCurrentSong) return
-                    val hasExtraLyric =
-                        PlaybackMediaItemFactory.extraMetadataProvider
-                            ?.invoke(currentSong, currentLyrics)
-                            ?.containsKey("lyricInfo") == true
-                    if (!hasExtraLyric) return
+                    if (PlaybackMediaItemFactory.extraMetadataProvider == null) return
 
                     val now = android.os.SystemClock.elapsedRealtime()
                     val guardKey = "${currentSong.songMid}|${currentLyrics.size}"
@@ -520,12 +563,15 @@ class PlaybackService : MediaSessionService() {
                     lastGuardRestoreKey = guardKey
                     lastGuardRestoreElapsedMs = now
 
-                    serviceScope.launch {
-                        val latestSong = PlaybackManager.currentSong.value ?: return@launch
-                        if (latestSong.songMid == currentSong.songMid) {
-                            syncLegacyMediaMetadata(latestSong, PlaybackManager.lyrics.value, force = true)
+                    guardRestoreJob?.cancel()
+                    guardRestoreJob =
+                        serviceScope.launch {
+                            delay(150L)
+                            val latestSong = PlaybackManager.currentSong.value ?: return@launch
+                            if (latestSong.songMid == currentSong.songMid) {
+                                syncLegacyMediaMetadata(latestSong, PlaybackManager.lyrics.value, force = true)
+                            }
                         }
-                    }
                 }
             }
         fwkSession.controller.registerCallback(callback)
