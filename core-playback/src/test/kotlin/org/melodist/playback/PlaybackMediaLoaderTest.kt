@@ -121,4 +121,86 @@ class PlaybackMediaLoaderTest {
             // Because prefetched HQ tier mismatches requested HiRes tier, it must fall through to unavailable check
             assertTrue(result is PlaybackTargetResult.Failure)
         }
+
+    @Test
+    fun `resolveTarget reports network error when prefetched or api result marks isNetworkError`() =
+        runBlocking {
+            val song =
+                Song(
+                    songId = 4L,
+                    songMid = "online_net_err_mid",
+                    name = "Offline Song",
+                    singer = "Artist",
+                )
+            val networkErrorPrefetch =
+                song.songMid to
+                    org.melodist.api.QualityResult(
+                        url = null,
+                        tier = AudioQualityTier.HQ,
+                        badge = "解析失败",
+                        isNetworkError = true,
+                    )
+
+            val result =
+                PlaybackMediaLoader.resolveTarget(
+                    context = null,
+                    song = song,
+                    targetTier = AudioQualityTier.HQ,
+                    apiService = fakeApiService,
+                    isSongFavorite = { false },
+                    prefetchedUrlInfo = networkErrorPrefetch,
+                )
+
+            assertTrue(result is PlaybackTargetResult.Failure)
+            val failure = result as PlaybackTargetResult.Failure
+            assertTrue(failure.isNetworkError)
+            assertTrue(failure.allowRetry)
+        }
+
+    @Test
+    fun `resolveTarget classifies real OkHttp IOException as network error instead of VIP restriction`() =
+        runBlocking {
+            val offlineClient =
+                okhttp3.OkHttpClient
+                    .Builder()
+                    .addInterceptor {
+                        throw java.net.UnknownHostException("Unable to resolve host \"u.y.qq.com\"")
+                    }.build()
+            val offlineApi = MusicApiService(client = offlineClient)
+            val song =
+                Song(
+                    songId = 5L,
+                    songMid = "001IGe9H11UXeG",
+                    name = "My Jealousy (Original ver)",
+                    singer = "3rd Coast",
+                )
+
+            val normalResult =
+                PlaybackMediaLoader.resolveTarget(
+                    context = null,
+                    song = song,
+                    targetTier = AudioQualityTier.HQ,
+                    apiService = offlineApi,
+                    isSongFavorite = { false },
+                    forceTrial = false,
+                )
+            assertTrue(normalResult is PlaybackTargetResult.Failure)
+            val normalFailure = normalResult as PlaybackTargetResult.Failure
+            assertTrue(normalFailure.isNetworkError)
+            assertTrue(normalFailure.allowRetry)
+
+            val trialResult =
+                PlaybackMediaLoader.resolveTarget(
+                    context = null,
+                    song = song,
+                    targetTier = AudioQualityTier.Standard,
+                    apiService = offlineApi,
+                    isSongFavorite = { false },
+                    forceTrial = true,
+                )
+            assertTrue(trialResult is PlaybackTargetResult.Failure)
+            val trialFailure = trialResult as PlaybackTargetResult.Failure
+            assertTrue(trialFailure.isNetworkError)
+            assertTrue(trialFailure.allowRetry)
+        }
 }

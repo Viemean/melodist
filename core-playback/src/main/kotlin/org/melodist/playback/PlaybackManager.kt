@@ -83,6 +83,8 @@ interface PlaybackEventListener {
 }
 
 object PlaybackManager {
+    private const val QUALITY_SWITCH_UI_SYNC_TIMEOUT_MS = 3_000L
+
     var playbackInterceptor: PlaybackInterceptor? = null
     var onCustomStreamEndedInterceptor: (() -> Boolean)? = null
     var onPlayerInstanceChanged: ((ExoPlayer) -> Unit)? = null
@@ -1500,7 +1502,7 @@ object PlaybackManager {
      */
     fun pause() {
         if (playbackInterceptor?.onInterceptPause() == true) return
-        playerEventBridge.clearNetworkRecoveryState()
+        playerEventBridge.clearNetworkRecoveryState(preserveBufferingStall = true)
         val player = exoPlayer ?: return
         player.pause()
         progressTracker.flushActivePlaybackSession(isPauseFlush = true)
@@ -1960,7 +1962,12 @@ object PlaybackManager {
                                 } catch (e: Exception) {
                                     if (e is kotlinx.coroutines.CancellationException) throw e
                                     Log.w("MelodistPlayback", "Failed to fetch play url for quality $effectiveTier: ${e.message}", e)
-                                    null
+                                    QualityResult(
+                                        url = null,
+                                        tier = effectiveTier,
+                                        badge = AudioQualityTier.getBadge(effectiveTier),
+                                        isNetworkError = e is java.io.IOException,
+                                    )
                                 }
                             }
                         }
@@ -1970,8 +1977,8 @@ object PlaybackManager {
                         return@launch
                     }
 
-                    val rawUrl = playUrlInfo?.url
-                    if (playUrlInfo != null && !rawUrl.isNullOrBlank()) {
+                    val rawUrl = playUrlInfo.url
+                    if (!rawUrl.isNullOrBlank()) {
                         _currentTier.value = playUrlInfo.tier
                         _currentSong.value = _currentSong.value?.copy(currentTier = playUrlInfo.tier)
                         val isTargetFullyCached = MediaCacheManager.isSongTierFullyCached(current.songMid, playUrlInfo.tier)
@@ -2002,6 +2009,18 @@ object PlaybackManager {
                         }
                         savePlaybackState()
                         Log.i("MelodistPlayback", "Seamlessly switched to tier ${playUrlInfo.tier} at position ${livePositionMs}ms")
+                        delay(QUALITY_SWITCH_UI_SYNC_TIMEOUT_MS)
+                        if (_isSwitchingQuality.value &&
+                            _currentSong.value?.songMid == current.songMid &&
+                            player.playbackState == Player.STATE_BUFFERING
+                        ) {
+                            _isSwitchingQuality.value = false
+                            _isPlaying.value = player.isPlaying
+                            _isLoading.value = true
+                        }
+                    } else if (playUrlInfo.isNetworkError) {
+                        _isSwitchingQuality.value = false
+                        _errorMessage.value = "网络连接不稳定，请稍后重试"
                     } else {
                         _isSwitchingQuality.value = false
                         val fallback = getFallbackTier(effectiveTier)

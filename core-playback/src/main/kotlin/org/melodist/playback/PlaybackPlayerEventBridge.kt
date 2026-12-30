@@ -62,6 +62,7 @@ internal class PlaybackPlayerEventBridge(
     private val onSongEnded: () -> Unit,
     private val getRetryJob: () -> Job?,
     private val setRetryJob: (Job?) -> Unit,
+    private val elapsedRealtimeProvider: () -> Long = { SystemClock.elapsedRealtime() },
 ) {
     private var currentSongRetryCount = 0
     private var consecutiveErrorCount = 0
@@ -94,19 +95,21 @@ internal class PlaybackPlayerEventBridge(
         bufferingStallSinceMs = 0L
     }
 
-    fun clearNetworkRecoveryState() {
+    fun clearNetworkRecoveryState(preserveBufferingStall: Boolean = false) {
         getRetryJob()?.cancel()
         setRetryJob(null)
         networkRetryCount = 0
         isWaitingForNetworkRecovery = false
-        bufferingStallSinceMs = 0L
+        if (!preserveBufferingStall) {
+            bufferingStallSinceMs = 0L
+        }
     }
 
     fun shouldReconnectOnManualPlay(): Boolean {
         if (isWaitingForNetworkRecovery) return true
         val player = getPlayer() ?: return false
         if (player.playbackState == Player.STATE_BUFFERING && bufferingStallSinceMs > 0L) {
-            return SystemClock.elapsedRealtime() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
+            return elapsedRealtimeProvider() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
         }
         return false
     }
@@ -140,10 +143,10 @@ internal class PlaybackPlayerEventBridge(
         if (player.playbackState == Player.STATE_BUFFERING &&
             player.playWhenReady &&
             bufferingStallSinceMs > 0L &&
-            SystemClock.elapsedRealtime() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
+            elapsedRealtimeProvider() - bufferingStallSinceMs >= BUFFERING_STALL_RECONNECT_MS
         ) {
             Log.i(TAG, "Network changed while buffering stalled for ${curr.name}, reconnecting")
-            bufferingStallSinceMs = SystemClock.elapsedRealtime()
+            bufferingStallSinceMs = elapsedRealtimeProvider()
             reconnectCurrentSong(curr)
         }
     }
@@ -383,7 +386,7 @@ internal class PlaybackPlayerEventBridge(
 
                     Player.STATE_BUFFERING -> {
                         if (bufferingStallSinceMs == 0L) {
-                            bufferingStallSinceMs = SystemClock.elapsedRealtime()
+                            bufferingStallSinceMs = elapsedRealtimeProvider()
                         }
                         if (!isSwitchingQuality()) {
                             setIsLoading(true)

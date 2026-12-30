@@ -11,6 +11,7 @@ import kotlinx.serialization.json.*
 import okhttp3.Request
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.QualityOption
+import java.io.IOException
 
 /**
  * 歌曲多音质并发探测与直链解析扩展
@@ -297,6 +298,7 @@ data class QualityResult(
     val badge: String,
     val fallbackUrls: List<String> = emptyList(),
     val expiresAtMs: Long = 0L,
+    val isNetworkError: Boolean = false,
 )
 
 /**
@@ -354,6 +356,12 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 ApiLogger.w("MusicApiPlayback", "Failed to fetch trial play url for $songMid", e)
+                return@withContext QualityResult(
+                    url = null,
+                    tier = AudioQualityTier.Standard,
+                    badge = AudioQualityTier.getBadge(AudioQualityTier.Standard),
+                    isNetworkError = e is IOException,
+                )
             }
             return@withContext QualityResult(null, AudioQualityTier.Standard, AudioQualityTier.getBadge(AudioQualityTier.Standard))
         }
@@ -577,7 +585,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiPlayback", "getPlayUrl failed: songMid=$songMid", e)
-            QualityResult(null, AudioQualityTier.Standard, "解析失败")
+            QualityResult(null, AudioQualityTier.Standard, "解析失败", isNetworkError = e is IOException)
         }
     }
 
