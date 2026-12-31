@@ -561,4 +561,165 @@ class AudioQualityAuditorTest {
         assertEquals(AudioQualityVerdict.AUTHENTIC, result.verdict)
         assertTrue(result.details.contains("滚降") || result.details.contains("偏暖"))
     }
+
+    @Test
+    fun testFlacHeaderSeekTableAndMiniFlacBuilder() {
+        val sampleRate = 44100
+        val totalSamples = sampleRate.toLong() * 240L // 240s
+        val streamInfo = ByteArray(34)
+        // sampleRate (20 bits) + channels-1 (3 bits) + bps-1 (5 bits) + totalSamples (36 bits)
+        streamInfo[10] = ((sampleRate ushr 12) and 0xFF).toByte()
+        streamInfo[11] = ((sampleRate ushr 4) and 0xFF).toByte()
+        streamInfo[12] = (((sampleRate and 0x0F) shl 4) or (1 shl 1) or 0).toByte() // 2ch, 16-bit
+        streamInfo[13] = ((15 shl 4) or ((totalSamples ushr 32).toInt() and 0x0F)).toByte()
+        streamInfo[14] = ((totalSamples ushr 24) and 0xFF).toByte()
+        streamInfo[15] = ((totalSamples ushr 16) and 0xFF).toByte()
+        streamInfo[16] = ((totalSamples ushr 8) and 0xFF).toByte()
+        streamInfo[17] = (totalSamples and 0xFF).toByte()
+        // Non-zero MD5 to verify buildMiniFlacBytes clears it
+        streamInfo[18] = 0x5A
+        streamInfo[33] = 0x7F
+
+        val seekPayload = ByteArray(3 * 18)
+        val seekSamples = listOf((totalSamples * 0.30).toLong(), (totalSamples * 0.50).toLong(), (totalSamples * 0.70).toLong())
+        val seekOffsets = listOf(9_000_000L, 15_000_000L, 21_000_000L)
+        for (idx in 0..2) {
+            val base = idx * 18
+            for (b in 0..7) {
+                seekPayload[base + b] = ((seekSamples[idx] ushr ((7 - b) * 8)) and 0xFF).toByte()
+                seekPayload[base + 8 + b] = ((seekOffsets[idx] ushr ((7 - b) * 8)) and 0xFF).toByte()
+            }
+            seekPayload[base + 16] = 0x10
+            seekPayload[base + 17] = 0x00 // 4096 samples
+        }
+
+        // Build: fLaC + STREAMINFO(not last) + SEEKTABLE(last)
+        val header = ByteArray(4 + 4 + 34 + 4 + seekPayload.size)
+        header[0] = 'f'.code.toByte()
+        header[1] = 'L'.code.toByte()
+        header[2] = 'a'.code.toByte()
+        header[3] = 'C'.code.toByte()
+        header[4] = 0x00
+        header[7] = 34
+        System.arraycopy(streamInfo, 0, header, 8, 34)
+        val stPos = 42
+        header[stPos] = (0x80 or 3).toByte()
+        header[stPos + 3] = seekPayload.size.toByte()
+        System.arraycopy(seekPayload, 0, header, stPos + 4, seekPayload.size)
+
+        val info = FlacRangeProbe.parseFlacHeaderAndSeekTable(header)
+        assertTrue(info != null)
+        assertEquals(sampleRate, info!!.sampleRateHz)
+        assertEquals(2, info.channels)
+        assertEquals(16, info.bitsPerSample)
+        assertEquals(totalSamples, info.totalSamples)
+        assertEquals(3, info.seekPoints.size)
+        assertEquals(header.size.toLong(), info.audioStartOffset)
+
+        val contentLength = 31_945_085L
+        val ranges = FlacRangeProbe.selectFlacProbeRanges(info, contentLength, targetSliceSeconds = 1.5)
+        assertEquals(3, ranges.size)
+        for (r in ranges) {
+            val size = r.last - r.first + 1
+            assertTrue(size in (160L * 1024L)..(512L * 1024L), "Unexpected slice size: $size")
+        }
+
+        val fakeFrames = byteArrayOf(0xFF.toByte(), 0xF8.toByte(), 0x01, 0x02)
+        val mini = FlacRangeProbe.buildMiniFlacBytes(info.streamInfoPayload, fakeFrames)
+        assertEquals(46, mini.size)
+        assertEquals(0x80.toByte(), mini[4]) // isLast=1, type=STREAMINFO
+        assertEquals(0, mini[8 + 13].toInt() and 0x0F) // total_samples cleared
+        assertEquals(0.toByte(), mini[8 + 18]) // MD5 cleared
+        assertEquals(0.toByte(), mini[8 + 33])
+    }
+
+    @Test
+    fun testFlacHeaderWithTruncatedTrailingPictureUsesResolvedAudioStart() {
+        val header = ByteArray(4 + 4 + 34 + 4 + 10)
+        header[0] = 'f'.code.toByte()
+        header[1] = 'L'.code.toByte()
+        header[2] = 'a'.code.toByte()
+        header[3] = 'C'.code.toByte()
+        header[4] = 0x00
+        header[7] = 34
+        // 44100 Hz, 2ch, 16-bit
+        header[8 + 10] = ((44100 ushr 12) and 0xFF).toByte()
+        header[8 + 11] = ((44100 ushr 4) and 0xFF).toByte()
+        header[8 + 12] = (((44100 and 0x0F) shl 4) or (1 shl 1)).toByte()
+        header[8 + 13] = (15 shl 4).toByte()
+        // Truncated PICTURE block (declares 50000 bytes, only 10 bytes present)
+        header[42] = (0x80 or 6).toByte()
+        header[43] = 0x00
+        header[44] = 0xC3.toByte()
+        header[45] = 0x50
+
+        assertEquals(null, FlacRangeProbe.parseFlacHeaderAndSeekTable(header))
+        val resolved = FlacRangeProbe.parseFlacHeaderAndSeekTable(header, resolvedAudioStartOffset = 50_046L)
+        assertTrue(resolved != null)
+        assertEquals(50_046L, resolved!!.audioStartOffset)
+    }
+
+    @Test
+    fun testStereoCollapseDetectorFlagsJointStereoAndAllowsTrueStereoOrMono() {
+        val sr = 44100
+        val n = 24576 // ~0.56s
+        val freqsMid = listOf(4000.0, 14200.0, 14800.0, 15300.0, 16800.0, 17400.0, 18100.0)
+        val freqsWideBelowOnly = listOf(14200.0, 14800.0, 15300.0)
+        val freqsWideAbove = listOf(16800.0, 17400.0, 18100.0)
+
+        fun buildStereo(
+            wideBelow: Boolean,
+            wideAbove: Boolean,
+        ): Pair<FloatArray, FloatArray> {
+            val left = FloatArray(n)
+            val right = FloatArray(n)
+            for (i in 0 until n) {
+                val t = i.toDouble() / sr
+                var l = 0.0
+                var r = 0.0
+                for (f in freqsMid) {
+                    val s = 0.08 * sin(2.0 * PI * f * t)
+                    l += s
+                    r += s
+                }
+                if (wideBelow) {
+                    for (f in freqsWideBelowOnly) {
+                        val s = 0.07 * sin(2.0 * PI * (f + 130.0) * t)
+                        l += s
+                        r -= s
+                    }
+                }
+                if (wideAbove) {
+                    for (f in freqsWideAbove) {
+                        val s = 0.07 * sin(2.0 * PI * (f + 130.0) * t)
+                        l += s
+                        r -= s
+                    }
+                }
+                left[i] = l.toFloat()
+                right[i] = r.toFloat()
+            }
+            return left to right
+        }
+
+        val (fakeL, fakeR) = buildStereo(wideBelow = true, wideAbove = false)
+        val hit = AudioQualityAuditor.detectStereoCollapseCutoff(fakeL, fakeR, sr)
+        assertTrue(hit != null, "Expected stereo collapse hit on joint-stereo fake")
+        assertEquals(16000, hit!!.cutoffFrequencyHz)
+        assertTrue(hit.postCorr >= 0.88f)
+        assertTrue(hit.sideDropDb >= 12f)
+
+        val (trueL, trueR) = buildStereo(wideBelow = true, wideAbove = true)
+        assertEquals(null, AudioQualityAuditor.detectStereoCollapseCutoff(trueL, trueR, sr))
+
+        val (monoL, monoR) = buildStereo(wideBelow = false, wideAbove = false)
+        assertEquals(null, AudioQualityAuditor.detectStereoCollapseCutoff(monoL, monoR, sr))
+    }
+
+    @Test
+    fun testZeroPadded24BitDetection() {
+        assertTrue(AudioQualityAuditor.detectZeroPadded24Bit(lsb8OrMask = 0, activeSampleCount = 8192))
+        assertEquals(false, AudioQualityAuditor.detectZeroPadded24Bit(lsb8OrMask = 0x04, activeSampleCount = 8192))
+        assertEquals(false, AudioQualityAuditor.detectZeroPadded24Bit(lsb8OrMask = 0, activeSampleCount = 512))
+    }
 }

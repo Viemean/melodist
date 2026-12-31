@@ -62,6 +62,9 @@ data class AudioAuditResult(
 object AudioQualityAuditor {
     private const val TAG = "AudioQualityAuditor"
     private const val FFT_SIZE = 4096
+    private const val FFT_HOP = FFT_SIZE / 2
+    private const val MAX_STFT_FRAMES = 24
+    private const val FALLBACK_PROBE_BYTES = 2621440L
     private val auditCache = LruCache<String, AudioAuditResult>(100)
 
     /**
@@ -106,16 +109,16 @@ object AudioQualityAuditor {
             }
 
             val result =
-                withTimeoutOrNull(8000L) {
+                withTimeoutOrNull(10000L) {
                     if (target.isLocal) {
                         analyzeAudioSource(target.pathOrUrl, song, tier, isLocal = true)
                     } else {
-                        auditNetworkStreamWithProbeCache(context, target.pathOrUrl, song, tier, target.authHeader)
+                        auditOnlineWithCacheOrRangeProbe(context, target.pathOrUrl, song, tier, target.authHeader)
                     }
                 } ?: AudioAuditResult(
                     verdict = AudioQualityVerdict.INDETERMINATE,
                     description = "音频审计分析超时",
-                    details = "分析时间超过 8 秒，已自动终止以释放计算资源。",
+                    details = "分析时间超过 10 秒，已自动终止以释放计算资源。",
                 )
 
             auditCache.put(cacheKey, result)
@@ -127,7 +130,9 @@ object AudioQualityAuditor {
      */
     fun cleanOrphanProbeFiles(context: Context) {
         try {
-            context.cacheDir.listFiles { _, name -> name.startsWith("audit_probe_") }?.forEach {
+            context.cacheDir.listFiles { _, name ->
+                name.startsWith("audit_probe_") || name.startsWith("audit_cache_")
+            }?.forEach {
                 it.delete()
             }
         } catch (e: Exception) {
@@ -223,6 +228,76 @@ object AudioQualityAuditor {
             .build()
     }
 
+    internal data class StereoCollapseHit(
+        val cutoffFrequencyHz: Int,
+        val preCorr: Float,
+        val postCorr: Float,
+        val sideDropDb: Float,
+    )
+
+    internal data class DecodedStereoChunk(
+        val mono: FloatArray,
+        val left: FloatArray,
+        val right: FloatArray,
+        val channels: Int,
+        val pcmEncoding: Int,
+        val detectedBitDepth: Int,
+        val lsb8OrMask: Int,
+        val activeSampleCount: Int,
+    )
+
+    private suspend fun auditOnlineWithCacheOrRangeProbe(
+        context: Context,
+        url: String,
+        song: Song,
+        tier: AudioQualityTier,
+        authHeader: String? = null,
+    ): AudioAuditResult {
+        if (authHeader.isNullOrBlank() && MediaCacheManager.isSongTierFullyCached(song.songMid, tier)) {
+            var exportedFile: File? = null
+            try {
+                val baseName = "audit_cache_${System.currentTimeMillis()}_${(1000..9999).random()}"
+                exportedFile = MediaCacheManager.exportCompleteCache(song.songMid, tier, context.cacheDir, baseName)
+                if (exportedFile != null && exportedFile.exists() && exportedFile.length() > 16384L) {
+                    return analyzeAudioSource(exportedFile.absolutePath, song, tier, isLocal = true)
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Log.w(TAG, "Cache reuse for audit failed, falling back to network probe: ${e.message}")
+            } finally {
+                try {
+                    exportedFile?.delete()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        val sliceFiles = FlacRangeProbe.probeFlacSlices(context, url, authHeader, probeHttpClient)
+        if (sliceFiles.isNotEmpty()) {
+            val results = mutableListOf<AudioAuditResult>()
+            try {
+                for (file in sliceFiles) {
+                    val res = analyzeAudioSource(file.absolutePath, song, tier, isLocal = false, isMiniFlacSlice = true)
+                    if (res.verdict != AudioQualityVerdict.INDETERMINATE) {
+                        results.add(res)
+                    }
+                }
+            } finally {
+                sliceFiles.forEach {
+                    try {
+                        it.delete()
+                    } catch (_: Exception) {
+                    }
+                }
+            }
+            if (results.isNotEmpty()) {
+                return voteAuditResults(results)
+            }
+        }
+
+        return auditNetworkStreamWithProbeCache(context, url, song, tier, authHeader)
+    }
+
     private fun auditNetworkStreamWithProbeCache(
         context: Context,
         url: String,
@@ -237,7 +312,7 @@ object AudioQualityAuditor {
                 Request
                     .Builder()
                     .url(url)
-                    .header("Range", "bytes=0-2621439") // 2.5MB 探针切片，避开内嵌封面与前置元数据
+                    .header("Range", "bytes=0-${FALLBACK_PROBE_BYTES - 1L}")
                     .header("User-Agent", "Mozilla/5.0 (Linux; Android 14) MelodistMobile/1.0")
 
             if (!authHeader.isNullOrBlank()) {
@@ -257,10 +332,9 @@ object AudioQualityAuditor {
                 tempFile.outputStream().use { fos ->
                     val buf = ByteArray(16384)
                     var totalRead = 0L
-                    val maxBytes = 2621440L // 最多 2.5MB
                     val source = body.byteStream()
-                    while (totalRead < maxBytes) {
-                        val read = source.read(buf, 0, min(buf.size.toLong(), maxBytes - totalRead).toInt())
+                    while (totalRead < FALLBACK_PROBE_BYTES) {
+                        val read = source.read(buf, 0, min(buf.size.toLong(), FALLBACK_PROBE_BYTES - totalRead).toInt())
                         if (read == -1) break
                         fos.write(buf, 0, read)
                         totalRead += read
@@ -296,6 +370,8 @@ object AudioQualityAuditor {
         var pcmEncoding: Int = AudioFormat.ENCODING_PCM_16BIT,
         var channels: Int = 2,
         var detectedBitDepth: Int = 16,
+        var lsb8OrMask: Int = 0,
+        var activeSampleCount: Int = 0,
     )
 
     private fun analyzeAudioSource(
@@ -304,6 +380,7 @@ object AudioQualityAuditor {
         tier: AudioQualityTier,
         isLocal: Boolean,
         isProbeSlice: Boolean = false,
+        isMiniFlacSlice: Boolean = false,
     ): AudioAuditResult {
         var extractor: MediaExtractor? = null
         var codec: MediaCodec? = null
@@ -364,13 +441,15 @@ object AudioQualityAuditor {
             codec.configure(format, null, null, 0)
             codec.start()
 
-            // 恒定时域窗口：固定保证至少 0.4 秒采样，支持 44.1k/96k/192k 真实声学包络
-            val samplesPerChunk = (sampleRate * 0.4f).toInt().coerceAtLeast(FFT_SIZE * 4)
+            // 约 1.1 秒观测窗口，支持 50% 重叠 STFT 平滑平均
+            val samplesPerChunk = (sampleRate * 1.1f).toInt().coerceAtLeast(FFT_SIZE * 4)
 
-            // 多采样点独立分析与投票决议：
-            // 若为 2.5MB 探针切片，在文件第 2~3 秒采样；本地文件按全曲比例采样
             val candidateSecs =
                 when {
+                    isMiniFlacSlice -> {
+                        listOf(-1L)
+                    }
+
                     isProbeSlice -> {
                         listOf(2L, 3L)
                     }
@@ -415,13 +494,21 @@ object AudioQualityAuditor {
                 )
 
             for (anchorSec in candidateSecs) {
-                val pcmSamples = extractPcmChunkSafe(extractor, codec, anchorSec, codecState, samplesPerChunk)
-                if (pcmSamples.isNotEmpty()) {
-                    val rms = calculateRms(pcmSamples)
+                val decoded =
+                    extractPcmChunkSafe(
+                        extractor = extractor,
+                        codec = codec,
+                        seekSec = anchorSec,
+                        codecState = codecState,
+                        maxTargetSamples = samplesPerChunk,
+                        skipSeek = isMiniFlacSlice,
+                    )
+                if (decoded.mono.isNotEmpty()) {
+                    val rms = calculateRms(decoded.mono)
                     if (rms > 0.003f) { // 过滤静音段 (约 -50dBFS)
-                        val powerSpec = computeLinearPowerSpectrum(pcmSamples)
+                        val powerSpec = computeLinearPowerSpectrum(decoded.mono)
                         val dbSpectrum = convertPowerSpectrumsToDb(listOf(powerSpec))
-                        val singleResult =
+                        var singleResult =
                             evaluateSpectrum(
                                 spectrum = dbSpectrum,
                                 sampleRate = sampleRate,
@@ -430,6 +517,46 @@ object AudioQualityAuditor {
                                 bitrateKbps = if (bitrateBps > 0) bitrateBps / 1000 else 0,
                                 tier = tier,
                             )
+
+                        if (singleResult.verdict == AudioQualityVerdict.AUTHENTIC &&
+                            decoded.channels == 2 &&
+                            (tier == AudioQualityTier.SQ || tier == AudioQualityTier.HiRes || tier == AudioQualityTier.Master)
+                        ) {
+                            val collapse = detectStereoCollapseCutoff(decoded.left, decoded.right, sampleRate)
+                            if (collapse != null) {
+                                singleResult =
+                                    singleResult.copy(
+                                        verdict = AudioQualityVerdict.FAKE_LOSSLESS,
+                                        cutoffFrequencyHz = collapse.cutoffFrequencyHz,
+                                        confidenceScore = 0.94f,
+                                        description = "疑似有损联合立体声转码",
+                                        details =
+                                            "在 ${(collapse.cutoffFrequencyHz / 1000.0).format(1)} kHz 检测到高频立体声塌缩" +
+                                                "（L/R 相关性由 ${collapse.preCorr.toDouble().format(2)} 跃升至 ${collapse.postCorr.toDouble().format(2)}，" +
+                                                "Side 衰减 ${collapse.sideDropDb.toDouble().format(1)} dB），符合有损联合立体声编码特征。",
+                                    )
+                            }
+                        }
+
+                        if ((tier == AudioQualityTier.HiRes || tier == AudioQualityTier.Master) &&
+                            decoded.pcmEncoding == AudioFormat.ENCODING_PCM_24BIT_PACKED &&
+                            detectZeroPadded24Bit(codecState.lsb8OrMask, codecState.activeSampleCount)
+                        ) {
+                            singleResult =
+                                if (singleResult.verdict == AudioQualityVerdict.AUTHENTIC) {
+                                    singleResult.copy(
+                                        verdict = AudioQualityVerdict.UPSAMPLED_HIRES,
+                                        confidenceScore = 0.97f,
+                                        description = "疑似 16-bit 补零伪 24-bit",
+                                        details = "24-bit 采样低 8 位全为零，实际有效位深仅 16-bit。",
+                                    )
+                                } else {
+                                    singleResult.copy(
+                                        details = "${singleResult.details} 且 24-bit 采样低 8 位全为零（实际位深 16-bit）。",
+                                    )
+                                }
+                        }
+
                         sliceResults.add(singleResult)
                     }
                 }
@@ -446,7 +573,7 @@ object AudioQualityAuditor {
                 )
             }
 
-            return voteAuditResults(sliceResults)
+            return if (isMiniFlacSlice) sliceResults[0] else voteAuditResults(sliceResults)
         } catch (e: Exception) {
             Log.e(TAG, "Audio audit failed: ${e.message}", e)
             return AudioAuditResult(
@@ -535,17 +662,22 @@ object AudioQualityAuditor {
         seekSec: Long,
         codecState: PersistentCodecState,
         maxTargetSamples: Int,
-    ): FloatArray {
-        extractor.seekTo(seekSec * 1_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        skipSeek: Boolean = false,
+    ): DecodedStereoChunk {
+        if (!skipSeek && seekSec >= 0L) {
+            extractor.seekTo(seekSec * 1_000_000L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+        }
         codec.flush()
 
         val bufferInfo = MediaCodec.BufferInfo()
-        val collectedSamples = ArrayList<Float>(maxTargetSamples)
+        val monoSamples = ArrayList<Float>(maxTargetSamples)
+        val leftSamples = ArrayList<Float>(maxTargetSamples)
+        val rightSamples = ArrayList<Float>(maxTargetSamples)
         var sawInputEOS = false
         val timeoutUs = 5000L
         var iterations = 0
 
-        while (collectedSamples.size < maxTargetSamples && iterations < 150) {
+        while (monoSamples.size < maxTargetSamples && iterations < 200) {
             iterations++
             if (!sawInputEOS) {
                 val inIndex = codec.dequeueInputBuffer(timeoutUs)
@@ -573,11 +705,12 @@ object AudioQualityAuditor {
                     outputBuf.limit(bufferInfo.offset + bufferInfo.size)
                     outputBuf.order(ByteOrder.LITTLE_ENDIAN)
 
-                    decodePcmBufferToFloat(
+                    decodePcmBufferToChannels(
                         byteBuffer = outputBuf,
-                        pcmEncoding = codecState.pcmEncoding,
-                        channels = codecState.channels,
-                        outputList = collectedSamples,
+                        codecState = codecState,
+                        monoList = monoSamples,
+                        leftList = leftSamples,
+                        rightList = rightSamples,
                         maxSamples = maxTargetSamples,
                     )
                 }
@@ -604,31 +737,48 @@ object AudioQualityAuditor {
             }
         }
 
-        return collectedSamples.toFloatArray()
+        return DecodedStereoChunk(
+            mono = monoSamples.toFloatArray(),
+            left = leftSamples.toFloatArray(),
+            right = rightSamples.toFloatArray(),
+            channels = codecState.channels,
+            pcmEncoding = codecState.pcmEncoding,
+            detectedBitDepth = codecState.detectedBitDepth,
+            lsb8OrMask = codecState.lsb8OrMask,
+            activeSampleCount = codecState.activeSampleCount,
+        )
     }
 
-    private fun decodePcmBufferToFloat(
+    private fun decodePcmBufferToChannels(
         byteBuffer: ByteBuffer,
-        pcmEncoding: Int,
-        channels: Int,
-        outputList: ArrayList<Float>,
+        codecState: PersistentCodecState,
+        monoList: ArrayList<Float>,
+        leftList: ArrayList<Float>,
+        rightList: ArrayList<Float>,
         maxSamples: Int,
     ) {
-        val ch = max(1, channels)
+        val ch = max(1, codecState.channels)
+        val captureStereo = ch == 2
 
-        when (pcmEncoding) {
+        when (codecState.pcmEncoding) {
             AudioFormat.ENCODING_PCM_FLOAT -> {
                 val floatBuf = byteBuffer.asFloatBuffer()
                 val totalFloats = floatBuf.remaining()
                 var i = 0
-                while (i < totalFloats && outputList.size < maxSamples) {
+                while (i + ch <= totalFloats && monoList.size < maxSamples) {
                     var sum = 0f
+                    var l = 0f
+                    var r = 0f
                     for (c in 0 until ch) {
-                        if (i + c < totalFloats) {
-                            sum += floatBuf.get(i + c)
-                        }
+                        val s = floatBuf.get(i + c)
+                        sum += s
+                        if (c == 0) l = s else if (c == 1) r = s
                     }
-                    outputList.add((sum / ch).coerceIn(-1.0f, 1.0f))
+                    monoList.add((sum / ch).coerceIn(-1.0f, 1.0f))
+                    if (captureStereo) {
+                        leftList.add(l.coerceIn(-1.0f, 1.0f))
+                        rightList.add(r.coerceIn(-1.0f, 1.0f))
+                    }
                     i += ch
                 }
             }
@@ -637,14 +787,20 @@ object AudioQualityAuditor {
                 val intBuf = byteBuffer.asIntBuffer()
                 val totalInts = intBuf.remaining()
                 var i = 0
-                while (i < totalInts && outputList.size < maxSamples) {
+                while (i + ch <= totalInts && monoList.size < maxSamples) {
                     var sum = 0.0
+                    var l = 0.0
+                    var r = 0.0
                     for (c in 0 until ch) {
-                        if (i + c < totalInts) {
-                            sum += (intBuf.get(i + c) / 2147483648.0)
-                        }
+                        val s = intBuf.get(i + c) / 2147483648.0
+                        sum += s
+                        if (c == 0) l = s else if (c == 1) r = s
                     }
-                    outputList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
+                    monoList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
+                    if (captureStereo) {
+                        leftList.add(l.toFloat().coerceIn(-1.0f, 1.0f))
+                        rightList.add(r.toFloat().coerceIn(-1.0f, 1.0f))
+                    }
                     i += ch
                 }
             }
@@ -654,16 +810,28 @@ object AudioQualityAuditor {
                 var offset = byteBuffer.position()
                 val limit = byteBuffer.limit()
 
-                while (offset + bytesPerFrame <= limit && outputList.size < maxSamples) {
+                while (offset + bytesPerFrame <= limit && monoList.size < maxSamples) {
                     var sum = 0.0
+                    var l = 0.0
+                    var r = 0.0
                     for (c in 0 until ch) {
                         val b0 = byteBuffer.get(offset + c * 3).toInt() and 0xFF
                         val b1 = byteBuffer.get(offset + c * 3 + 1).toInt() and 0xFF
                         val b2 = byteBuffer.get(offset + c * 3 + 2).toInt() // signed byte
                         val sample24 = (b2 shl 16) or (b1 shl 8) or b0
-                        sum += (sample24 / 8388608.0)
+                        if (sample24 != 0) {
+                            codecState.lsb8OrMask = codecState.lsb8OrMask or b0
+                            codecState.activeSampleCount++
+                        }
+                        val s = sample24 / 8388608.0
+                        sum += s
+                        if (c == 0) l = s else if (c == 1) r = s
                     }
-                    outputList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
+                    monoList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
+                    if (captureStereo) {
+                        leftList.add(l.toFloat().coerceIn(-1.0f, 1.0f))
+                        rightList.add(r.toFloat().coerceIn(-1.0f, 1.0f))
+                    }
                     offset += bytesPerFrame
                 }
                 byteBuffer.position(offset)
@@ -673,14 +841,20 @@ object AudioQualityAuditor {
                 val shortBuf = byteBuffer.asShortBuffer()
                 val totalShorts = shortBuf.remaining()
                 var i = 0
-                while (i < totalShorts && outputList.size < maxSamples) {
+                while (i + ch <= totalShorts && monoList.size < maxSamples) {
                     var sum = 0f
+                    var l = 0f
+                    var r = 0f
                     for (c in 0 until ch) {
-                        if (i + c < totalShorts) {
-                            sum += (shortBuf.get(i + c) / 32768.0f)
-                        }
+                        val s = shortBuf.get(i + c) / 32768.0f
+                        sum += s
+                        if (c == 0) l = s else if (c == 1) r = s
                     }
-                    outputList.add((sum / ch).coerceIn(-1.0f, 1.0f))
+                    monoList.add((sum / ch).coerceIn(-1.0f, 1.0f))
+                    if (captureStereo) {
+                        leftList.add(l.coerceIn(-1.0f, 1.0f))
+                        rightList.add(r.coerceIn(-1.0f, 1.0f))
+                    }
                     i += ch
                 }
             }
@@ -697,17 +871,15 @@ object AudioQualityAuditor {
     }
 
     /**
-     * 在线性功率域（Power Spectrum Density）计算加窗 FFT，严格除以 N^2 归一化
+     * 在线性功率域（Power Spectrum Density）计算 50% 重叠加窗 FFT，严格除以 N^2 归一化
      */
     fun computeLinearPowerSpectrum(samples: FloatArray): FloatArray {
-        val numFrames = min(samples.size / FFT_SIZE, 12)
         val spectrumBins = FFT_SIZE / 2
         val accumulatedPower = FloatArray(spectrumBins)
-        val normFactor = (FFT_SIZE.toDouble() * FFT_SIZE.toDouble() * max(1, numFrames)).toFloat()
 
-        if (numFrames <= 0) {
+        if (samples.size < FFT_SIZE) {
             val padded = FloatArray(FFT_SIZE)
-            System.arraycopy(samples, 0, padded, 0, min(samples.size, FFT_SIZE))
+            System.arraycopy(samples, 0, padded, 0, samples.size)
             applyHanningWindow(padded)
             val real = padded.clone()
             val imag = FloatArray(FFT_SIZE)
@@ -719,9 +891,13 @@ object AudioQualityAuditor {
             return accumulatedPower
         }
 
+        val numFrames = min((samples.size - FFT_SIZE) / FFT_HOP + 1, MAX_STFT_FRAMES)
+        val normFactor = (FFT_SIZE.toDouble() * FFT_SIZE.toDouble() * numFrames).toFloat()
+
         for (f in 0 until numFrames) {
+            val start = f * FFT_HOP
             val frameData = FloatArray(FFT_SIZE)
-            System.arraycopy(samples, f * FFT_SIZE, frameData, 0, FFT_SIZE)
+            System.arraycopy(samples, start, frameData, 0, FFT_SIZE)
             applyHanningWindow(frameData)
 
             val real = frameData.clone()
@@ -734,6 +910,135 @@ object AudioQualityAuditor {
         }
 
         return accumulatedPower
+    }
+
+    internal fun detectZeroPadded24Bit(
+        lsb8OrMask: Int,
+        activeSampleCount: Int,
+    ): Boolean = activeSampleCount >= 4096 && lsb8OrMask == 0
+
+    internal fun detectStereoCollapseCutoff(
+        leftSamples: FloatArray,
+        rightSamples: FloatArray,
+        sampleRate: Int,
+    ): StereoCollapseHit? {
+        val len = min(leftSamples.size, rightSamples.size)
+        if (len < FFT_SIZE || sampleRate < 40000) return null
+
+        val spectrumBins = FFT_SIZE / 2
+        val numFrames = min((len - FFT_SIZE) / FFT_HOP + 1, MAX_STFT_FRAMES)
+        val norm = FFT_SIZE.toDouble() * FFT_SIZE.toDouble() * numFrames
+
+        val pL = DoubleArray(spectrumBins)
+        val pR = DoubleArray(spectrumBins)
+        val pMid = DoubleArray(spectrumBins)
+        val pSide = DoubleArray(spectrumBins)
+        val crossReal = DoubleArray(spectrumBins)
+
+        val lReal = FloatArray(FFT_SIZE)
+        val lImag = FloatArray(FFT_SIZE)
+        val rReal = FloatArray(FFT_SIZE)
+        val rImag = FloatArray(FFT_SIZE)
+
+        for (f in 0 until numFrames) {
+            val start = f * FFT_HOP
+            System.arraycopy(leftSamples, start, lReal, 0, FFT_SIZE)
+            System.arraycopy(rightSamples, start, rReal, 0, FFT_SIZE)
+            lImag.fill(0f)
+            rImag.fill(0f)
+            applyHanningWindow(lReal)
+            applyHanningWindow(rReal)
+            radix2Fft(lReal, lImag)
+            radix2Fft(rReal, rImag)
+
+            for (i in 0 until spectrumBins) {
+                val lr = lReal[i].toDouble()
+                val li = lImag[i].toDouble()
+                val rr = rReal[i].toDouble()
+                val ri = rImag[i].toDouble()
+                val midR = (lr + rr) * 0.5
+                val midI = (li + ri) * 0.5
+                val sideR = (lr - rr) * 0.5
+                val sideI = (li - ri) * 0.5
+
+                pL[i] += (lr * lr + li * li) / norm
+                pR[i] += (rr * rr + ri * ri) / norm
+                pMid[i] += (midR * midR + midI * midI) / norm
+                pSide[i] += (sideR * sideR + sideI * sideI) / norm
+                crossReal[i] += (lr * rr + li * ri) / norm
+            }
+        }
+
+        val nyquistHz = sampleRate / 2
+        val binResHz = nyquistHz.toDouble() / spectrumBins
+
+        fun meanPower(
+            arr: DoubleArray,
+            startHz: Int,
+            endHz: Int,
+        ): Double {
+            val sb = (startHz / binResHz).toInt().coerceIn(0, spectrumBins - 1)
+            val eb = (endHz / binResHz).toInt().coerceIn(0, spectrumBins - 1)
+            if (eb <= sb) return arr[sb]
+            var sum = 0.0
+            for (k in sb..eb) sum += arr[k]
+            return sum / (eb - sb + 1)
+        }
+
+        fun bandCorr(
+            startHz: Int,
+            endHz: Int,
+        ): Double {
+            val sb = (startHz / binResHz).toInt().coerceIn(0, spectrumBins - 1)
+            val eb = (endHz / binResHz).toInt().coerceIn(0, spectrumBins - 1)
+            if (eb <= sb) return 0.0
+            var cSum = 0.0
+            var lSum = 0.0
+            var rSum = 0.0
+            for (k in sb..eb) {
+                cSum += crossReal[k]
+                lSum += pL[k]
+                rSum += pR[k]
+            }
+            val denom = sqrt(lSum * rSum)
+            return if (denom > 1e-18) cSum / denom else 0.0
+        }
+
+        val midRefDb = 10.0 * log10(max(meanPower(pMid, 2000, 8000), 1e-18))
+
+        for (fc in listOf(16000, 17000, 18000)) {
+            val preStart = max(2000, fc - 2500)
+            val preEnd = fc - 200
+            val postStart = fc + 200
+            val postEnd = min(nyquistHz - 200, fc + 2500)
+            if (postEnd <= postStart + 400) continue
+
+            val preMidDb = 10.0 * log10(max(meanPower(pMid, preStart, preEnd), 1e-18))
+            val postMidDb = 10.0 * log10(max(meanPower(pMid, postStart, postEnd), 1e-18))
+            val preSideDb = 10.0 * log10(max(meanPower(pSide, preStart, preEnd), 1e-18))
+            val postSideDb = 10.0 * log10(max(meanPower(pSide, postStart, postEnd), 1e-18))
+
+            val preCorr = bandCorr(preStart, preEnd)
+            val postCorr = bandCorr(postStart, postEnd)
+            val corrJump = postCorr - preCorr
+            val sideDropDb = preSideDb - postSideDb
+
+            if (preMidDb >= midRefDb - 34.0 &&
+                postMidDb >= -118.0 &&
+                preCorr <= 0.68 &&
+                postCorr >= 0.88 &&
+                corrJump >= 0.32 &&
+                sideDropDb >= 12.0
+            ) {
+                return StereoCollapseHit(
+                    cutoffFrequencyHz = fc,
+                    preCorr = preCorr.toFloat(),
+                    postCorr = postCorr.toFloat(),
+                    sideDropDb = sideDropDb.toFloat(),
+                )
+            }
+        }
+        return null
     }
 
     /**
