@@ -170,7 +170,21 @@ object RecentPlaybackManager {
                             loaded
                         }
                     synchronized(entriesLock) {
-                        recentEntries = sanitized.toMutableList()
+                        if (recentEntries.isEmpty()) {
+                            recentEntries = sanitized.toMutableList()
+                        } else {
+                            val seenKeys = HashSet<String>(recentEntries.size + sanitized.size)
+                            val merged = ArrayList<RecentSongEntry>(maxRecentItems)
+                            for (entry in recentEntries) {
+                                val key = entry.song.songMid.ifBlank { "${entry.song.name}|${entry.song.singer}" }
+                                if (seenKeys.add(key)) merged.add(entry)
+                            }
+                            for (entry in sanitized) {
+                                val key = entry.song.songMid.ifBlank { "${entry.song.name}|${entry.song.singer}" }
+                                if (seenKeys.add(key)) merged.add(entry)
+                            }
+                            recentEntries = merged.take(maxRecentItems).toMutableList()
+                        }
                         _recentSongsFlow.value = recentEntries.map { it.song }
                     }
                 }

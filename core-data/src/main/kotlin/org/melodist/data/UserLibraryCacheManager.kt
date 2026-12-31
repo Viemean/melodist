@@ -71,6 +71,7 @@ data class PlaylistSongsCache(
 
 object UserLibraryCacheManager {
     private const val TAG = "UserLibraryCache"
+    private const val MAX_FAVORITE_PAGES = 200
     private const val CACHE_FILE_NAME = "user_library_cache.json"
     private const val FAV_SONGS_CACHE_FILE_NAME = "favorite_songs_cache.json"
     private const val FAV_CATEGORIES_CACHE_FILE_NAME = "favorite_categories_cache.json"
@@ -106,6 +107,13 @@ object UserLibraryCacheManager {
     private val playlistMetadataMemoryCache = TimedLruCache<String, Playlist>(100, 24 * 60 * 60 * 1000L)
     private var isObservingUser = false
     private var periodicRefreshJob: Job? = null
+
+    init {
+        org.melodist.data.cache.MemoryCacheRegistry.register(
+            "UserLibraryCacheManager.playlistCache",
+            onClear = { playlistCacheMap.clear() },
+        )
+    }
 
     @Volatile
     private var favSongsDiskLoadJob: Job? = null
@@ -295,8 +303,9 @@ object UserLibraryCacheManager {
                 val allSongs = mutableListOf<Song>()
                 var page = 1
                 var hasMore = true
-                while (hasMore) {
+                while (hasMore && page <= MAX_FAVORITE_PAGES) {
                     val result = apiService.getFavoriteSongsDetail(page = page, pageSize = 100)
+                    if (result.songs.isEmpty()) break
                     allSongs.addAll(result.songs)
                     hasMore = result.hasMore
                     page++
@@ -644,18 +653,7 @@ object UserLibraryCacheManager {
                 if (!UserSession.isLoggedIn || UserSession.profile.uin != opUin) return@launch
                 if (!success) {
                     Log.w("UserLibraryData", "Album favorite toggle failed on server, rolling back local cache")
-                    val rollbackData = _libraryFlow.value
-                    val rollbackAlbums = rollbackData.favoriteAlbums.toMutableList()
-                    if (isFavorited) {
-                        rollbackAlbums.removeAll { it.mid == album.mid }
-                    } else {
-                        if (rollbackAlbums.none { it.mid == album.mid }) {
-                            rollbackAlbums.add(0, album)
-                        }
-                    }
-                    val reverted = rollbackData.copy(favoriteAlbums = rollbackAlbums)
-                    _libraryFlow.value = reverted
-                    saveToDisk(reverted)
+                    rollbackAlbumFavorite(album, isFavorited)
                     _eventFlow.tryEmit(if (isFavorited) "专辑收藏失败，已恢复" else "取消收藏专辑失败，已恢复")
                     return@launch
                 }
@@ -667,9 +665,26 @@ object UserLibraryCacheManager {
                 if (e is CancellationException) throw e
                 if (UserSession.profile.uin != opUin) return@launch
                 Log.w("UserLibraryData", "Operation failed", e)
+                rollbackAlbumFavorite(album, isFavorited)
                 _eventFlow.tryEmit(if (isFavorited) "专辑收藏失败，已恢复" else "取消收藏专辑失败，已恢复")
             }
         }
+    }
+
+    private fun rollbackAlbumFavorite(
+        album: Album,
+        attemptedFavorited: Boolean,
+    ) {
+        val rollbackData = _libraryFlow.value
+        val rollbackAlbums = rollbackData.favoriteAlbums.toMutableList()
+        if (attemptedFavorited) {
+            rollbackAlbums.removeAll { it.mid == album.mid }
+        } else if (rollbackAlbums.none { it.mid == album.mid }) {
+            rollbackAlbums.add(0, album)
+        }
+        val reverted = rollbackData.copy(favoriteAlbums = rollbackAlbums)
+        _libraryFlow.value = reverted
+        saveToDisk(reverted)
     }
 
     /**
@@ -719,28 +734,7 @@ object UserLibraryCacheManager {
                 if (!UserSession.isLoggedIn || UserSession.profile.uin != opUin) return@launch
                 if (!success) {
                     Log.w("UserLibraryData", "Favorite toggle failed on server, rolling back local cache")
-                    val rollbackData = _libraryFlow.value
-                    val rollbackPlaylists = rollbackData.playlists.toMutableList()
-                    if (isFavorited) {
-                        rollbackPlaylists.removeAll {
-                            (playlist.tid > 0L && it.tid == playlist.tid) ||
-                                (playlist.dirId > 0L && it.dirId == playlist.dirId) ||
-                                (dissId > 0L && (it.tid == dissId || it.dirId == dissId))
-                        }
-                    } else {
-                        val exists =
-                            rollbackPlaylists.any {
-                                (playlist.tid > 0L && it.tid == playlist.tid) ||
-                                    (playlist.dirId > 0L && it.dirId == playlist.dirId) ||
-                                    (dissId > 0L && (it.tid == dissId || it.dirId == dissId))
-                            }
-                        if (!exists) {
-                            rollbackPlaylists.add(0, playlist.copy(isFav = true))
-                        }
-                    }
-                    val reverted = rollbackData.copy(playlists = rollbackPlaylists)
-                    _libraryFlow.value = reverted
-                    saveToDisk(reverted)
+                    rollbackPlaylistFavorite(playlist, dissId, isFavorited)
                     _eventFlow.tryEmit(if (isFavorited) "歌单收藏失败，已恢复" else "取消收藏歌单失败，已恢复")
                     return@launch
                 }
@@ -752,9 +746,39 @@ object UserLibraryCacheManager {
                 if (e is CancellationException) throw e
                 if (UserSession.profile.uin != opUin) return@launch
                 Log.w("UserLibraryData", "Operation failed", e)
+                rollbackPlaylistFavorite(playlist, dissId, isFavorited)
                 _eventFlow.tryEmit(if (isFavorited) "歌单收藏失败，已恢复" else "取消收藏歌单失败，已恢复")
             }
         }
+    }
+
+    private fun rollbackPlaylistFavorite(
+        playlist: Playlist,
+        dissId: Long,
+        attemptedFavorited: Boolean,
+    ) {
+        val rollbackData = _libraryFlow.value
+        val rollbackPlaylists = rollbackData.playlists.toMutableList()
+        if (attemptedFavorited) {
+            rollbackPlaylists.removeAll {
+                (playlist.tid > 0L && it.tid == playlist.tid) ||
+                    (playlist.dirId > 0L && it.dirId == playlist.dirId) ||
+                    (dissId > 0L && (it.tid == dissId || it.dirId == dissId))
+            }
+        } else {
+            val exists =
+                rollbackPlaylists.any {
+                    (playlist.tid > 0L && it.tid == playlist.tid) ||
+                        (playlist.dirId > 0L && it.dirId == playlist.dirId) ||
+                        (dissId > 0L && (it.tid == dissId || it.dirId == dissId))
+                }
+            if (!exists) {
+                rollbackPlaylists.add(0, playlist.copy(isFav = true))
+            }
+        }
+        val reverted = rollbackData.copy(playlists = rollbackPlaylists)
+        _libraryFlow.value = reverted
+        saveToDisk(reverted)
     }
 
     private fun startPeriodicRefresh() {

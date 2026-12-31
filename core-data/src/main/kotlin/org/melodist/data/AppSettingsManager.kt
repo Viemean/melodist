@@ -10,6 +10,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.data.cache.CacheDirs
@@ -418,34 +419,34 @@ object AppSettingsManager {
 
     fun setDownloadDirectory(dirPath: String) {
         val normalized = dirPath.trim()
-        _settings.value = _settings.value.copy(downloadDirectory = normalized)
+        _settings.update { it.copy(downloadDirectory = normalized) }
         prefs?.edit()?.putString(KEY_DOWNLOAD_DIRECTORY, normalized)?.apply()
     }
 
     fun setLyricSaveMode(mode: LyricSaveMode) {
-        _settings.value = _settings.value.copy(lyricSaveMode = mode)
+        _settings.update { it.copy(lyricSaveMode = mode) }
         prefs?.edit()?.putString(KEY_LYRIC_SAVE_MODE, mode.name)?.apply()
     }
 
     fun setSaveLyricTranslation(enable: Boolean) {
-        _settings.value = _settings.value.copy(saveLyricTranslation = enable)
+        _settings.update { it.copy(saveLyricTranslation = enable) }
         prefs?.edit()?.putBoolean(KEY_SAVE_LYRIC_TRANSLATION, enable)?.apply()
     }
 
     fun setPreferredQualityTier(tier: AudioQualityTier) {
-        _settings.value = _settings.value.copy(preferredQualityTier = tier)
+        _settings.update { it.copy(preferredQualityTier = tier) }
         prefs?.edit()?.putString(KEY_PREFERRED_TIER, tier.name)?.apply()
     }
 
     fun updatePreferredQualityTier(tier: AudioQualityTier) = setPreferredQualityTier(tier)
 
     fun setCellularQualityTier(tier: AudioQualityTier) {
-        _settings.value = _settings.value.copy(cellularQualityTier = tier)
+        _settings.update { it.copy(cellularQualityTier = tier) }
         prefs?.edit()?.putString(KEY_CELLULAR_TIER, tier.name)?.apply()
     }
 
     fun setEnableAudioPassthrough(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableAudioPassthrough = enable)
+        _settings.update { it.copy(enableAudioPassthrough = enable) }
         prefs?.edit()?.putBoolean(KEY_AUDIO_PASSTHROUGH, enable)?.apply()
         onAudioPassthroughChangedListener?.invoke(enable)
     }
@@ -453,70 +454,70 @@ object AppSettingsManager {
     fun updateAudioPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)
 
     fun setEnableUsbBitPerfect(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableUsbBitPerfect = enable)
+        _settings.update { it.copy(enableUsbBitPerfect = enable) }
         prefs?.edit()?.putBoolean(KEY_USB_BIT_PERFECT, enable)?.apply()
         onUsbBitPerfectChangedListener?.invoke(enable)
     }
 
     fun setEnableBackgroundMessageNotification(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableBackgroundMessageNotification = enable)
+        _settings.update { it.copy(enableBackgroundMessageNotification = enable) }
         prefs?.edit()?.putBoolean(KEY_ENABLE_BACKGROUND_MESSAGE_NOTIFICATION, enable)?.apply()
     }
 
     fun setEnableUsbVolumeControl(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableUsbVolumeControl = enable)
+        _settings.update { it.copy(enableUsbVolumeControl = enable) }
         prefs?.edit()?.putBoolean(KEY_USB_VOLUME_CONTROL, enable)?.apply()
         onUsbVolumeControlChangedListener?.invoke(enable)
     }
 
     fun setEnableAutoMatchLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableAutoMatchLyrics = enable)
+        _settings.update { it.copy(enableAutoMatchLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_AUTO_MATCH_LYRICS, enable)?.apply()
     }
 
     fun updateAutoMatchLyrics(enable: Boolean) = setEnableAutoMatchLyrics(enable)
 
     fun setShowBilingualTranslation(enable: Boolean) {
-        _settings.value = _settings.value.copy(showBilingualLyrics = enable)
+        _settings.update { it.copy(showBilingualLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_BILINGUAL_TRANS, enable)?.apply()
     }
 
     fun updateShowBilingualLyrics(enable: Boolean) = setShowBilingualTranslation(enable)
 
     fun setShowRomajiLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(showRomajiLyrics = enable)
+        _settings.update { it.copy(showRomajiLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_SHOW_ROMAJI_LYRICS, enable)?.apply()
     }
 
     fun updateShowRomajiLyrics(enable: Boolean) = setShowRomajiLyrics(enable)
 
     fun setIslandLyricTransOnly(enable: Boolean) {
-        _settings.value = _settings.value.copy(islandLyricTransOnly = enable)
+        _settings.update { it.copy(islandLyricTransOnly = enable) }
         prefs?.edit()?.putBoolean(KEY_ISLAND_LYRIC_TRANS_ONLY, enable)?.apply()
     }
 
     fun setEnableLiveUpdateLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableLiveUpdateLyrics = enable)
+        _settings.update { it.copy(enableLiveUpdateLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_LIVE_UPDATE_LYRICS, enable)?.apply()
     }
 
     fun setEnableHyperSuperIsland(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableHyperSuperIsland = enable)
+        _settings.update { it.copy(enableHyperSuperIsland = enable) }
         prefs?.edit()?.putBoolean(KEY_HYPER_SUPER_ISLAND, enable)?.apply()
     }
 
     fun setEnableWordByWordAnimation(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableWordByWordAnim = enable)
+        _settings.update { it.copy(enableWordByWordAnim = enable) }
         prefs?.edit()?.putBoolean(KEY_WORD_ANIM, enable)?.apply()
     }
 
     fun setKeepScreenOnOnLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(keepScreenOnOnLyrics = enable)
+        _settings.update { it.copy(keepScreenOnOnLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_KEEP_SCREEN_ON_ON_LYRICS, enable)?.apply()
     }
 
     fun setLyricFontSize(size: LyricFontSize) {
-        _settings.value = _settings.value.copy(lyricFontSize = size)
+        _settings.update { it.copy(lyricFontSize = size) }
         prefs?.edit()?.putString(KEY_LYRIC_FONT_SIZE, size.name)?.apply()
     }
 
@@ -524,11 +525,12 @@ object AppSettingsManager {
 
     fun setCustomLyricFontSize(sizeSp: Int) {
         val clamped = sizeSp.coerceIn(14, 48)
-        _settings.value =
-            _settings.value.copy(
+        _settings.update {
+            it.copy(
                 customLyricFontSizeSp = clamped,
                 lyricFontSize = LyricFontSize.Custom,
             )
+        }
         prefs
             ?.edit()
             ?.putInt(KEY_CUSTOM_LYRIC_FONT_SIZE, clamped)
@@ -539,63 +541,64 @@ object AppSettingsManager {
     fun updateCustomLyricFontSize(sizeSp: Int) = setCustomLyricFontSize(sizeSp)
 
     fun setScreenSaverTimeout(timeout: ScreenSaverTimeout) {
-        _settings.value = _settings.value.copy(screenSaverTimeout = timeout)
+        _settings.update { it.copy(screenSaverTimeout = timeout) }
         prefs?.edit()?.putString(KEY_SCREENSAVER_TIMEOUT, timeout.name)?.apply()
     }
 
     fun updateScreenSaverTimeout(timeout: ScreenSaverTimeout) = setScreenSaverTimeout(timeout)
 
     fun setScreenSaverBrightness(brightness: ScreenSaverBrightness) {
-        _settings.value = _settings.value.copy(screenSaverBrightness = brightness)
+        _settings.update { it.copy(screenSaverBrightness = brightness) }
         prefs?.edit()?.putString(KEY_SCREENSAVER_BRIGHTNESS, brightness.name)?.apply()
     }
 
     fun updateScreenSaverBrightness(brightness: ScreenSaverBrightness) = setScreenSaverBrightness(brightness)
 
     fun setEnablePixelShift(enable: Boolean) {
-        _settings.value = _settings.value.copy(enablePixelShift = enable)
+        _settings.update { it.copy(enablePixelShift = enable) }
         prefs?.edit()?.putBoolean(KEY_SCREENSAVER_PIXEL_SHIFT, enable)?.apply()
     }
 
     fun updateEnablePixelShift(enable: Boolean) = setEnablePixelShift(enable)
 
     fun setEnableScreenSaverDuringPlayback(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableScreenSaverDuringPlayback = enable)
+        _settings.update { it.copy(enableScreenSaverDuringPlayback = enable) }
         prefs?.edit()?.putBoolean(KEY_SCREENSAVER_DURING_PLAYBACK, enable)?.apply()
     }
 
     fun updateEnableScreenSaverDuringPlayback(enable: Boolean) = setEnableScreenSaverDuringPlayback(enable)
 
     fun setEnableScreenSaverLyrics(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableScreenSaverLyrics = enable)
+        _settings.update { it.copy(enableScreenSaverLyrics = enable) }
         prefs?.edit()?.putBoolean(KEY_SCREENSAVER_LYRICS, enable)?.apply()
     }
 
     fun updateEnableScreenSaverLyrics(enable: Boolean) = setEnableScreenSaverLyrics(enable)
 
     fun setThemeMode(mode: ThemeMode) {
-        _settings.value = _settings.value.copy(themeMode = mode)
+        _settings.update { it.copy(themeMode = mode) }
         prefs?.edit()?.putString(KEY_THEME_MODE, mode.name)?.apply()
     }
 
     fun setDynamicColor(enable: Boolean) {
-        _settings.value = _settings.value.copy(dynamicColor = enable)
+        _settings.update { it.copy(dynamicColor = enable) }
         prefs?.edit()?.putBoolean(KEY_DYNAMIC_COLOR, enable)?.apply()
     }
 
     fun setColorTheme(theme: AppColorTheme) {
-        _settings.value = _settings.value.copy(colorTheme = theme)
+        _settings.update { it.copy(colorTheme = theme) }
         prefs?.edit()?.putString(KEY_COLOR_THEME, theme.name)?.apply()
     }
 
     fun setCustomColorHex(hex: String) {
         val trimmed = hex.trim()
         val formatted = if (trimmed.startsWith("#")) trimmed else "#$trimmed"
-        _settings.value =
-            _settings.value.copy(
+        _settings.update {
+            it.copy(
                 customColorHex = formatted,
                 colorTheme = AppColorTheme.Custom,
             )
+        }
         prefs
             ?.edit()
             ?.putString(KEY_CUSTOM_COLOR_HEX, formatted)
@@ -604,7 +607,7 @@ object AppSettingsManager {
     }
 
     fun setAmoledDark(enable: Boolean) {
-        _settings.value = _settings.value.copy(amoledDark = enable)
+        _settings.update { it.copy(amoledDark = enable) }
         prefs?.edit()?.putBoolean(KEY_AMOLED_DARK, enable)?.apply()
     }
 
@@ -615,44 +618,44 @@ object AppSettingsManager {
     }
 
     fun setEnableMcpServer(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableMcpServer = enable)
+        _settings.update { it.copy(enableMcpServer = enable) }
         prefs?.edit()?.putBoolean(KEY_ENABLE_MCP_SERVER, enable)?.apply()
     }
 
     fun setEnableLoudnessNormalization(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableLoudnessNormalization = enable)
+        _settings.update { it.copy(enableLoudnessNormalization = enable) }
         prefs?.edit()?.putBoolean(KEY_ENABLE_LOUDNESS_NORMALIZATION, enable)?.apply()
     }
 
     fun setAllowSimultaneousPlayback(enable: Boolean) {
-        _settings.value = _settings.value.copy(allowSimultaneousPlayback = enable)
+        _settings.update { it.copy(allowSimultaneousPlayback = enable) }
         prefs?.edit()?.putBoolean(KEY_ALLOW_SIMULTANEOUS_PLAYBACK, enable)?.apply()
     }
 
     fun setEnableTvDlnaRenderer(enable: Boolean) {
-        _settings.value = _settings.value.copy(enableTvDlnaRenderer = enable)
+        _settings.update { it.copy(enableTvDlnaRenderer = enable) }
         prefs?.edit()?.putBoolean(KEY_ENABLE_TV_DLNA_RENDERER, enable)?.apply()
     }
 
     fun setTvRemoteMaxVolumePercent(percent: Int) {
         val clamped = percent.coerceIn(10, 100)
-        _settings.value = _settings.value.copy(tvRemoteMaxVolumePercent = clamped)
+        _settings.update { it.copy(tvRemoteMaxVolumePercent = clamped) }
         prefs?.edit()?.putInt(KEY_TV_REMOTE_MAX_VOLUME_PERCENT, clamped)?.apply()
     }
 
     fun setMcpAllowDelete(allow: Boolean) {
-        _settings.value = _settings.value.copy(mcpAllowDelete = allow)
+        _settings.update { it.copy(mcpAllowDelete = allow) }
         prefs?.edit()?.putBoolean(KEY_MCP_ALLOW_DELETE, allow)?.apply()
     }
 
     fun setMcpServerPort(port: Int) {
-        _settings.value = _settings.value.copy(mcpServerPort = port)
+        _settings.update { it.copy(mcpServerPort = port) }
         prefs?.edit()?.putInt(KEY_MCP_SERVER_PORT, port)?.apply()
     }
 
     fun regenerateMcpAuthToken(): String {
         val newToken = generateSecureToken()
-        _settings.value = _settings.value.copy(mcpAuthToken = newToken)
+        _settings.update { it.copy(mcpAuthToken = newToken) }
         prefs?.edit()?.putString(KEY_MCP_AUTH_TOKEN, newToken)?.apply()
         return newToken
     }

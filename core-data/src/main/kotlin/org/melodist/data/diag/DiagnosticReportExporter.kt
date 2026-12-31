@@ -191,7 +191,8 @@ object DiagnosticReportExporter {
                     byteCount = bytes.size,
                 )
             } catch (e: Exception) {
-                runCatching { resolver.delete(uri, null, null) }
+                val _ = runCatching { resolver.delete(uri, null, null) }
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 DiagnosticExportResult.Failure(e.message ?: e.javaClass.simpleName)
             }
         }
