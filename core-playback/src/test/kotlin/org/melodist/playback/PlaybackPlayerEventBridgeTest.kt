@@ -1,5 +1,7 @@
 package org.melodist.playback
 
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +24,7 @@ class PlaybackPlayerEventBridgeTest {
         var playWhenReady: Boolean = true,
         var currentPosition: Long = 62_000L,
         var duration: Long = 152_000L,
+        var currentMediaItem: MediaItem? = null,
     )
 
     private fun defaultValueForReturnType(returnType: Class<*>): Any? =
@@ -45,6 +48,7 @@ class PlaybackPlayerEventBridgeTest {
                 "getPlayWhenReady" -> state.playWhenReady
                 "getCurrentPosition" -> state.currentPosition
                 "getDuration" -> state.duration
+                "getCurrentMediaItem" -> state.currentMediaItem
                 else -> defaultValueForReturnType(method.returnType)
             }
         } as ExoPlayer
@@ -189,5 +193,55 @@ class PlaybackPlayerEventBridgeTest {
         bridge.listener.onPlaybackStateChanged(Player.STATE_READY)
         assertFalse(switching)
         assertTrue(uiIsPlaying)
+    }
+
+    @Test
+    fun `onPlayerError ignores stale error from previous media item during track transition`() {
+        val state =
+            FakePlayerState(
+                currentMediaItem = MediaItem.Builder().setMediaId("prev_song_mid").build(),
+            )
+        var switching = true
+        val bridge =
+            createBridge(
+                state,
+                clockMs = { 1_000L },
+                isSwitchingQuality = { switching },
+                onSwitchingQualitySet = { switching = it },
+            )
+
+        val err = PlaybackException("stale", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        bridge.listener.onPlayerError(err)
+
+        assertTrue(switching, "Stale error for previous track must not alter current track state")
+    }
+
+    @Test
+    fun `onPlayerError clears switching quality flag for current track`() {
+        val state =
+            FakePlayerState(
+                currentMediaItem = MediaItem.Builder().setMediaId("001IGe9H11UXeG").build(),
+            )
+        var switching = true
+        val bridge =
+            createBridge(
+                state,
+                clockMs = { 1_000L },
+                isSwitchingQuality = { switching },
+                onSwitchingQualitySet = { switching = it },
+            )
+
+        val err = PlaybackException("decode error", null, PlaybackException.ERROR_CODE_DECODING_FAILED)
+        bridge.listener.onPlayerError(err)
+
+        assertFalse(switching)
+    }
+
+    @Test
+    fun `matchesSongCacheKey avoids substring collisions`() {
+        assertTrue(MediaCacheManager.matchesSongCacheKey("melodist_123_SQ", "123"))
+        assertTrue(MediaCacheManager.matchesSongCacheKey("melodist_123", "123"))
+        assertFalse(MediaCacheManager.matchesSongCacheKey("melodist_1234_SQ", "123"))
+        assertFalse(MediaCacheManager.matchesSongCacheKey("melodist_00123_SQ", "123"))
     }
 }

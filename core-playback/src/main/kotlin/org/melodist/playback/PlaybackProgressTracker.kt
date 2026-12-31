@@ -20,6 +20,7 @@ class PlaybackProgressTracker(
     private val getCurrentSong: () -> Song?,
     private val getCurrentTier: () -> AudioQualityTier,
     private val isCurrentTrackFromCache: () -> Boolean,
+    private val isTransitioning: () -> Boolean,
     private val getDurationMs: () -> Long,
     private val isSongFavorite: (songMid: String) -> Boolean,
     private val onPositionUpdated: (positionMs: Long) -> Unit,
@@ -85,6 +86,10 @@ class PlaybackProgressTracker(
                         continue
                     }
                     getPlayer()?.let { player ->
+                        if (isTransitioning()) {
+                            delay(50L)
+                            continue
+                        }
                         val currentBuf = player.bufferedPosition.coerceAtLeast(0L)
                         onBufferedPositionUpdated(currentBuf)
 

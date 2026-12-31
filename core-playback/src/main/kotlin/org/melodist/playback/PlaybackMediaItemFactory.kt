@@ -5,16 +5,51 @@ import android.os.Bundle
 import android.util.Log
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import java.io.File
+import java.util.Collections
 
 /**
  * 负责构建 Android Media3 所需的 MediaItem 与 MediaMetadata
  */
 object PlaybackMediaItemFactory {
+    private const val MAX_ARTWORK_BYTES = 2 * 1024 * 1024L
+    private const val ARTWORK_CACHE_CAPACITY = 8
+
     var extraMetadataProvider: ((song: Song, lyrics: List<LyricLine>) -> Bundle?)? = null
+
+    private val artworkCache: MutableMap<String, ByteArray> =
+        Collections.synchronizedMap(
+            object : LinkedHashMap<String, ByteArray>(ARTWORK_CACHE_CAPACITY, 0.75f, true) {
+                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?): Boolean = size > ARTWORK_CACHE_CAPACITY
+            },
+        )
+
+    init {
+        MemoryCacheRegistry.register(
+            "PlaybackMediaItemFactory.artwork",
+            onClear = { artworkCache.clear() },
+        )
+    }
+
+    internal fun clearArtworkCacheForTest() {
+        artworkCache.clear()
+    }
+
+    internal fun readLocalArtworkBytes(coverUrl: String): ByteArray? {
+        val file = File(coverUrl.removePrefix("file://").substringBefore('?'))
+        if (!file.exists()) return null
+        val len = file.length()
+        if (len !in 1..MAX_ARTWORK_BYTES) return null
+        val cacheKey = "${file.absolutePath}|${file.lastModified()}|$len"
+        artworkCache[cacheKey]?.let { return it }
+        val bytes = file.readBytes()
+        artworkCache[cacheKey] = bytes
+        return bytes
+    }
 
     fun buildMediaMetadata(
         song: Song,
@@ -47,9 +82,8 @@ object PlaybackMediaItemFactory {
             builder.setArtworkUri(Uri.parse(coverUrl))
             if (coverUrl.startsWith("file://")) {
                 try {
-                    val file = File(coverUrl.removePrefix("file://").substringBefore('?'))
-                    if (file.exists() && file.length() in 1..(2 * 1024 * 1024)) {
-                        builder.setArtworkData(file.readBytes(), MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    readLocalArtworkBytes(coverUrl)?.let { bytes ->
+                        builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
                     }
                 } catch (e: Exception) {
                     Log.w("PlaybackMediaItemFactory", "Operation failed", e)

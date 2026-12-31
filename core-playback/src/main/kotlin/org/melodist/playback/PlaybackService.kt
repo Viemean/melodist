@@ -32,9 +32,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.melodist.data.AppSettingsManager
+import java.util.concurrent.atomic.AtomicReference
 
 class PlaybackService : MediaSessionService() {
-    private data class LegacyMetadataSyncRequest(
+    internal data class LegacyMetadataSyncRequest(
         val fwkSession: android.media.session.MediaSession,
         val song: org.melodist.model.Song,
         val lyrics: List<org.melodist.model.LyricLine>,
@@ -48,8 +49,10 @@ class PlaybackService : MediaSessionService() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val legacyMetadataDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val legacyMetadataChannel = Channel<LegacyMetadataSyncRequest>(Channel.CONFLATED)
+    private val pendingLegacyMetadataRequest = AtomicReference<LegacyMetadataSyncRequest?>(null)
+    private val legacyMetadataSignal = Channel<Unit>(Channel.CONFLATED)
     private var wakeLock: android.os.PowerManager.WakeLock? = null
+    private var wakeLockRenewJob: kotlinx.coroutines.Job? = null
     private var guardedFwkSession: android.media.session.MediaSession? = null
     private var fwkMetadataCallback: android.media.session.MediaController.Callback? = null
     private var cachedSessionCompatOwner: MediaSession? = null
@@ -88,9 +91,13 @@ class PlaybackService : MediaSessionService() {
                                 if (!PlaybackManager.isRemoteActive.value) {
                                     PlaybackManager.pause()
                                 }
-                                usbAudio.onDeviceDetached(device)
-                                PlaybackManager.onUsbDeviceDisconnected()
-                                PlaybackManager.reloadAudioPipeline(forcePause = true)
+                                serviceScope.launch(Dispatchers.IO) {
+                                    usbAudio.onDeviceDetached(device)
+                                    withContext(Dispatchers.Main) {
+                                        PlaybackManager.onUsbDeviceDisconnected()
+                                        PlaybackManager.reloadAudioPipeline(forcePause = true)
+                                    }
+                                }
                             }
                         }
                     }
@@ -140,6 +147,18 @@ class PlaybackService : MediaSessionService() {
         const val EXTRA_START_FOREGROUND = "org.melodist.playback.EXTRA_START_FOREGROUND"
         const val CHANNEL_ID = "melodist_playback_channel_v3"
         const val NOTIFICATION_ID = 1001
+        private const val WAKE_LOCK_TIMEOUT_MS = 10 * 60 * 1000L
+        private const val WAKE_LOCK_RENEW_INTERVAL_MS = 8 * 60 * 1000L
+
+        internal fun enqueueLegacyMetadataRequest(
+            slot: AtomicReference<LegacyMetadataSyncRequest?>,
+            incoming: LegacyMetadataSyncRequest,
+        ) {
+            slot.updateAndGet { prev ->
+                val preserveForce = prev != null && prev.force && prev.song.songMid == incoming.song.songMid
+                if (preserveForce && !incoming.force) incoming.copy(force = true) else incoming
+            }
+        }
     }
 
     private val sessionCallback =
@@ -290,8 +309,9 @@ class PlaybackService : MediaSessionService() {
         }
 
         serviceScope.launch(legacyMetadataDispatcher) {
-            for (request in legacyMetadataChannel) {
+            for (signal in legacyMetadataSignal) {
                 if (!isActive) break
+                val request = pendingLegacyMetadataRequest.getAndSet(null) ?: continue
                 performLegacyMediaMetadataSync(request)
             }
         }
@@ -428,8 +448,11 @@ class PlaybackService : MediaSessionService() {
         PlaybackManager.flushActivePlaybackSession()
         guardRestoreJob?.cancel()
         guardRestoreJob = null
+        wakeLockRenewJob?.cancel()
+        wakeLockRenewJob = null
         updateWakeLock(false)
-        legacyMetadataChannel.close()
+        pendingLegacyMetadataRequest.set(null)
+        legacyMetadataSignal.close()
         serviceScope.cancel()
         forwardingPlayer = null
         cachedSessionCompatOwner = null
@@ -454,16 +477,16 @@ class PlaybackService : MediaSessionService() {
         val duration =
             PlaybackManager.durationMs.value.takeIf { it > 0 }
                 ?: (if (song.durationSeconds > 0) song.durationSeconds * 1000L else 0L)
-        val _ =
-            legacyMetadataChannel.trySend(
-                LegacyMetadataSyncRequest(
-                    fwkSession = fwkSession,
-                    song = song,
-                    lyrics = lyrics,
-                    durationMs = duration,
-                    force = force,
-                ),
+        val incoming =
+            LegacyMetadataSyncRequest(
+                fwkSession = fwkSession,
+                song = song,
+                lyrics = lyrics,
+                durationMs = duration,
+                force = force,
             )
+        enqueueLegacyMetadataRequest(pendingLegacyMetadataRequest, incoming)
+        val _ = legacyMetadataSignal.trySend(Unit)
     }
 
     private fun performLegacyMediaMetadataSync(request: LegacyMetadataSyncRequest) {
@@ -642,9 +665,24 @@ class PlaybackService : MediaSessionService() {
         try {
             if (acquire) {
                 if (wakeLock?.isHeld == false) {
-                    wakeLock?.acquire(10 * 60 * 1000L)
+                    wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+                }
+                if (wakeLockRenewJob?.isActive != true) {
+                    wakeLockRenewJob =
+                        serviceScope.launch {
+                            while (isActive) {
+                                delay(WAKE_LOCK_RENEW_INTERVAL_MS)
+                                try {
+                                    wakeLock?.acquire(WAKE_LOCK_TIMEOUT_MS)
+                                } catch (e: Exception) {
+                                    Log.w("PlaybackService", "Error renewing wake lock", e)
+                                }
+                            }
+                        }
                 }
             } else {
+                wakeLockRenewJob?.cancel()
+                wakeLockRenewJob = null
                 if (wakeLock?.isHeld == true) {
                     wakeLock?.release()
                 }

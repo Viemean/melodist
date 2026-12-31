@@ -26,12 +26,23 @@ object PlaybackPlayerBinder {
         seekToMs: Long,
         isMuted: Boolean,
         targetVolume: Float,
+        playWhenReady: Boolean,
         onPlaybackStarted: (actualTier: AudioQualityTier, isCache: Boolean, fraction: Float) -> Unit,
         onWebDavPostAction: () -> Unit,
         onLocalFilePostAction: () -> Unit,
         onFailure: (message: String, allowRetry: Boolean, isNetworkError: Boolean) -> Unit,
     ) {
         val effectiveVolume = if (isMuted) 0f else targetVolume
+
+        fun startPreparedPlayer() {
+            player.volume = effectiveVolume
+            player.prepare()
+            if (playWhenReady) {
+                player.play()
+            } else {
+                player.pause()
+            }
+        }
         when (target) {
             is PlaybackTargetResult.LocalFile -> {
                 if (seekToMs > 0L) {
@@ -39,9 +50,7 @@ object PlaybackPlayerBinder {
                 } else {
                     player.setMediaItem(target.mediaItem)
                 }
-                player.volume = effectiveVolume
-                player.prepare()
-                player.play()
+                startPreparedPlayer()
                 onPlaybackStarted(target.actualTier, true, 1f)
                 onLocalFilePostAction()
             }
@@ -52,9 +61,7 @@ object PlaybackPlayerBinder {
                 } else {
                     player.setMediaSource(target.mediaSource)
                 }
-                player.volume = effectiveVolume
-                player.prepare()
-                player.play()
+                startPreparedPlayer()
                 onPlaybackStarted(target.actualTier, false, 0f)
             }
 
@@ -64,9 +71,7 @@ object PlaybackPlayerBinder {
                 } else {
                     player.setMediaItem(target.mediaItem)
                 }
-                player.volume = effectiveVolume
-                player.prepare()
-                player.play()
+                startPreparedPlayer()
                 onPlaybackStarted(target.actualTier, true, 1f)
                 onWebDavPostAction()
             }
@@ -77,9 +82,7 @@ object PlaybackPlayerBinder {
                 } else {
                     player.setMediaSource(target.mediaSource)
                 }
-                player.volume = effectiveVolume
-                player.prepare()
-                player.play()
+                startPreparedPlayer()
                 onPlaybackStarted(target.actualTier, false, 0f)
                 onWebDavPostAction()
             }
@@ -90,9 +93,7 @@ object PlaybackPlayerBinder {
                 } else {
                     player.setMediaSource(target.mediaSource)
                 }
-                player.volume = effectiveVolume
-                player.prepare()
-                player.play()
+                startPreparedPlayer()
                 onPlaybackStarted(target.actualTier, target.isDirectCached, target.fileCacheFraction)
             }
 

@@ -169,6 +169,8 @@ object PlaybackManager {
                 _isLoading.value = false
                 _isTransitioning.value = false
                 progressTracker.flushActivePlaybackSession()
+                flushPendingTrackEviction()
+                MediaCacheManager.activePlaybackCacheKey = null
                 exoPlayer?.stop()
                 exoPlayer?.clearMediaItems()
                 _currentSong.value = null
@@ -610,6 +612,9 @@ object PlaybackManager {
                 progressTracker.start()
                 onPlayerInstanceChanged?.invoke(newPlayer)
             },
+            onRestoreCurrentPlayback = { seekPos, shouldPlay ->
+                restoreCustomOrWebDavPlaybackAfterPipelineReset(seekPos, shouldPlay)
+            },
         )
 
     private val networkMonitor: PlaybackNetworkMonitor =
@@ -643,6 +648,7 @@ object PlaybackManager {
             getCurrentSong = { _currentSong.value },
             getCurrentTier = { _currentTier.value },
             isCurrentTrackFromCache = { _isCurrentTrackFromCache.value },
+            isTransitioning = { _isTransitioning.value },
             getDurationMs = { _durationMs.value },
             isSongFavorite = { mid -> isSongFavorite(mid) },
             onPositionUpdated = { pos -> _currentPositionMs.value = pos },
@@ -852,25 +858,33 @@ object PlaybackManager {
         usbRouter.register(appCtx)
         networkMonitor.register(appCtx)
         org.melodist.data.AppSettingsManager.onUsbBitPerfectChangedListener = { enabled ->
-            val usbAudio =
-                org.melodist.playback.usb.UsbAudioDevice
-                    .getInstance(appCtx)
-            if (!enabled) {
-                if (usbAudio.isOpened) {
-                    resetPlayerPipelineWithDeviceCleanup(usbAudio)
-                    updateUsbBitPerfectStatus(isConnected = false, isStreaming = false)
-                } else {
-                    resetPlayerPipeline()
+            val prevJob = usbPipelineToggleJob
+            usbPipelineToggleJob =
+                scope.launch {
+                    prevJob?.join()
+                    if (org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect != enabled) {
+                        return@launch
+                    }
+                    val usbAudio =
+                        org.melodist.playback.usb.UsbAudioDevice
+                            .getInstance(appCtx)
+                    if (!enabled) {
+                        if (usbAudio.isOpened) {
+                            resetPlayerPipelineWithDeviceCleanup(usbAudio)
+                            updateUsbBitPerfectStatus(isConnected = false, isStreaming = false)
+                        } else {
+                            resetPlayerPipeline()
+                        }
+                    } else if (usbAudio.findUsbAudioDevice() != null) {
+                        resetPlayerPipeline()
+                    }
                 }
-            } else if (usbAudio.findUsbAudioDevice() != null) {
-                resetPlayerPipeline()
-            }
         }
-        if (exoPlayer == null) {
+        if (exoPlayer == null && !playerPipeline.isResetting) {
             playerPipeline.getOrCreatePlayer(appCtx)
             _isPlaying.value = false
             progressTracker.start()
-        } else {
+        } else if (exoPlayer != null) {
             updateUsbExclusiveRouting()
         }
         startLoudnessObserver()
@@ -878,6 +892,7 @@ object PlaybackManager {
         startPlaybackService(appCtx)
     }
 
+    private var usbPipelineToggleJob: Job? = null
     private var loudnessObserverJob: Job? = null
     private var audioFocusObserverJob: Job? = null
 
@@ -945,7 +960,7 @@ object PlaybackManager {
 
     fun resetPlayerPipeline(restoreMediaItem: Boolean = true) = playerPipeline.resetPlayerPipeline(restoreMediaItem)
 
-    fun resetPlayerPipelineWithDeviceCleanup(usbAudioDevice: org.melodist.playback.usb.UsbAudioDevice) =
+    suspend fun resetPlayerPipelineWithDeviceCleanup(usbAudioDevice: org.melodist.playback.usb.UsbAudioDevice) =
         playerPipeline.resetPlayerPipelineWithDeviceCleanup(usbAudioDevice)
 
     fun reloadAudioPipeline(forcePause: Boolean = false) = playerPipeline.reloadAudioPipeline(forcePause)
@@ -1227,6 +1242,29 @@ object PlaybackManager {
     )
 
     private var pendingTrackEviction: PendingTrackEviction? = null
+    private var userPausedDuringTransition: Boolean = false
+    private var userPausedDuringQualitySwitch: Boolean = false
+
+    private fun restoreCustomOrWebDavPlaybackAfterPipelineReset(
+        seekToMs: Long,
+        playWhenReady: Boolean,
+    ): Boolean {
+        val current = _currentSong.value ?: return false
+        val custom = lastCustomStreamArgs
+        if (custom != null && custom.first.songMid == current.songMid) {
+            playCustomStream(custom.first, custom.second, custom.third, seekToMs = seekToMs, playWhenReady = playWhenReady)
+            return true
+        }
+        if (current.isWebDav || current.songMid.startsWith("webdav_")) {
+            playSong(current, forceTier = _currentTier.value, seekToMs = seekToMs)
+            if (!playWhenReady) {
+                userPausedDuringTransition = true
+                _isPlaying.value = false
+            }
+            return true
+        }
+        return false
+    }
 
     private fun flushPendingTrackEviction() {
         val pending = pendingTrackEviction ?: return
@@ -1340,6 +1378,8 @@ object PlaybackManager {
         retryJob?.cancel()
         switchQualityJob?.cancel()
         _isSwitchingQuality.value = false
+        userPausedDuringTransition = false
+        userPausedDuringQualitySwitch = false
         exoPlayer?.let { player ->
             try {
                 player.volume = 0f
@@ -1368,7 +1408,13 @@ object PlaybackManager {
         _currentSong.value = effectiveSong
         _currentPositionMs.value = seekToMs
         _bufferedPositionMs.value = seekToMs
-        _durationMs.value = policyCoordinator.resolveDurationMs(effectiveSong)
+        val resolvedDurationMs = policyCoordinator.resolveDurationMs(effectiveSong)
+        _durationMs.value =
+            if (!isSongSwitching && resolvedDurationMs <= 0L && prevDur > 0L) {
+                prevDur
+            } else {
+                resolvedDurationMs
+            }
 
         loadLyricsForSong(effectiveSong)
         prefetchAdjacentCoversAndMetadata()
@@ -1505,10 +1551,22 @@ object PlaybackManager {
                     seekToMs = seekToMs,
                     isMuted = _isMuted.value,
                     targetVolume = targetVolume,
+                    playWhenReady = !userPausedDuringTransition,
                     onPlaybackStarted = { actualTier, isCache, fraction ->
+                        val shouldPauseAfterBind = userPausedDuringTransition
+                        userPausedDuringTransition = false
+                        MediaCacheManager.activePlaybackCacheKey =
+                            if (PlaybackSourceResolver.isPureLocalOrWebDav(song)) {
+                                null
+                            } else {
+                                MediaCacheManager.getCacheKey(song.songMid, actualTier)
+                            }
                         flushPendingTrackEviction()
                         if (!remoteStateHolder.isRemoteActive.value) {
                             _currentTier.value = actualTier
+                            if (shouldPauseAfterBind) {
+                                _isPlaying.value = false
+                            }
                         }
                         _isCurrentTrackFromCache.value = isCache
                         _fileCacheFraction.value = fraction
@@ -1574,6 +1632,15 @@ object PlaybackManager {
         val player = exoPlayer ?: return
         val currSong = _currentSong.value
 
+        if (_isTransitioning.value && playJob?.isActive == true) {
+            if (userPausedDuringTransition) {
+                play()
+            } else {
+                pause()
+            }
+            return
+        }
+
         if (player.currentMediaItem == null && currSong != null) {
             playSong(currSong, seekToMs = _currentPositionMs.value)
             return
@@ -1591,6 +1658,13 @@ object PlaybackManager {
      */
     fun pause() {
         if (playbackInterceptor?.onInterceptPause() == true) return
+        if (_isTransitioning.value) {
+            userPausedDuringTransition = true
+            _isPlaying.value = false
+        }
+        if (_isSwitchingQuality.value) {
+            userPausedDuringQualitySwitch = true
+        }
         playerEventBridge.clearNetworkRecoveryState(preserveBufferingStall = true)
         val player = exoPlayer ?: return
         org.melodist.data.diag.DiagnosticLogHub.record(
@@ -1616,6 +1690,8 @@ object PlaybackManager {
      */
     fun play() {
         retryJob?.cancel()
+        userPausedDuringTransition = false
+        userPausedDuringQualitySwitch = false
         if (playbackInterceptor?.onInterceptResume() == true) return
         ensureEngineReady()
         val currSong = _currentSong.value
@@ -1683,6 +1759,7 @@ object PlaybackManager {
         streamUrl: String,
         headers: Map<String, String> = emptyMap(),
         seekToMs: Long = 0L,
+        playWhenReady: Boolean = true,
     ) {
         if (ListenTogetherManager.isInRoom && isLocalOrWebDavSong(song)) {
             notifyUser("请退出一起听后再播放哦")
@@ -1690,6 +1767,10 @@ object PlaybackManager {
         }
         ensureEngineReady()
         lastCustomStreamArgs = Triple(song, streamUrl, headers)
+        flushPendingTrackEviction()
+        MediaCacheManager.activePlaybackCacheKey = null
+        userPausedDuringTransition = false
+        userPausedDuringQualitySwitch = false
         stopSilentKeepAlive()
         exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
         exoPlayer?.stop()
@@ -1752,7 +1833,11 @@ object PlaybackManager {
         }
         player.volume = if (_isMuted.value) 0f else targetVolume
         player.prepare()
-        player.play()
+        if (playWhenReady) {
+            player.play()
+        } else {
+            player.pause()
+        }
         _isTransitioning.value = false
         _isLoading.value = false
         savePlaybackState()
@@ -2045,10 +2130,12 @@ object PlaybackManager {
         // 保持当前音频流，后台预加载新音质
         playJob?.cancel()
         switchQualityJob?.cancel()
+        userPausedDuringQualitySwitch = false
         _isSwitchingQuality.value = true
 
         switchQualityJob =
             scope.launch {
+                val thisJob = kotlinx.coroutines.currentCoroutineContext()[Job]
                 var handedOffToPlayer = false
                 try {
                     val isTargetFullyCached = MediaCacheManager.isSongTierFullyCached(current.songMid, effectiveTier)
@@ -2102,6 +2189,7 @@ object PlaybackManager {
 
                         player.volume = if (_isMuted.value) 0f else targetVolume
                         val mediaItem = buildMediaItem(android.net.Uri.parse(rawUrl), current, playUrlInfo.tier)
+                        MediaCacheManager.activePlaybackCacheKey = MediaCacheManager.getCacheKey(current.songMid, playUrlInfo.tier)
                         if (livePositionMs > 0L) {
                             player.setMediaItem(mediaItem, livePositionMs)
                         } else {
@@ -2110,8 +2198,12 @@ object PlaybackManager {
                         _bufferedPositionMs.value = livePositionMs
                         handedOffToPlayer = true
                         player.prepare()
-                        if (isPlayerPlaying || player.playWhenReady) {
+                        val shouldResume = !userPausedDuringQualitySwitch && (isPlayerPlaying || player.playWhenReady)
+                        if (shouldResume) {
                             player.play()
+                        } else {
+                            player.pause()
+                            _isPlaying.value = false
                         }
                         savePlaybackState()
                         Log.i("MelodistPlayback", "Seamlessly switched to tier ${playUrlInfo.tier} at position ${livePositionMs}ms")
@@ -2145,7 +2237,7 @@ object PlaybackManager {
                     if (e is kotlinx.coroutines.CancellationException) throw e
                     Log.e("MelodistPlayback", "Unexpected error during seamless quality switch to $effectiveTier", e)
                 } finally {
-                    if (!handedOffToPlayer) {
+                    if (!handedOffToPlayer && switchQualityJob === thisJob) {
                         _isSwitchingQuality.value = false
                     }
                 }
@@ -2227,6 +2319,9 @@ object PlaybackManager {
      * @param mode 目标循环模式
      */
     fun setLoopMode(mode: PlaybackLoopMode) {
+        if (queueManager.loopMode.value != mode && playbackInterceptor?.onInterceptCycleLoopMode() == true) {
+            return
+        }
         queueManager.setLoopMode(mode)
         prefetchAdjacentWebDavCovers()
     }
@@ -2285,6 +2380,9 @@ object PlaybackManager {
     fun release() {
         networkMonitor.unregister()
         playerEventBridge.clearNetworkRecoveryState()
+        org.melodist.data.AppSettingsManager.onUsbBitPerfectChangedListener = null
+        flushPendingTrackEviction()
+        MediaCacheManager.activePlaybackCacheKey = null
         appContext?.let { usbRouter.unregister(it) }
         savePlaybackState()
         progressTracker.stop()
@@ -2292,6 +2390,7 @@ object PlaybackManager {
         retryJob?.cancel()
         switchQualityJob?.cancel()
         deferredEngineInitJob?.cancel()
+        usbPipelineToggleJob?.cancel()
         loudnessObserverJob?.cancel()
         audioFocusObserverJob?.cancel()
         qualityCoordinator.cancel()

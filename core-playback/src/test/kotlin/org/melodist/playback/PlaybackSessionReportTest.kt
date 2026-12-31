@@ -28,6 +28,7 @@ class PlaybackSessionReportTest {
                 getCurrentSong = { song1 },
                 getCurrentTier = { AudioQualityTier.Standard },
                 isCurrentTrackFromCache = { false },
+                isTransitioning = { false },
                 getDurationMs = { 269_000L },
                 isSongFavorite = { false },
                 onPositionUpdated = {},

@@ -6,6 +6,7 @@ import android.media.MediaFormat
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import org.melodist.api.acr.AcousticFeature
 import org.melodist.api.acr.AcousticFingerprintExtractor
@@ -29,6 +30,7 @@ object AudioSliceExtractor {
     private const val SLICE_DURATION_SECONDS = 8L
     private const val DEFAULT_START_SECONDS = 15L
     private const val FALLBACK_START_SECONDS = 5L
+    private const val MAX_DECODE_WALL_MS = 15_000L
 
     /**
      * 提取音频切片特征与精确起始秒数
@@ -124,8 +126,13 @@ object AudioSliceExtractor {
                 val bufferInfo = MediaCodec.BufferInfo()
                 var isEos = false
                 val timeoutUs = 10_000L
+                val decodeDeadlineMs = android.os.SystemClock.elapsedRealtime() + MAX_DECODE_WALL_MS
 
-                while (!isEos && rawPcmList.size < maxSamplesToDecode) {
+                while (kotlinx.coroutines.currentCoroutineContext().isActive &&
+                    !isEos &&
+                    rawPcmList.size < maxSamplesToDecode &&
+                    android.os.SystemClock.elapsedRealtime() < decodeDeadlineMs
+                ) {
                     // 发送输入数据
                     val inputIndex = codec.dequeueInputBuffer(timeoutUs)
                     if (inputIndex >= 0) {
@@ -206,14 +213,18 @@ object AudioSliceExtractor {
             } finally {
                 try {
                     codec?.stop()
+                } catch (e: Exception) {
+                    Log.w("AudioSliceResult", "Codec stop failed", e)
+                }
+                try {
                     codec?.release()
                 } catch (e: Exception) {
-                    Log.w("AudioSliceResult", "Operation failed", e)
+                    Log.w("AudioSliceResult", "Codec release failed", e)
                 }
                 try {
                     extractor?.release()
                 } catch (e: Exception) {
-                    Log.w("AudioSliceResult", "Operation failed", e)
+                    Log.w("AudioSliceResult", "Extractor release failed", e)
                 }
             }
         }

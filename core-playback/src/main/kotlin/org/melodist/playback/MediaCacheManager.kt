@@ -133,7 +133,7 @@ object MediaCacheManager : MediaCacheExporter {
             val evictor = LeastRecentlyUsedCacheEvictor(quotaBytes)
             simpleCache = SimpleCache(cacheFolder, evictor, dbProvider)
             isInitialized = true
-            Log.i(TAG, "Media cache initialized successfully, current cached space: ${formatBytes(simpleCache?.cacheSpace ?: 0L)}")
+            Log.i(TAG, "Media cache initialized successfully (quota=${formatBytes(quotaBytes)})")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize Media3 SimpleCache, falling back to un-cached streaming", e)
             simpleCache = null
@@ -699,17 +699,25 @@ object MediaCacheManager : MediaCacheExporter {
     /**
      * 异步清理未达收听门槛曲目的残片数据
      */
+    @Volatile
+    var activePlaybackCacheKey: String? = null
+
     fun evictIncompleteCacheAsync(
         songMid: String,
         tier: org.melodist.model.AudioQualityTier? = null,
     ) {
         if (songMid.isBlank()) return
-        if (tier == null || cachedSongTiers[songMid] == tier) {
-            cachedSongTiers.remove(songMid)
-        }
         val cache = simpleCache ?: return
         scope.launch {
-            evictCacheResourceInternal(cache, songMid, tier)
+            val activeKey = activePlaybackCacheKey
+            val targetKey = tier?.let { getCacheKey(songMid, it) }
+            if (targetKey != null && targetKey == activeKey) return@launch
+            if (tier == null || cachedSongTiers[songMid] == tier) {
+                if (activeKey == null || !matchesSongCacheKey(activeKey, songMid)) {
+                    cachedSongTiers.remove(songMid)
+                }
+            }
+            evictCacheResourceInternal(cache, songMid, tier, forceEvictActive = false)
         }
     }
 
@@ -718,7 +726,8 @@ object MediaCacheManager : MediaCacheExporter {
      */
     suspend fun evictIncompleteCache(
         songMid: String,
-        tier: org.melodist.model.AudioQualityTier? = null,
+        tier: org.melodist.model.AudioQualityTier?,
+        forceEvictActive: Boolean,
     ) {
         if (songMid.isBlank()) return
         if (tier == null || cachedSongTiers[songMid] == tier) {
@@ -726,23 +735,34 @@ object MediaCacheManager : MediaCacheExporter {
         }
         val cache = simpleCache ?: return
         withContext(Dispatchers.IO) {
-            evictCacheResourceInternal(cache, songMid, tier)
+            evictCacheResourceInternal(cache, songMid, tier, forceEvictActive = forceEvictActive)
         }
+    }
+
+    internal fun matchesSongCacheKey(
+        cacheKey: String,
+        songMid: String,
+    ): Boolean {
+        val exact = "melodist_$songMid"
+        return cacheKey == exact || cacheKey.startsWith("${exact}_")
     }
 
     private fun evictCacheResourceInternal(
         cache: SimpleCache,
         songMid: String,
         tier: org.melodist.model.AudioQualityTier?,
+        forceEvictActive: Boolean,
     ) {
         try {
+            val activeKey = activePlaybackCacheKey
             val keysToEvict =
                 if (tier != null) {
                     listOf(getCacheKey(songMid, tier))
                 } else {
-                    cache.keys.filter { it.contains(songMid) }
+                    cache.keys.filter { matchesSongCacheKey(it, songMid) }
                 }
             for (key in keysToEvict) {
+                if (!forceEvictActive && key == activeKey) continue
                 cache.removeResource(key)
                 Log.i(TAG, "Evicted incomplete cache span for key: $key")
             }
@@ -867,8 +887,10 @@ object MediaCacheManager : MediaCacheExporter {
                     return@withContext false
                 }
             try {
+                val protectedKey = activePlaybackCacheKey
                 val keys = cache.keys.toList()
                 for (key in keys) {
+                    if (key == protectedKey) continue
                     try {
                         cache.removeResource(key)
                     } catch (e: Exception) {
@@ -876,7 +898,11 @@ object MediaCacheManager : MediaCacheExporter {
                         Log.w(TAG, "Failed to remove cache resource for key: $key", e)
                     }
                 }
-                cachedSongTiers.clear()
+                if (protectedKey == null) {
+                    cachedSongTiers.clear()
+                } else {
+                    cachedSongTiers.entries.removeIf { (mid, _) -> !matchesSongCacheKey(protectedKey, mid) }
+                }
                 saveStatsAsync()
                 Log.i(TAG, "Cleared media cache, remaining space: ${formatBytes(cache.cacheSpace)}")
                 true

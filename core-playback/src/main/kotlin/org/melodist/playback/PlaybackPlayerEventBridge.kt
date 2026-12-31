@@ -401,9 +401,15 @@ internal class PlaybackPlayerEventBridge(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val current = getCurrentSong()
+                val playerMediaId = getPlayer()?.currentMediaItem?.mediaId
+                if (current != null && !playerMediaId.isNullOrBlank() && playerMediaId != current.songMid) {
+                    Log.i(TAG, "Ignoring stale error for previous track mediaId=$playerMediaId (current=${current.songMid})")
+                    return
+                }
+                setSwitchingQuality(false)
                 setIsLoading(false)
                 Log.e(TAG, "ExoPlayer playback error: ${error.errorCodeName}, cause: ${error.cause?.message}", error)
-                val current = getCurrentSong()
                 val curTier = getCurrentTier()
                 val fallback = PlaybackSourceResolver.getFallbackTier(curTier)
 
@@ -447,13 +453,22 @@ internal class PlaybackPlayerEventBridge(
                                 ?.uri
                                 ?.host == "cache.melodist.internal"
                         )
-                if (isDummyUriFailure && dummyUriRetryCount < 1) {
+                val hasCorruptCacheCandidate =
+                    current != null &&
+                        !isPureLocalSong(current) &&
+                        !PlaybackSourceResolver.isPureLocalOrWebDav(current) &&
+                        !isNetworkIoError(error) &&
+                        (
+                            isDummyUriFailure ||
+                                MediaCacheManager.isSongTierCached(current.songMid, curTier)
+                        )
+                if (hasCorruptCacheCandidate && dummyUriRetryCount < 1) {
                     dummyUriRetryCount++
-                    Log.w(TAG, "Local cache playback failed for ${current.name}, evicting cache and falling back to network")
+                    Log.w(TAG, "Cached playback failed for ${current.name}, evicting cache and retrying from network")
                     getRetryJob()?.cancel()
                     val job =
                         scope.launch {
-                            MediaCacheManager.evictIncompleteCache(current.songMid, curTier)
+                            MediaCacheManager.evictIncompleteCache(current.songMid, curTier, forceEvictActive = true)
                             delay(200L)
                             if (getCurrentSong()?.songMid == current.songMid) {
                                 onPlaySong(current, curTier, getCurrentPositionMs())
@@ -468,7 +483,7 @@ internal class PlaybackPlayerEventBridge(
                     return
                 }
 
-                if (current != null && fallback != null && !PlaybackManager.isLocalOrWebDavSong(current)) {
+                if (current != null && fallback != null && !PlaybackSourceResolver.isPureLocalOrWebDav(current)) {
                     Log.w(TAG, "Playback failed at tier $curTier, falling back to $fallback")
                     qualityCoordinator.recordTierFailureForSong(current.songMid, curTier)
                     setErrorMessage("当前音质播放失败，已自动降级为 ${AudioQualityTier.getBadge(fallback)}")

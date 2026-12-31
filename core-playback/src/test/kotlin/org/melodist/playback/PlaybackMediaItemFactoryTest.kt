@@ -45,4 +45,24 @@ class PlaybackMediaItemFactoryTest {
         assertEquals("mid_202", item.mediaId)
         assertEquals("Cache Song", item.mediaMetadata.title?.toString())
     }
+
+    @Test
+    fun `test readLocalArtworkBytes caches file bytes to avoid repeated disk reads`() {
+        val tempFile = java.io.File.createTempFile("melodist_cover_cache_", ".jpg")
+        try {
+            PlaybackMediaItemFactory.clearArtworkCacheForTest()
+            val payload = ByteArray(16 * 1024) { (it % 127).toByte() }
+            tempFile.writeBytes(payload)
+            val fileUrl = "file://${tempFile.absolutePath}?t=1"
+
+            val first = PlaybackMediaItemFactory.readLocalArtworkBytes(fileUrl)
+            val second = PlaybackMediaItemFactory.readLocalArtworkBytes(fileUrl)
+            assertNotNull(first)
+            assertTrue(first === second, "Repeated artwork reads for unchanged file should reuse cached byte array")
+            assertEquals(payload.size, first?.size)
+        } finally {
+            PlaybackMediaItemFactory.clearArtworkCacheForTest()
+            tempFile.delete()
+        }
+    }
 }
