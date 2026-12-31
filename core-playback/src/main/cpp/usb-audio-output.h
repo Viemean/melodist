@@ -127,6 +127,8 @@ typedef struct UsbAudioContext {
   bool feedbackInFlight;
   bool feedbackDiscarding;
   bool feedbackStalled;
+  bool feedbackLeaked;
+  bool ringLeaked;
   int audioUrbsSinceFeedback;
   int64_t feedbackCount;
 } UsbAudioContext;

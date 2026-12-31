@@ -508,8 +508,11 @@ class UsbAudioSink(
         }
 
         silentHeartbeat.stop()
-        streamToRelease?.stop()
-        threadToStop?.stop()
+        if (threadToStop != null) {
+            threadToStop.stop()
+        } else {
+            streamToRelease?.stop()
+        }
         streamToRelease?.let { stream ->
             stream.drainUrbs()
             stream.release()

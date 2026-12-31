@@ -364,6 +364,18 @@ static int submitRingUrb(UsbAudioContext *ctx, const int *pktSizes,
  * @param timeoutMs  Maximum wait in milliseconds
  * @return 0 = success (audio URB reaped), -1 = error, -2 = timeout
  */
+static bool isRingAudioUrb(const UsbAudioContext *ctx,
+                           const struct usbdevfs_urb *urb) {
+  if (!urb)
+    return false;
+  for (int i = 0; i < USB_AUDIO_NUM_URBS; i++) {
+    if (ctx->ring[i].urb == urb) {
+      return true;
+    }
+  }
+  return false;
+}
+
 static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs,
                          bool stopWhenNotRunning) {
   struct usbdevfs_urb *c = NULL;
@@ -380,6 +392,11 @@ static int reapOldestUrb(UsbAudioContext *ctx, int timeoutMs,
       if (c == ctx->feedbackUrb) {
         handleFeedbackCompletion(ctx);
         c = NULL; // retry — we need an audio URB
+        continue;
+      }
+      if (!isRingAudioUrb(ctx, c)) {
+        LOGW("reapOldestUrb: ignoring stale non-ring URB %p", c);
+        c = NULL;
         continue;
       }
       // Audio URB reaped successfully
@@ -430,14 +447,15 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
   if (ctx->feedbackInFlight && ctx->feedbackUrb) {
     ioctl(ctx->fd, USBDEVFS_DISCARDURB, ctx->feedbackUrb);
     struct usbdevfs_urb *c = NULL;
+    bool fbReaped = false;
     for (int i = 0; i < 50; i++) {
       int ret = ioctl(ctx->fd, USBDEVFS_REAPURBNDELAY, &c);
       if (ret == 0 && c != NULL) {
         if (c == ctx->feedbackUrb) {
+          fbReaped = true;
           break;
         }
-        // Account for any audio URB that completed before the discarded feedback URB
-        if (ctx->urbsInFlight > 0) {
+        if (isRingAudioUrb(ctx, c) && ctx->urbsInFlight > 0) {
           ctx->reapIdx = (ctx->reapIdx + 1) % USB_AUDIO_NUM_URBS;
           ctx->urbsInFlight--;
           drained++;
@@ -446,9 +464,14 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
         continue;
       }
       if (ret < 0 && errno != EAGAIN) {
+        fbReaped = true;
         break;
       }
       usleep(100);
+    }
+    if (!fbReaped) {
+      ctx->feedbackLeaked = true;
+      LOGW("drainAllUrbs: feedback URB not reaped in time; deferring free");
     }
     ctx->feedbackInFlight = false;
     ctx->feedbackDiscarding = false;
@@ -476,19 +499,20 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
       ioctl(ctx->fd, USBDEVFS_DISCARDURB, ctx->ring[slotIdx].urb);
     }
 
-    // Phase 3: Reap ALL pending completions from the event ring.
-    // CRITICAL: Don't match 1:1 with discards — REAPURBNDELAY returns
-    // completions from ANY endpoint in ANY order. We must drain the
-    // entire completion queue to prevent event ring accumulation that
-    // would corrupt future streams.
     int reaped = 0;
+    bool deviceGone = false;
     for (int attempt = 0; attempt < 500 && reaped < toDiscard; attempt++) {
       struct usbdevfs_urb *c = NULL;
       int ret = ioctl(ctx->fd, USBDEVFS_REAPURBNDELAY, &c);
       if (ret == 0 && c != NULL) {
-        reaped++;
+        if (c == ctx->feedbackUrb) {
+          ctx->feedbackLeaked = false;
+        } else if (isRingAudioUrb(ctx, c)) {
+          reaped++;
+        }
       } else if (ret < 0 && errno != EAGAIN) {
         LOGE("drainAllUrbs: reap error errno=%d", errno);
+        deviceGone = true;
         break;
       } else {
         usleep(1000); // 1ms
@@ -496,6 +520,11 @@ static int drainAllUrbs(UsbAudioContext *ctx) {
     }
     LOGI("drainAllUrbs: discarded %d, reaped %d completions", toDiscard,
          reaped);
+    if (!deviceGone && reaped < toDiscard) {
+      ctx->ringLeaked = true;
+      LOGW("drainAllUrbs: %d audio URBs still un-reaped; skipping ring free to avoid UAF",
+           toDiscard - reaped);
+    }
     drained += reaped;
 
     // Phase 4: Flush any remaining stale completions (from previous
@@ -1013,13 +1042,21 @@ Java_org_melodist_playback_usb_UsbAudioStream_nativeUsbAudioDestroy(
     drainAllUrbs(ctx);
   }
 
-  freeRing(ctx);
-  free(ctx->feedbackUrb);
-  ctx->feedbackUrb = NULL;
+  if (!ctx->ringLeaked) {
+    freeRing(ctx);
+  }
+  if (!ctx->feedbackLeaked) {
+    free(ctx->feedbackUrb);
+    ctx->feedbackUrb = NULL;
+  }
   free(ctx->transferBuffer);
-  LOGI("Destroy: %lld frames total",
-       (long long)atomic_load(&ctx->framesWritten));
-  free(ctx);
+  LOGI("Destroy: %lld frames total (ringLeaked=%d, fbLeaked=%d)",
+       (long long)atomic_load(&ctx->framesWritten),
+       ctx->ringLeaked ? 1 : 0,
+       ctx->feedbackLeaked ? 1 : 0);
+  if (!ctx->feedbackLeaked) {
+    free(ctx);
+  }
 }
 
 JNIEXPORT jboolean JNICALL
