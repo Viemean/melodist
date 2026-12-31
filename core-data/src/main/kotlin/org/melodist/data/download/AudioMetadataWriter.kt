@@ -236,6 +236,7 @@ object AudioMetadataWriter {
                     }
                     if (audioBytesCopied <= 0L) {
                         Log.w(TAG, "No FLAC audio frames copied for ${file.name}")
+                        if (tempFile.exists()) tempFile.delete()
                         return false
                     }
                 }

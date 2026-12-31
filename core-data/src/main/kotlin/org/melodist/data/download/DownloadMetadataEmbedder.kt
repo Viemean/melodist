@@ -73,6 +73,7 @@ internal object DownloadMetadataEmbedder {
         apiService: MusicApiService,
         httpClient: OkHttpClient,
         activeCalls: ConcurrentHashMap<String, Call>,
+        companionBaseName: String,
     ) {
         val coverBytes = fetchCoverBytes(taskId, song, tier, httpClient, activeCalls)
         val lyricSettings = AppSettingsManager.settings.value
@@ -80,7 +81,7 @@ internal object DownloadMetadataEmbedder {
         val lyricsMerged = fetchFormattedLyrics(song, apiService, lyricSettings.saveLyricTranslation)
 
         if (!lyricsMerged.isNullOrBlank() && (saveMode == LyricSaveMode.LrcFile || saveMode == LyricSaveMode.Both)) {
-            writeCompanionLrc(file, lyricsMerged)
+            writeCompanionLrc(file.parentFile, companionBaseName, lyricsMerged)
         }
 
         val embeddedLyrics = if (saveMode == LyricSaveMode.Embedded || saveMode == LyricSaveMode.Both) lyricsMerged else null
@@ -162,14 +163,20 @@ internal object DownloadMetadataEmbedder {
     }
 
     private fun writeCompanionLrc(
-        file: File,
+        parentDir: File?,
+        baseName: String,
         lyricsMerged: String,
     ) {
         try {
-            val lrcFile = File(file.parentFile, "${file.nameWithoutExtension}.lrc")
-            lrcFile.writeText(lyricsMerged, Charsets.UTF_8)
+            val lrcFile = File(parentDir, "$baseName.lrc")
+            val tmpFile = File(parentDir, "$baseName.lrc.tmp")
+            tmpFile.writeText(lyricsMerged, Charsets.UTF_8)
+            if (!tmpFile.renameTo(lrcFile)) {
+                tmpFile.copyTo(lrcFile, overwrite = true)
+                tmpFile.delete()
+            }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to write companion lrc file for ${file.name}", e)
+            Log.w(TAG, "Failed to write companion lrc file for $baseName", e)
         }
     }
 

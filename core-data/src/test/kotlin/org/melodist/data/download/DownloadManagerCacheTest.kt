@@ -274,10 +274,59 @@ class DownloadManagerCacheTest {
     }
 
     @Test
-    fun `parseContentRangeTotal extracts total length or returns minus one`() {
-        assertEquals(123456L, DownloadManager.parseContentRangeTotal("bytes 100-999/123456"))
-        assertEquals(-1L, DownloadManager.parseContentRangeTotal("bytes 100-999/*"))
-        assertEquals(-1L, DownloadManager.parseContentRangeTotal(null))
-        assertEquals(-1L, DownloadManager.parseContentRangeTotal(""))
+    fun `parseContentRange validates range start end and total`() {
+        val parsed = DownloadManager.parseContentRange("bytes 1024-4095/8192")
+        assertNotNull(parsed)
+        assertEquals(1024L, parsed?.start)
+        assertEquals(4095L, parsed?.end)
+        assertEquals(8192L, parsed?.total)
+
+        val unknownTotal = DownloadManager.parseContentRange("bytes 0-511/*")
+        assertNotNull(unknownTotal)
+        assertEquals(0L, unknownTotal?.start)
+        assertEquals(-1L, unknownTotal?.total)
+
+        assertNull(DownloadManager.parseContentRange("bytes 500-100/1000"))
+        assertNull(DownloadManager.parseContentRange("invalid"))
+        assertNull(DownloadManager.parseContentRange(null))
+        assertNull(DownloadManager.parseContentRange(""))
+    }
+
+    @Test
+    fun `isValidAudioFileHeader rejects HTML error pages and accepts valid container headers`() {
+        val tempDir = File(System.getProperty("java.io.tmpdir"), "melodist_header_test_${System.currentTimeMillis()}")
+        tempDir.mkdirs()
+        try {
+            val htmlFile = File(tempDir, "error.flac").apply { writeText("<html><body>403 Forbidden</body></html>") }
+            assertFalse(DownloadManager.isValidAudioFileHeader(htmlFile, "flac"))
+            assertFalse(DownloadManager.isValidAudioFileHeader(htmlFile, "mp3"))
+            assertFalse(DownloadManager.isValidAudioFileHeader(htmlFile, "mp4"))
+
+            val flacFile = File(tempDir, "ok.flac").apply { writeBytes("fLaC0123456789".toByteArray()) }
+            assertTrue(DownloadManager.isValidAudioFileHeader(flacFile, "flac"))
+
+            val mp3File = File(tempDir, "ok.mp3").apply { writeBytes("ID3\u0003\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000".toByteArray()) }
+            assertTrue(DownloadManager.isValidAudioFileHeader(mp3File, "mp3"))
+
+            val mp4Bytes =
+                byteArrayOf(
+                    0,
+                    0,
+                    0,
+                    24,
+                    'f'.code.toByte(),
+                    't'.code.toByte(),
+                    'y'.code.toByte(),
+                    'p'.code.toByte(),
+                    'M'.code.toByte(),
+                    '4'.code.toByte(),
+                    'A'.code.toByte(),
+                    ' '.code.toByte(),
+                )
+            val mp4File = File(tempDir, "ok.m4a").apply { writeBytes(mp4Bytes) }
+            assertTrue(DownloadManager.isValidAudioFileHeader(mp4File, "m4a"))
+        } finally {
+            tempDir.deleteRecursively()
+        }
     }
 }

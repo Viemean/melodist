@@ -170,10 +170,25 @@ object AppUpdateDownloader {
                                 return@use
                             }
 
-                            val isPartial = response.code == 206 && existingBytes > 0L
+                            val isPartialResponse = response.code == 206 && existingBytes > 0L
+                            val rangeInfo =
+                                if (isPartialResponse) {
+                                    org.melodist.data.download.DownloadManager
+                                        .parseContentRange(response.header("Content-Range"))
+                                } else {
+                                    null
+                                }
+                            if (isPartialResponse && (rangeInfo == null || rangeInfo.start != existingBytes)) {
+                                tmpApk.delete()
+                                maxBytesEmitted = 0L
+                                maxProgressEmitted = 0f
+                                lastErrorMessage = "HTTP 206 Content-Range 起始偏移不匹配"
+                                return@use
+                            }
+                            val isPartial = isPartialResponse && rangeInfo != null && rangeInfo.start == existingBytes
                             val body = response.body
                             val bodyLen = body.contentLength()
-                            val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
+                            val contentRangeTotal = rangeInfo?.total ?: -1L
                             val totalBytes =
                                 when {
                                     contentRangeTotal > 0L -> contentRangeTotal
@@ -265,13 +280,6 @@ object AppUpdateDownloader {
                 emit(UpdateDownloadState.Error(lastErrorMessage ?: "所有镜像节点下载均失败"))
             }
         }.flowOn(Dispatchers.IO)
-
-    private fun parseContentRangeTotal(header: String?): Long {
-        if (header.isNullOrBlank()) return -1L
-        val slashIndex = header.lastIndexOf('/')
-        if (slashIndex < 0 || slashIndex == header.lastIndex) return -1L
-        return header.substring(slashIndex + 1).trim().toLongOrNull() ?: -1L
-    }
 
     private fun isValidZipHeader(file: File): Boolean {
         if (!file.exists() || file.length() < 4L) return false

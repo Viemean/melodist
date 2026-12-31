@@ -253,8 +253,10 @@ internal object DownloadStore {
             for (t in allTiers) {
                 val baseName = getStandardBaseName(song, t)
                 for (ext in SUPPORTED_DOWNLOAD_EXTS) {
-                    val tempFile = File(targetDir, "$baseName.$ext.downloading")
+                    val tempFile = File(targetDir, "$baseName.downloading.$ext")
                     if (tempFile.exists()) tempFile.delete()
+                    val metaTmpFile = File(targetDir, "$baseName.downloading.$ext.meta_tmp")
+                    if (metaTmpFile.exists()) metaTmpFile.delete()
                 }
             }
         } catch (e: Exception) {

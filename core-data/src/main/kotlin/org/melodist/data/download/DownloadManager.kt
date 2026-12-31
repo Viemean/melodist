@@ -74,6 +74,7 @@ data class DownloadTask(
 object DownloadManager {
     private const val TAG = "DownloadManager"
     private const val MAX_CONCURRENT_DOWNLOADS = 5
+    private val CONTENT_RANGE_REGEX = Regex("^bytes\\s+(\\d+)-(\\d+)/(\\d+|\\*)$", RegexOption.IGNORE_CASE)
 
     private var appContext: Context? = null
     private var prefs: SharedPreferences? = null
@@ -89,8 +90,8 @@ object DownloadManager {
 
     var cacheExporter: MediaCacheExporter? = null
 
-    // 活跃任务列表与已完成历史
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val cancellingJobs = ConcurrentHashMap<String, Job>()
     private val activeCalls = ConcurrentHashMap<String, Call>()
     private val _activeTasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val activeTasks: StateFlow<List<DownloadTask>> = _activeTasks.asStateFlow()
@@ -294,6 +295,14 @@ object DownloadManager {
     }
 
     private suspend fun executeDownload(task: DownloadTask) {
+        cancellingJobs.remove(task.id)?.let { prevJob ->
+            if (prevJob !== coroutineContext[Job]) {
+                try {
+                    prevJob.join()
+                } catch (_: CancellationException) {
+                }
+            }
+        }
         val initialTask = _activeTasks.value.find { it.id == task.id }
         if (initialTask == null || initialTask.status != DownloadStatus.Downloading) {
             return
@@ -316,7 +325,13 @@ object DownloadManager {
                 val exportedFile = exporter.exportCompleteCache(song.songMid, preferredTier, targetDir, baseName)
                 if (exportedFile != null && exportedFile.exists() && exportedFile.length() > 2048L) {
                     Log.i(TAG, "Reusing complete cached audio for download: ${exportedFile.name} (${exportedFile.length()} bytes)")
-                    finalizeDownload(task, song, preferredTier, exportedFile, apiService)
+                    finalizeDownload(
+                        task = task,
+                        song = song,
+                        tier = preferredTier,
+                        stagedFile = exportedFile,
+                        apiService = apiService,
+                    )
                     return
                 }
             }
@@ -340,7 +355,13 @@ object DownloadManager {
                 val exportedFile = exporter.exportCompleteCache(song.songMid, actualTier, targetDir, finalBaseName)
                 if (exportedFile != null && exportedFile.exists() && exportedFile.length() > 2048L) {
                     Log.i(TAG, "Reusing complete cached audio for actualTier: ${exportedFile.name} (${exportedFile.length()} bytes)")
-                    finalizeDownload(task, song, actualTier, exportedFile, apiService)
+                    finalizeDownload(
+                        task = task,
+                        song = song,
+                        tier = actualTier,
+                        stagedFile = exportedFile,
+                        apiService = apiService,
+                    )
                     return
                 }
             }
@@ -360,8 +381,7 @@ object DownloadManager {
                 return
             }
 
-            // 流式下载音频到临时文件 .downloading (支持 HTTP Range 断点续传)
-            val tempFile = File(targetDir, "$finalBaseName.$ext.downloading")
+            val tempFile = File(targetDir, "$finalBaseName.downloading.$ext")
             activeTempFile = tempFile
             val existingBytes = if (tempFile.exists()) tempFile.length() else 0L
 
@@ -380,6 +400,7 @@ object DownloadManager {
                 if (response.code == 416) {
                     response.close()
                     response = null
+                    ensureDownloading(task.id, "before 416 retry")
                     if (tempFile.exists()) tempFile.delete()
                     val fullRequest = Request.Builder().url(downloadUrl).build()
                     val retryCall = httpClient.newCall(fullRequest)
@@ -390,19 +411,34 @@ object DownloadManager {
                 check(response.isSuccessful) { "HTTP 错误: ${response.code}" }
 
                 val isPartial = response.code == 206
+                val rangeInfo = parseContentRange(response.header("Content-Range"))
+                if (isPartial && existingBytes > 0L && (rangeInfo == null || rangeInfo.start != existingBytes)) {
+                    response.close()
+                    response = null
+                    ensureDownloading(task.id, "before mismatched range retry")
+                    if (tempFile.exists()) tempFile.delete()
+                    val fullRequest = Request.Builder().url(downloadUrl).build()
+                    val retryCall = httpClient.newCall(fullRequest)
+                    activeCalls[task.id] = retryCall
+                    response = retryCall.execute()
+                    check(response.isSuccessful) { "HTTP 错误: ${response.code}" }
+                }
+
+                val effectivePartial = response.code == 206
+                val effectiveRangeInfo = if (effectivePartial) parseContentRange(response.header("Content-Range")) else null
                 val body = response.body
                 val contentLength = body.contentLength()
-                val contentRangeTotal = parseContentRangeTotal(response.header("Content-Range"))
+                val contentRangeTotal = effectiveRangeInfo?.total ?: -1L
+                val appendMode = effectivePartial && existingBytes > 0L && effectiveRangeInfo?.start == existingBytes
                 val totalBytes =
                     when {
                         contentRangeTotal > 0L -> contentRangeTotal
-                        isPartial && contentLength > 0L -> existingBytes + contentLength
-                        !isPartial && contentLength > 0L -> contentLength
+                        appendMode && contentLength > 0L -> existingBytes + contentLength
+                        !effectivePartial && contentLength > 0L -> contentLength
                         else -> -1L
                     }
                 expectedTotalBytes = totalBytes
 
-                val appendMode = isPartial && existingBytes > 0L
                 var downloaded = if (appendMode) existingBytes else 0L
 
                 if (!appendMode && tempFile.exists()) {
@@ -466,22 +502,24 @@ object DownloadManager {
                     "下载不完整 ($actualFileSize / $expectedTotalBytes 字节)"
                 }
             }
-
-            // 原子重命名为目标文件
-            if (tempFile.exists()) {
-                if (finalFile.exists()) finalFile.delete()
-                val renamed = tempFile.renameTo(finalFile)
-                if (!renamed) {
-                    tempFile.copyTo(finalFile, overwrite = true)
-                    tempFile.delete()
-                }
+            if (!isValidAudioFileHeader(tempFile, ext)) {
+                tempFile.delete()
+                error("下载内容不是有效的 $ext 音频文件")
             }
 
-            finalizeDownload(task, song, actualTier, finalFile, apiService)
+            finalizeDownload(
+                task = task,
+                song = song,
+                tier = actualTier,
+                stagedFile = tempFile,
+                finalFile = finalFile,
+                companionBaseName = finalBaseName,
+                apiService = apiService,
+            )
         } catch (e: Exception) {
             val isCancelled =
                 e is CancellationException ||
-                    e is java.io.InterruptedIOException ||
+                    (e is java.io.InterruptedIOException && e !is java.net.SocketTimeoutException) ||
                     (
                         e is java.io.IOException && (
                             e.message?.contains("Canceled", ignoreCase = true) == true ||
@@ -554,18 +592,68 @@ object DownloadManager {
         }
     }
 
-    internal fun parseContentRangeTotal(header: String?): Long {
-        if (header.isNullOrBlank()) return -1L
-        val slashIndex = header.lastIndexOf('/')
-        if (slashIndex < 0 || slashIndex == header.lastIndex) return -1L
-        return header.substring(slashIndex + 1).trim().toLongOrNull() ?: -1L
+    internal data class ContentRangeInfo(
+        val start: Long,
+        val end: Long,
+        val total: Long,
+    )
+
+    internal fun parseContentRange(header: String?): ContentRangeInfo? {
+        if (header.isNullOrBlank()) return null
+        val match = CONTENT_RANGE_REGEX.matchEntire(header.trim()) ?: return null
+        val start = match.groupValues[1].toLongOrNull() ?: return null
+        val end = match.groupValues[2].toLongOrNull() ?: return null
+        val totalRaw = match.groupValues[3]
+        val total = if (totalRaw == "*") -1L else totalRaw.toLongOrNull() ?: return null
+        if (start < 0L || end < start) return null
+        return ContentRangeInfo(start = start, end = end, total = total)
+    }
+
+    internal fun isValidAudioFileHeader(
+        file: File,
+        ext: String,
+    ): Boolean {
+        if (!file.exists() || !file.isFile || file.length() < 12L) return false
+        val header = ByteArray(12)
+        val read =
+            try {
+                file.inputStream().use { it.read(header) }
+            } catch (_: Exception) {
+                return false
+            }
+        if (read < 4) return false
+        val b0 = header[0].toInt() and 0xFF
+        val b1 = header[1].toInt() and 0xFF
+        val b2 = header[2].toInt() and 0xFF
+        val b3 = header[3].toInt() and 0xFF
+        val isFlac = b0 == 'f'.code && b1 == 'L'.code && b2 == 'a'.code && b3 == 'C'.code
+        val isId3 = b0 == 'I'.code && b1 == 'D'.code && b2 == '3'.code
+        val isMp3Sync = b0 == 0xFF && (b1 and 0xE0) == 0xE0
+        val isMp4Ftyp =
+            read >= 8 &&
+                header[4] == 'f'.code.toByte() &&
+                header[5] == 't'.code.toByte() &&
+                header[6] == 'y'.code.toByte() &&
+                header[7] == 'p'.code.toByte()
+        val isOgg = b0 == 'O'.code && b1 == 'g'.code && b2 == 'g'.code && b3 == 'S'.code
+        val isWav = b0 == 'R'.code && b1 == 'I'.code && b2 == 'F'.code && b3 == 'F'.code
+        return when (ext.lowercase()) {
+            "flac" -> isFlac || isId3
+            "mp4", "m4a" -> isMp4Ftyp
+            "mp3" -> isId3 || isMp3Sync
+            "ogg" -> isOgg
+            "wav" -> isWav
+            else -> isFlac || isId3 || isMp3Sync || isMp4Ftyp || isOgg || isWav
+        }
     }
 
     private suspend fun finalizeDownload(
         task: DownloadTask,
         song: Song,
         tier: AudioQualityTier,
-        file: File,
+        stagedFile: File,
+        finalFile: File = stagedFile,
+        companionBaseName: String = finalFile.nameWithoutExtension,
         apiService: MusicApiService,
     ) {
         if (!coroutineContext.isActive) return
@@ -574,36 +662,53 @@ object DownloadManager {
 
         updateActiveTask(task.id) {
             it.copy(
-                downloadedBytes = file.length(),
-                totalBytes = file.length(),
+                downloadedBytes = stagedFile.length(),
+                totalBytes = stagedFile.length(),
                 progress = 1f,
                 speedBytesPerSec = 0L,
             )
         }
 
-        // 将元数据写入音频文件
         DownloadMetadataEmbedder.embedMetadata(
             taskId = task.id,
             song = song,
             tier = tier,
-            file = file,
+            file = stagedFile,
             apiService = apiService,
             httpClient = httpClient,
             activeCalls = activeCalls,
+            companionBaseName = companionBaseName,
         )
 
-        if (file.extension.equals("flac", ignoreCase = true)) {
-            FlacTailSanitizer.sanitize(file)
+        if (stagedFile.extension.equals("flac", ignoreCase = true)) {
+            FlacTailSanitizer.sanitize(stagedFile)
         }
 
         if (!coroutineContext.isActive) return
         val postMetadataTask = _activeTasks.value.find { it.id == task.id }
         if (postMetadataTask == null || postMetadataTask.status != DownloadStatus.Downloading) return
 
-        // 通知系统 MediaStore 刷新
-        DownloadStore.scanFiles(appContext, arrayOf(file.absolutePath))
+        if (stagedFile != finalFile && stagedFile.exists()) {
+            if (finalFile.exists()) finalFile.delete()
+            val expectedLen = stagedFile.length()
+            val renamed = stagedFile.renameTo(finalFile)
+            if (!renamed) {
+                try {
+                    stagedFile.copyTo(finalFile, overwrite = true)
+                    check(finalFile.length() == expectedLen) {
+                        "目标文件写入不完整 (${finalFile.length()} / $expectedLen 字节)"
+                    }
+                    stagedFile.delete()
+                } catch (e: Exception) {
+                    if (finalFile.exists()) finalFile.delete()
+                    throw e
+                }
+            }
+        }
 
-        onDownloadSuccess(task.id, song, tier, file)
+        DownloadStore.scanFiles(appContext, arrayOf(finalFile.absolutePath))
+
+        onDownloadSuccess(task.id, song, tier, finalFile)
     }
 
     private fun onDownloadSuccess(
@@ -660,10 +765,11 @@ object DownloadManager {
      * 暂停正在执行或排队中的下载任务。
      */
     fun pauseDownload(taskId: String) {
-        activeCalls[taskId]?.cancel()
-        activeCalls.remove(taskId)
-        activeJobs[taskId]?.cancel()
-        activeJobs.remove(taskId)
+        activeCalls.remove(taskId)?.cancel()
+        activeJobs.remove(taskId)?.let { oldJob ->
+            cancellingJobs[taskId] = oldJob
+            oldJob.cancel()
+        }
         updateActiveTask(taskId, persist = true) {
             it.copy(status = DownloadStatus.Paused, speedBytesPerSec = 0L)
         }
@@ -685,10 +791,11 @@ object DownloadManager {
      * 取消下载任务并从活跃任务列表中移除，同步清理临时未完成文件。
      */
     fun cancelDownload(taskId: String) {
-        activeCalls[taskId]?.cancel()
-        activeCalls.remove(taskId)
-        activeJobs[taskId]?.cancel()
-        activeJobs.remove(taskId)
+        activeCalls.remove(taskId)?.cancel()
+        activeJobs.remove(taskId)?.let { oldJob ->
+            cancellingJobs[taskId] = oldJob
+            oldJob.cancel()
+        }
         val task = _activeTasks.value.find { it.id == taskId }
         _activeTasks.update { list -> list.filter { it.id != taskId } }
         saveActiveTasks()
@@ -707,7 +814,8 @@ object DownloadManager {
             call.cancel()
         }
         activeCalls.clear()
-        for ((_, job) in activeJobs) {
+        for ((taskId, job) in activeJobs) {
+            cancellingJobs[taskId] = job
             job.cancel()
         }
         activeJobs.clear()
@@ -748,7 +856,8 @@ object DownloadManager {
             call.cancel()
         }
         activeCalls.clear()
-        for ((_, job) in activeJobs) {
+        for ((taskId, job) in activeJobs) {
+            cancellingJobs[taskId] = job
             job.cancel()
         }
         activeJobs.clear()
