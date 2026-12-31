@@ -274,4 +274,47 @@ class McpHttpServerTest {
             assertEquals(401, afterRotateResp.statusCode)
         }
     }
+
+    @Test
+    fun `streamable http evicts oldest sessions beyond capacity limit`() {
+        val initBody = """{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}"""
+        val issuedIds = mutableListOf<String>()
+        repeat(McpHttpServer.MAX_STREAMABLE_SESSIONS + 16) {
+            val resp =
+                sendRawRequest(
+                    "POST /mcp HTTP/1.1\r\n" +
+                        "Host: 127.0.0.1:$port\r\n" +
+                        "Authorization: Bearer $currentToken\r\n" +
+                        "Content-Length: ${initBody.toByteArray().size}\r\n\r\n" +
+                        initBody,
+                )
+            assertEquals(200, resp.statusCode)
+            issuedIds.add(requireNotNull(resp.headers["mcp-session-id"]))
+        }
+
+        assertTrue(server.activeStreamableSessionCount() <= McpHttpServer.MAX_STREAMABLE_SESSIONS)
+
+        val pingBody = """{"jsonrpc":"2.0","id":2,"method":"ping"}"""
+        val oldestResp =
+            sendRawRequest(
+                "POST /mcp HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Authorization: Bearer $currentToken\r\n" +
+                    "Mcp-Session-Id: ${issuedIds.first()}\r\n" +
+                    "Content-Length: ${pingBody.toByteArray().size}\r\n\r\n" +
+                    pingBody,
+            )
+        assertEquals(404, oldestResp.statusCode)
+
+        val newestResp =
+            sendRawRequest(
+                "POST /mcp HTTP/1.1\r\n" +
+                    "Host: 127.0.0.1:$port\r\n" +
+                    "Authorization: Bearer $currentToken\r\n" +
+                    "Mcp-Session-Id: ${issuedIds.last()}\r\n" +
+                    "Content-Length: ${pingBody.toByteArray().size}\r\n\r\n" +
+                    pingBody,
+            )
+        assertEquals(200, newestResp.statusCode)
+    }
 }

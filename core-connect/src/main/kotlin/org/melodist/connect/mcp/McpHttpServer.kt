@@ -31,6 +31,11 @@ class McpHttpServer(
         val authTokenSnapshot: String,
     )
 
+    private data class StreamableSession(
+        val authTokenSnapshot: String,
+        @Volatile var lastAccessedMs: Long,
+    )
+
     private sealed interface BodyReadResult {
         data class Ok(
             val body: String,
@@ -48,7 +53,7 @@ class McpHttpServer(
     private var acceptJob: Job? = null
 
     private val activeSseSessions = ConcurrentHashMap<String, SseSession>()
-    private val streamableSessions = ConcurrentHashMap<String, String>()
+    private val streamableSessions = ConcurrentHashMap<String, StreamableSession>()
     private val clientSockets = ConcurrentHashMap.newKeySet<Socket>()
 
     var actualPort: Int = preferredPort
@@ -306,14 +311,19 @@ class McpHttpServer(
     ) {
         val currentToken = authTokenProvider().trim()
         val incomingSessionId = headers["mcp-session-id"]?.trim()
+        val nowMs = System.currentTimeMillis()
 
         if (!incomingSessionId.isNullOrBlank()) {
-            val savedToken = streamableSessions[incomingSessionId]
-            if (savedToken == null || savedToken != currentToken) {
+            val saved = streamableSessions[incomingSessionId]
+            if (saved == null ||
+                saved.authTokenSnapshot != currentToken ||
+                nowMs - saved.lastAccessedMs > STREAMABLE_SESSION_TTL_MS
+            ) {
                 streamableSessions.remove(incomingSessionId)
                 writeResponse(output, 404, "Not Found", "text/plain", "MCP session not found or expired\n")
                 return
             }
+            saved.lastAccessedMs = nowMs
         }
 
         val outcome = dispatcher.dispatchDetailed(body)
@@ -321,7 +331,7 @@ class McpHttpServer(
             when {
                 outcome.isInitialize && !outcome.isError -> {
                     val newId = UUID.randomUUID().toString()
-                    streamableSessions[newId] = currentToken
+                    putStreamableSession(newId, currentToken, nowMs)
                     newId
                 }
 
@@ -659,9 +669,29 @@ class McpHttpServer(
         }
     }
 
+    private fun putStreamableSession(
+        sessionId: String,
+        token: String,
+        nowMs: Long,
+    ) {
+        streamableSessions.entries.removeIf { nowMs - it.value.lastAccessedMs > STREAMABLE_SESSION_TTL_MS }
+        while (streamableSessions.size >= MAX_STREAMABLE_SESSIONS) {
+            val oldestKey =
+                streamableSessions.entries
+                    .minByOrNull { it.value.lastAccessedMs }
+                    ?.key ?: break
+            streamableSessions.remove(oldestKey)
+        }
+        streamableSessions[sessionId] = StreamableSession(authTokenSnapshot = token, lastAccessedMs = nowMs)
+    }
+
+    internal fun activeStreamableSessionCount(): Int = streamableSessions.size
+
     companion object {
         private const val TAG = "McpHttpServer"
         private const val MAX_BODY_BYTES = 2 * 1024 * 1024
         private const val MAX_HEADER_COUNT = 100
+        internal const val MAX_STREAMABLE_SESSIONS = 64
+        private const val STREAMABLE_SESSION_TTL_MS = 24L * 60L * 60L * 1000L
     }
 }
