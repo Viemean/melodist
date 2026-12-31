@@ -103,6 +103,7 @@ class PlaybackService : MediaSessionService() {
                     }
 
                     android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED -> {
+                        if (!org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect) return
                         val appCtx = context.applicationContext
                         serviceScope.launch(Dispatchers.IO) {
                             val usbAudio =

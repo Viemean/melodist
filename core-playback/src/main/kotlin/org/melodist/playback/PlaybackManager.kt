@@ -446,7 +446,7 @@ object PlaybackManager {
                 val isUsbBitPerfect = org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect
                 if (isAdded) {
                     updateUsbExclusiveRouting()
-                    if (isUsbBitPerfect && exoPlayer?.isPlaying == true) {
+                    if (isUsbBitPerfect) {
                         reloadAudioPipeline()
                     }
                 } else {
@@ -872,10 +872,10 @@ object PlaybackManager {
                         if (usbAudio.isOpened) {
                             resetPlayerPipelineWithDeviceCleanup(usbAudio)
                             updateUsbBitPerfectStatus(isConnected = false, isStreaming = false)
-                        } else {
+                        } else if (playerPipeline.hasUsbAudioSink) {
                             resetPlayerPipeline()
                         }
-                    } else if (usbAudio.findUsbAudioDevice() != null) {
+                    } else if (usbAudio.findUsbAudioDevice() != null && !playerPipeline.hasUsbAudioSink) {
                         resetPlayerPipeline()
                     }
                 }
@@ -964,6 +964,8 @@ object PlaybackManager {
         playerPipeline.resetPlayerPipelineWithDeviceCleanup(usbAudioDevice)
 
     fun reloadAudioPipeline(forcePause: Boolean = false) = playerPipeline.reloadAudioPipeline(forcePause)
+
+    internal fun onUsbBitPerfectStreamEstablished(deviceId: Int) = playerPipeline.markUsbSinkActive(deviceId)
 
     fun updateUsbExclusiveRouting() = playerPipeline.updateUsbExclusiveRouting()
 
@@ -1244,6 +1246,7 @@ object PlaybackManager {
     private var pendingTrackEviction: PendingTrackEviction? = null
     private var userPausedDuringTransition: Boolean = false
     private var userPausedDuringQualitySwitch: Boolean = false
+    private var suppressWebDavPostHealSongMid: String? = null
 
     private fun restoreCustomOrWebDavPlaybackAfterPipelineReset(
         seekToMs: Long,
@@ -1256,6 +1259,7 @@ object PlaybackManager {
             return true
         }
         if (current.isWebDav || current.songMid.startsWith("webdav_")) {
+            suppressWebDavPostHealSongMid = current.songMid
             playSong(current, forceTier = _currentTier.value, seekToMs = seekToMs)
             if (!playWhenReady) {
                 userPausedDuringTransition = true
@@ -1354,6 +1358,8 @@ object PlaybackManager {
         stopSilentKeepAlive()
         exoPlayer?.repeatMode = Player.REPEAT_MODE_OFF
         lastCustomStreamArgs = null
+        val suppressWebDavHeal = suppressWebDavPostHealSongMid == song.songMid
+        suppressWebDavPostHealSongMid = null
         val prevSong = _currentSong.value
         val prevPos = _currentPositionMs.value
         val prevDur = _durationMs.value
@@ -1578,7 +1584,9 @@ object PlaybackManager {
                         }
                     },
                     onWebDavPostAction = {
-                        probeHealer.triggerWebDavMetadataAndCoverHeal(song)
+                        if (!suppressWebDavHeal) {
+                            probeHealer.triggerWebDavMetadataAndCoverHeal(song)
+                        }
                     },
                     onLocalFilePostAction = {
                         launch(Dispatchers.IO) {

@@ -236,6 +236,8 @@ class UsbAudioSink(
         } else {
             silentHeartbeat.pause()
         }
+        org.melodist.playback.PlaybackManager
+            .onUsbBitPerfectStreamEstablished(device.deviceId)
         org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
             isConnected = true,
             deviceName = info.deviceName,

@@ -247,13 +247,15 @@ class MainActivity : ComponentActivity() {
                 isUsbPermissionRequestInProgress = false
                 if (granted) {
                     lastDeclinedDeviceId = null
-                    usbAudio.openDevice(dac)
-                    org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
-                        isConnected = true,
-                        deviceName = dac.productName ?: "USB 音频设备",
-                    )
-                    org.melodist.playback.PlaybackManager
-                        .reloadAudioPipeline()
+                    val opened = usbAudio.openDevice(dac)
+                    if (opened != null) {
+                        org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
+                            isConnected = true,
+                            deviceName = dac.productName ?: "USB 音频设备",
+                        )
+                        org.melodist.playback.PlaybackManager
+                            .reloadAudioPipeline()
+                    }
                 } else {
                     lastDeclinedDeviceId = dac.deviceId
                     usbAudio.closeDevice()
@@ -265,13 +267,15 @@ class MainActivity : ComponentActivity() {
             }
         } else {
             lastDeclinedDeviceId = null
-            usbAudio.openDevice(dac)
-            org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
-                isConnected = true,
-                deviceName = dac.productName ?: "USB 音频设备",
-            )
-            org.melodist.playback.PlaybackManager
-                .reloadAudioPipeline()
+            val opened = usbAudio.openDevice(dac)
+            if (opened != null) {
+                org.melodist.playback.PlaybackManager.updateUsbBitPerfectStatus(
+                    isConnected = true,
+                    deviceName = dac.productName ?: "USB 音频设备",
+                )
+                org.melodist.playback.PlaybackManager
+                    .reloadAudioPipeline()
+            }
         }
     }
 

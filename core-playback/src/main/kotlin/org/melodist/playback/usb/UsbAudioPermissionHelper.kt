@@ -37,6 +37,7 @@ object UsbAudioPermissionHelper {
         intent: Intent,
     ): UsbDevice? {
         if (intent.action != UsbManager.ACTION_USB_DEVICE_ATTACHED) return null
+        if (!org.melodist.data.AppSettingsManager.settings.value.enableUsbBitPerfect) return null
 
         val device =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
