@@ -109,7 +109,12 @@ internal object HyperOsCapability {
         runCatching {
             val uri = Uri.parse(FOCUS_PUBLIC_URI)
             val extras = Bundle().apply { putString("package", context.packageName) }
-            val result = context.contentResolver.call(uri, METHOD_CAN_SHOW_FOCUS, null, extras)
+            val result =
+                context.contentResolver
+                    .acquireUnstableContentProviderClient(uri)
+                    ?.use { client ->
+                        client.call(METHOD_CAN_SHOW_FOCUS, null, extras)
+                    }
             result?.getBoolean(METHOD_CAN_SHOW_FOCUS, false) ?: false
         }.getOrDefault(false)
 

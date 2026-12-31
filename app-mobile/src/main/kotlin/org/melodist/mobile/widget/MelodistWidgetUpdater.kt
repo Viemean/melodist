@@ -16,7 +16,6 @@ import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Shader
-import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -1396,12 +1395,13 @@ object MelodistWidgetUpdater {
     ) {
         val syncedViaProvider =
             try {
-                appContext.contentResolver.call(
-                    Uri.parse("content://$ORIGIN_SYNC_AUTHORITY"),
-                    ORIGIN_SYNC_METHOD,
-                    null,
-                    payload,
-                ) != null
+                // 使用 unstable 连接，避免小组件进程被系统清理时连带杀掉主进程（DEPENDENCY_DIED）
+                appContext.contentResolver
+                    .acquireUnstableContentProviderClient(ORIGIN_SYNC_AUTHORITY)
+                    ?.use { client ->
+                        client.call(ORIGIN_SYNC_METHOD, null, payload) != null
+                    }
+                    ?: false
             } catch (e: Exception) {
                 Log.w(TAG, "ContentProvider sync failed, falling back to broadcast", e)
                 false
