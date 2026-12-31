@@ -27,6 +27,7 @@ class LoginApiService(
     companion object {
         internal val JSON_TYPE = "application/json; charset=utf-8".toMediaType()
         private val refreshMutex = Mutex()
+        internal val playbackCredsRefreshMutex = Mutex()
         private const val AUTO_REFRESH_FAILURE_COOLDOWN_MS = 5 * 60 * 1000L
 
         @Volatile
@@ -229,6 +230,7 @@ class LoginApiService(
      */
     suspend fun ensureMusicKey(forceRefresh: Boolean = false): Boolean =
         withContext(Dispatchers.IO) {
+            val keyBeforeLock = UserSession.profile.musicKey.ifBlank { UserSession.profile.cookies["qm_keyst"].orEmpty() }
             if (!forceRefresh) {
                 val qmKey = UserSession.profile.cookies["qm_keyst"]
                 val needsRefresh = UserSession.needsMusicKeyRefresh()
@@ -242,13 +244,17 @@ class LoginApiService(
                 }
             }
             refreshMutex.withLock {
+                val keyAfterLock = UserSession.profile.musicKey.ifBlank { UserSession.profile.cookies["qm_keyst"].orEmpty() }
+                if (forceRefresh && keyBeforeLock.isNotEmpty() && keyAfterLock.isNotEmpty() && keyAfterLock != keyBeforeLock) {
+                    return@withLock true
+                }
                 if (!forceRefresh) {
-                    val keyAfterLock = UserSession.profile.cookies["qm_keyst"]
+                    val qmAfterLock = UserSession.profile.cookies["qm_keyst"]
                     val needsRefreshAfterLock = UserSession.needsMusicKeyRefresh()
-                    if (!keyAfterLock.isNullOrEmpty() && !needsRefreshAfterLock) {
+                    if (!qmAfterLock.isNullOrEmpty() && !needsRefreshAfterLock) {
                         return@withLock true
                     }
-                    if (!keyAfterLock.isNullOrEmpty() &&
+                    if (!qmAfterLock.isNullOrEmpty() &&
                         System.currentTimeMillis() - lastAutoRefreshFailureMs < AUTO_REFRESH_FAILURE_COOLDOWN_MS
                     ) {
                         return@withLock true

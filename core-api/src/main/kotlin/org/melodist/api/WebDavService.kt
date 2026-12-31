@@ -163,8 +163,41 @@ class WebDavService {
          * @param serverId 服务器配置唯一标识
          */
         fun invalidateClient(serverId: String) {
-            clientCache.remove(serverId)
+            val removed = clientCache.remove(serverId) ?: return
+            removed.connectionPool.evictAll()
+            removed.dispatcher.executorService.shutdown()
         }
+
+        private const val MAX_RANGE_FETCH_BYTES = 4L * 1024L * 1024L
+
+        internal fun isSameOrigin(
+            sourceUrl: String,
+            targetUrl: String,
+        ): Boolean =
+            try {
+                val src = URI(sourceUrl)
+                val dst = URI(targetUrl)
+                val srcScheme = src.scheme?.lowercase().orEmpty()
+                val dstScheme = dst.scheme?.lowercase().orEmpty()
+                val srcPort =
+                    when {
+                        src.port != -1 -> src.port
+                        srcScheme == "https" -> 443
+                        else -> 80
+                    }
+                val dstPort =
+                    when {
+                        dst.port != -1 -> dst.port
+                        dstScheme == "https" -> 443
+                        else -> 80
+                    }
+                srcScheme.isNotEmpty() &&
+                    srcScheme == dstScheme &&
+                    src.host.equals(dst.host, ignoreCase = true) &&
+                    srcPort == dstPort
+            } catch (_: Exception) {
+                false
+            }
 
         /**
          * 健壮构建 WebDAV 完整 URI，精确消除前后冗余斜线与子路径重叠
@@ -565,12 +598,30 @@ class WebDavService {
                     requestBuilder.header("Authorization", authHeader)
                 }
 
-                client.newCall(requestBuilder.build()).executeWithCancellation { resp ->
-                    if (resp.isSuccessful || resp.code == 206) {
-                        resp.body.bytes()
-                    } else {
-                        null
+                val maxBytes = (end - start + 1L).coerceIn(1L, MAX_RANGE_FETCH_BYTES).toInt()
+                val call = client.newCall(requestBuilder.build())
+                call.executeWithCancellation { resp ->
+                    if (!resp.isSuccessful && resp.code != 206) {
+                        return@executeWithCancellation null
                     }
+                    if (resp.code == 200 && start > 0L) {
+                        call.cancel()
+                        return@executeWithCancellation null
+                    }
+                    val stream = resp.body.byteStream()
+                    val buffer = ByteArray(minOf(maxBytes, 64 * 1024))
+                    val out = java.io.ByteArrayOutputStream(minOf(maxBytes, 256 * 1024))
+                    var remaining = maxBytes
+                    while (remaining > 0) {
+                        val read = stream.read(buffer, 0, minOf(buffer.size, remaining))
+                        if (read <= 0) break
+                        out.write(buffer, 0, read)
+                        remaining -= read
+                    }
+                    if (resp.code == 200 && remaining == 0) {
+                        call.cancel()
+                    }
+                    out.toByteArray()
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -712,7 +763,8 @@ class WebDavService {
                                 } catch (_: Exception) {
                                     location
                                 }
-                            return@withContext Pair(absoluteLocation, null)
+                            val redirectedAuth = if (isSameOrigin(originalUri, absoluteLocation)) authHeader else null
+                            return@withContext Pair(absoluteLocation, redirectedAuth)
                         }
                     }
                 }

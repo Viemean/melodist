@@ -269,6 +269,9 @@ internal suspend fun LoginApiService.refreshQQLoginTokenImpl(
                     if (unionid.isNotEmpty()) cookies["psrf_qqunionid"] = unionid
                     LoginApiService.applyLoginMetadataCookies(cookies, loginData, loginType = 2)
 
+                    if (!UserSession.isLoggedIn || UserSession.profile.uin != musicId) {
+                        return@withContext false
+                    }
                     UserSession.update(
                         uin = returnedMusicId.ifEmpty { UserSession.profile.uin },
                         nick = UserSession.profile.nick,
@@ -463,6 +466,9 @@ internal suspend fun LoginApiService.refreshByExistingMusicKeyImpl(
                     loginType = cookies["tmeLoginType"]?.toIntOrNull() ?: 2,
                 )
 
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != musicId) {
+                    return@withContext false
+                }
                 UserSession.update(
                     uin = returnedMusicId.ifEmpty { UserSession.profile.uin },
                     nick = UserSession.profile.nick,

@@ -53,7 +53,7 @@ suspend fun MusicApiService.getFavoriteSongsDetail(
 
             if (rootCode in EXPIRED_AUTH_CODES || favCode in EXPIRED_AUTH_CODES) {
                 ApiLogger.i("MusicApiPlaylist", "getFavoriteSongsDetail: token expired, refreshing...")
-                if (LoginApiService().forceRefreshMusicKey()) {
+                if (loginApiService.forceRefreshMusicKey()) {
                     uin = UserSession.profile.uin.ifBlank { "0" }
                     authst = UserSession.profile.musicKey
                     respJson = postGateway(buildFavPayload(uin, authst))
@@ -71,10 +71,10 @@ suspend fun MusicApiService.getFavoriteSongsDetail(
                 dataObj["hasmore"]?.jsonPrimitive?.intOrNull == 1 ||
                     dataObj["hasmore"]?.jsonPrimitive?.booleanOrNull == true
 
-            val songArray = dataObj["list"]?.jsonArray ?: return@withContext FavoriteSongsResult(emptyList(), total, hasMore)
+            val songArray = dataObj["list"]?.jsonArray ?: return@withContext FavoriteSongsResult(emptyList(), total, false)
             val songs = songArray.mapNotNull { MusicApiService.parseSongFromElement(it) }
 
-            val resolvedHasMore = hasMore || (total > 0 && (page - 1) * pageSize + songs.size < total)
+            val resolvedHasMore = songs.isNotEmpty() && (hasMore || (total > 0 && (page - 1) * pageSize + songs.size < total))
             FavoriteSongsResult(songs, total, resolvedHasMore)
         } catch (e: Exception) {
             if (e is CancellationException) throw e
@@ -125,7 +125,7 @@ suspend fun MusicApiService.getPlaylists(excludeMyFavorite: Boolean = true): Lis
 
             if (rootCode in EXPIRED_AUTH_CODES || selfCode in EXPIRED_AUTH_CODES || favCode in EXPIRED_AUTH_CODES) {
                 ApiLogger.i("MusicApiPlaylist", "getPlaylists: token expired, refreshing...")
-                if (LoginApiService().forceRefreshMusicKey()) {
+                if (loginApiService.forceRefreshMusicKey()) {
                     uin = UserSession.profile.uin.ifBlank { "0" }
                     respJson = postGateway(buildPlaylistsPayload(uin))
                     root = Json.parseToJsonElement(respJson).jsonObject

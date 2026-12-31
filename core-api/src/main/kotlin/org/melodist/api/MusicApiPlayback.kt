@@ -258,7 +258,6 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                         ApiLogger.i("MusicApiPlayback", "probeSongQualities: Custom credentials support refresh, attempting auto-renewal...")
                         val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
-                            PlaybackCredentialsManager.setCredentials(refreshed)
                             return@withContext probeSongQualitiesInternal(songMid, mediaMid, canRetryWithRenew = false)
                         }
                     }
@@ -472,7 +471,6 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                         ApiLogger.i("MusicApiPlayback", "getPlayUrl: Custom credentials support refresh, attempting auto-renewal...")
                         val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
-                            PlaybackCredentialsManager.setCredentials(refreshed)
                             return@withContext getPlayUrlInternal(songMid, mediaMid, preferredTier, canRetryWithRenew = false)
                         }
                     }

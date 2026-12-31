@@ -9,6 +9,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -307,6 +308,9 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
                 }
                 LoginApiService.applyLoginMetadataCookies(cookies, data, actualLoginType)
 
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != musicId) {
+                    return@withContext false
+                }
                 UserSession.update(
                     uin = UserSession.profile.uin,
                     nick = UserSession.profile.nick,
@@ -332,38 +336,49 @@ internal suspend fun LoginApiService.refreshOfficialAppTokenImpl(
  */
 suspend fun LoginApiService.refreshPlaybackCredentialsImpl(creds: PlaybackCredentials): PlaybackCredentials? =
     withContext(Dispatchers.IO) {
-        val cookies = creds.cookies
-        val musicId = creds.uin.ifBlank { cookies["musicid"] ?: cookies["uin"] ?: "" }
-        val currentMusicKey = creds.musicKey.ifBlank { cookies["musickey"] ?: cookies["qm_keyst"] ?: "" }
-        val isWeChat = cookies["tmeLoginType"] == "1" || currentMusicKey.startsWith("W_X_")
+        LoginApiService.playbackCredsRefreshMutex.withLock {
+            val latest = PlaybackCredentialsManager.currentCredentials
+            if (latest != null &&
+                latest.uin == creds.uin &&
+                latest.musicKey != creds.musicKey &&
+                !PlaybackCredentialsManager.isCredentialInvalid(latest)
+            ) {
+                return@withLock latest
+            }
+            val targetCreds = latest?.takeIf { it.uin == creds.uin } ?: creds
+            val cookies = targetCreds.cookies
+            val musicId = targetCreds.uin.ifBlank { cookies["musicid"] ?: cookies["uin"] ?: "" }
+            val currentMusicKey = targetCreds.musicKey.ifBlank { cookies["musickey"] ?: cookies["qm_keyst"] ?: "" }
+            val isWeChat = cookies["tmeLoginType"] == "1" || currentMusicKey.startsWith("W_X_")
 
-        val refreshToken =
-            cookies["refresh_token"]
-                ?: if (isWeChat) cookies["psrf_wxrefresh_token"] else cookies["psrf_qqrefresh_token"]
+            val refreshToken =
+                cookies["refresh_token"]
+                    ?: if (isWeChat) cookies["psrf_wxrefresh_token"] else cookies["psrf_qqrefresh_token"]
 
-        // 统一账户网关续签 (覆盖官方 App 扫码、微信扫码与 QQ 互联扫码)
-        if (!refreshToken.isNullOrEmpty() && musicId.isNotBlank()) {
-            val refreshed = refreshOfficialPlaybackCredentials(creds, musicId, refreshToken)
-            if (refreshed != null) return@withContext refreshed
+            var refreshed: PlaybackCredentials? = null
+            if (!refreshToken.isNullOrEmpty() && musicId.isNotBlank()) {
+                refreshed = refreshOfficialPlaybackCredentials(targetCreds, musicId, refreshToken)
+            }
+
+            if (refreshed == null) {
+                val openid = if (!isWeChat) cookies["psrf_qqopenid"] ?: cookies["openid"] else null
+                val accessToken = if (!isWeChat) cookies["psrf_qqaccess_token"] ?: cookies["access_token"] else null
+                val qqRefreshToken = if (!isWeChat) cookies["psrf_qqrefresh_token"] ?: cookies["refresh_token"] else null
+
+                if (!openid.isNullOrEmpty() && !accessToken.isNullOrEmpty()) {
+                    refreshed = refreshQQPlaybackCredentials(targetCreds, openid, accessToken, qqRefreshToken.orEmpty())
+                }
+            }
+
+            if (refreshed == null && musicId.isNotBlank() && currentMusicKey.isNotBlank()) {
+                refreshed = refreshByExistingMusicPlaybackCredentials(targetCreds, musicId, currentMusicKey)
+            }
+
+            if (refreshed != null && PlaybackCredentialsManager.currentCredentials?.uin == targetCreds.uin) {
+                PlaybackCredentialsManager.setCredentials(refreshed)
+            }
+            refreshed
         }
-
-        // QQ 互联 OAuth 换票降级兜底
-        val openid = if (!isWeChat) cookies["psrf_qqopenid"] ?: cookies["openid"] else null
-        val accessToken = if (!isWeChat) cookies["psrf_qqaccess_token"] ?: cookies["access_token"] else null
-        val qqRefreshToken = if (!isWeChat) cookies["psrf_qqrefresh_token"] ?: cookies["refresh_token"] else null
-
-        if (!openid.isNullOrEmpty() && !accessToken.isNullOrEmpty()) {
-            val refreshed = refreshQQPlaybackCredentials(creds, openid, accessToken, qqRefreshToken.orEmpty())
-            if (refreshed != null) return@withContext refreshed
-        }
-
-        // 使用现有 musickey 申请续期
-        if (musicId.isNotBlank() && currentMusicKey.isNotBlank()) {
-            val refreshed = refreshByExistingMusicPlaybackCredentials(creds, musicId, currentMusicKey)
-            if (refreshed != null) return@withContext refreshed
-        }
-
-        null
     }
 
 internal suspend fun LoginApiService.refreshOfficialPlaybackCredentials(

@@ -294,6 +294,9 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
             }
 
             if (changed) {
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != uin) {
+                    return@withContext false
+                }
                 UserSession.profile = newProfile
             }
             true

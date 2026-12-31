@@ -106,6 +106,9 @@ internal suspend fun LoginApiService.refreshWeChatLoginTokenImpl(
                 }
                 LoginApiService.applyLoginMetadataCookies(cookies, data, loginType = 1)
 
+                if (!UserSession.isLoggedIn || UserSession.profile.uin != musicId) {
+                    return@withContext false
+                }
                 UserSession.update(
                     uin = UserSession.profile.uin,
                     nick = UserSession.profile.nick,
