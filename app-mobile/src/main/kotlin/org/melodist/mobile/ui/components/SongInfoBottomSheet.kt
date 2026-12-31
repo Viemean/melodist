@@ -60,6 +60,7 @@ import org.melodist.model.SongCredits
 import org.melodist.playback.AudioAuditResult
 import org.melodist.playback.AudioQualityAuditor
 import org.melodist.playback.PlaybackManager
+import org.melodist.playback.PlaybackSourceResolver
 import java.io.File
 import org.melodist.core.ui.R as CoreUiR
 
@@ -80,13 +81,27 @@ fun SongInfoBottomSheet(
     val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
     val isCurrentlyPlaying = currentPlayingSong?.songMid == song.songMid
     val currentPlayingTier by PlaybackManager.currentTier.collectAsState()
-    val effectiveTier = if (isCurrentlyPlaying) currentPlayingTier else song.currentTier
+    val completedTasks by DownloadManager.completedTasks.collectAsState()
+    val matchedCompletedTask =
+        remember(song.songMid, completedTasks) {
+            completedTasks.find { it.song.songMid == song.songMid }
+        }
+    val effectiveTier =
+        when {
+            isCurrentlyPlaying -> currentPlayingTier
+            matchedCompletedTask != null -> matchedCompletedTask.tier
+            else -> song.currentTier
+        }
     val currentTrackSpec by PlaybackManager.currentTrackSpec.collectAsState()
     val probedOptions by PlaybackManager.probedQualityOptions.collectAsState()
 
     val localFilePath =
-        remember(song) {
-            val directPath = song.localFilePath?.takeIf { it.isNotBlank() && File(it).exists() }
+        remember(song, effectiveTier, isCurrentlyPlaying, matchedCompletedTask) {
+            val isPureLocalOrWebDav = PlaybackSourceResolver.isPureLocalOrWebDav(song)
+            val directPath =
+                song.localFilePath
+                    ?.takeIf { it.isNotBlank() && File(it).exists() }
+                    ?.takeIf { isPureLocalOrWebDav || !isCurrentlyPlaying || effectiveTier == song.currentTier }
             if (directPath != null) {
                 directPath
             } else if (song.songMid.startsWith("webdav_")) {
@@ -103,35 +118,43 @@ fun SongInfoBottomSheet(
                     null
                 }
             } else {
-                DownloadManager.completedTasks.value.find { it.song.songMid == song.songMid }?.filePath?.takeIf {
-                    File(it).exists()
-                }
+                matchedCompletedTask
+                    ?.takeIf { it.tier == effectiveTier }
+                    ?.filePath
+                    ?.takeIf { File(it).exists() }
             }
         }
 
-    var auditResult by remember { mutableStateOf<AudioAuditResult?>(null) }
-    var isAuditing by remember { mutableStateOf(false) }
+    var auditResult by remember(song.songMid, effectiveTier, localFilePath) { mutableStateOf<AudioAuditResult?>(null) }
+    var isAuditing by remember(song.songMid, effectiveTier, localFilePath) { mutableStateOf(false) }
+    var activeAuditKey by remember { mutableStateOf("") }
     var songCredits by remember(song.songMid) { mutableStateOf<SongCredits?>(null) }
     val apiService = remember { MusicApiService() }
 
     fun runAudit(forceRefresh: Boolean = false) {
-        if (isAuditing) return
-        val targetSong = song.copy(currentTier = effectiveTier)
+        val requestKey = "${song.songMid}_${effectiveTier.name}_${localFilePath.orEmpty()}"
+        if (isAuditing && activeAuditKey == requestKey) return
+        val targetSong = song.copy(currentTier = effectiveTier, localFilePath = localFilePath)
         if (forceRefresh) {
             AudioQualityAuditor.invalidateCache(targetSong.songMid)
         }
+        activeAuditKey = requestKey
         isAuditing = true
         coroutineScope.launch {
             try {
                 val result = AudioQualityAuditor.auditSong(context, targetSong, localFilePath)
-                auditResult = result
+                if (activeAuditKey == requestKey) {
+                    auditResult = result
+                }
             } finally {
-                isAuditing = false
+                if (activeAuditKey == requestKey) {
+                    isAuditing = false
+                }
             }
         }
     }
 
-    LaunchedEffect(song.songMid, effectiveTier) {
+    LaunchedEffect(song.songMid, effectiveTier, localFilePath) {
         runAudit(forceRefresh = false)
     }
 
