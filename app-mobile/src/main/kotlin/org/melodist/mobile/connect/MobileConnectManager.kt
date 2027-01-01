@@ -189,6 +189,8 @@ object MobileConnectManager {
         streamServer = server
         server.start()
 
+        DlnaCastManager.init(app)
+
         DlnaCastManager.onCastActivated = {
             scope.launch {
                 pauseOtherPlayingDevices(exceptConnectDeviceId = null, exceptDlna = true)

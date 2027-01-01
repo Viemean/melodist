@@ -1,5 +1,6 @@
 package org.melodist.mobile.connect.dlna
 
+import android.content.Context
 import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -68,6 +69,10 @@ object DlnaCastManager {
     var onCastActivated: (() -> Unit)? = null
     var onCastPlaybackStarted: (() -> Unit)? = null
     var onCastDisconnected: (() -> Unit)? = null
+
+    fun init(context: Context) {
+        DlnaDiscoveryManager.init(context)
+    }
 
     fun startScan() {
         DlnaDiscoveryManager.startScan()
