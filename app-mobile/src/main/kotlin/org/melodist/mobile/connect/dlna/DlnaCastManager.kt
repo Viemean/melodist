@@ -29,6 +29,17 @@ object DlnaCastManager {
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var statusPollJob: Job? = null
+    private var trackSwitchJob: Job? = null
+    private var preloadNextJob: Job? = null
+
+    @Volatile
+    private var currentStreamUrl: String? = null
+
+    @Volatile
+    private var preloadedNextSong: Song? = null
+
+    @Volatile
+    private var preloadedNextStreamUrl: String? = null
 
     @Volatile
     private var lastTransportOpMs = 0L
@@ -69,6 +80,7 @@ object DlnaCastManager {
     var onCastActivated: (() -> Unit)? = null
     var onCastPlaybackStarted: (() -> Unit)? = null
     var onCastDisconnected: (() -> Unit)? = null
+    var onCastFailed: ((String) -> Unit)? = null
 
     fun init(context: Context) {
         DlnaDiscoveryManager.init(context)
@@ -88,10 +100,6 @@ object DlnaCastManager {
     ): Boolean =
         withContext(Dispatchers.IO) {
             try {
-                withContext(Dispatchers.Main) {
-                    PlaybackManager.pause()
-                }
-
                 val streamUrl = resolveStreamUrl(song)
                 if (streamUrl.isNullOrBlank()) {
                     Log.w("DlnaCastManager", "Failed to resolve stream URL for song: ${song.songMid}")
@@ -107,10 +115,17 @@ object DlnaCastManager {
                     return@withContext false
                 }
 
+                withContext(Dispatchers.Main) {
+                    PlaybackManager.pause()
+                }
+
                 delay(800)
 
                 val playOk = DlnaSoapClient.play(device.controlUrl)
                 if (playOk) {
+                    currentStreamUrl = streamUrl
+                    preloadedNextSong = null
+                    preloadedNextStreamUrl = null
                     _castingDevice.value = device
                     _isCasting.value = true
                     _currentSong.value = song
@@ -120,6 +135,7 @@ object DlnaCastManager {
                     _transportState.value = "PLAYING"
                     _volumePercent.value = null
                     startStatusPolling(device)
+                    schedulePreloadNext(song, device)
                     onCastActivated?.invoke()
                     true
                 } else {
@@ -180,28 +196,139 @@ object DlnaCastManager {
     }
 
     fun playNext() {
-        val device = _castingDevice.value ?: return
-        val playlist = PlaybackManager.playlist.value
-        if (playlist.isEmpty()) return
-        val curMid = _currentSong.value?.songMid ?: PlaybackManager.currentSong.value?.songMid
-        val idx = playlist.indexOfFirst { it.songMid == curMid }
-        val nextSong = playlist.getOrNull(if (idx >= 0) (idx + 1) % playlist.size else 0) ?: return
-        scope.launch {
-            cast(nextSong, device)
-        }
+        switchTrack(isNext = true)
     }
 
     fun playPrevious() {
+        switchTrack(isNext = false)
+    }
+
+    private fun switchTrack(isNext: Boolean) {
         val device = _castingDevice.value ?: return
         val playlist = PlaybackManager.playlist.value
         if (playlist.isEmpty()) return
         val curMid = _currentSong.value?.songMid ?: PlaybackManager.currentSong.value?.songMid
-        val idx = playlist.indexOfFirst { it.songMid == curMid }
-        val prevIdx = if (idx > 0) idx - 1 else (playlist.size - 1).coerceAtLeast(0)
-        val prevSong = playlist.getOrNull(prevIdx) ?: return
-        scope.launch {
-            cast(prevSong, device)
+        val preferred = if (isNext) PlaybackManager.getLocalNextSong() else PlaybackManager.getLocalPreviousSong()
+        val candidates =
+            buildSwitchCandidates(
+                playlist = playlist,
+                currentMid = curMid,
+                preferredSong = preferred,
+                isNext = isNext,
+            )
+        if (candidates.isEmpty()) {
+            onCastFailed?.invoke("当前队列没有可投屏的曲目")
+            return
         }
+
+        trackSwitchJob?.cancel()
+        trackSwitchJob =
+            scope.launch {
+                for (candidate in candidates) {
+                    if (!isActive || _castingDevice.value?.id != device.id) return@launch
+                    if (cast(candidate, device)) {
+                        return@launch
+                    }
+                    Log.w("DlnaCastManager", "Skipping uncastable track during switch: ${candidate.songMid}")
+                }
+                onCastFailed?.invoke("切歌投屏至 ${device.name} 失败")
+            }
+    }
+
+    internal fun buildSwitchCandidates(
+        playlist: List<Song>,
+        currentMid: String?,
+        preferredSong: Song?,
+        isNext: Boolean,
+    ): List<Song> {
+        if (playlist.isEmpty()) return emptyList()
+        val ordered = mutableListOf<Song>()
+        val seenMids = mutableSetOf<String>()
+        val addCandidate: (Song) -> Unit = { song ->
+            if (seenMids.add(song.songMid) && !isUnresolvableDlnaPlaceholder(song)) {
+                ordered.add(song)
+            }
+        }
+
+        if (preferredSong != null && preferredSong.songMid != currentMid) {
+            addCandidate(preferredSong)
+        }
+
+        val size = playlist.size
+        val idx = if (currentMid != null) playlist.indexOfFirst { it.songMid == currentMid } else -1
+        if (idx >= 0) {
+            for (step in 1 until size) {
+                val targetIdx = if (isNext) (idx + step) % size else (idx - step + size) % size
+                addCandidate(playlist[targetIdx])
+            }
+        } else {
+            val fallbackIndices = if (isNext) playlist.indices else playlist.indices.reversed()
+            for (targetIdx in fallbackIndices) {
+                val candidate = playlist[targetIdx]
+                if (candidate.songMid != currentMid) {
+                    addCandidate(candidate)
+                }
+            }
+        }
+
+        if (ordered.isEmpty() && idx >= 0) {
+            addCandidate(playlist[idx])
+        }
+        return ordered
+    }
+
+    internal fun isUnresolvableDlnaPlaceholder(song: Song): Boolean {
+        if (!song.songMid.startsWith("dlna_")) return false
+        val hasLocalFile = !song.localFilePath.isNullOrBlank()
+        val hasHttpMedia =
+            song.mediaMid.startsWith("http://", ignoreCase = true) ||
+                song.mediaMid.startsWith("https://", ignoreCase = true)
+        return !hasLocalFile && !hasHttpMedia
+    }
+
+    private fun schedulePreloadNext(
+        currentSong: Song,
+        device: DlnaDevice,
+    ) {
+        preloadNextJob?.cancel()
+        preloadNextJob =
+            scope.launch {
+                val playlist = PlaybackManager.playlist.value
+                val candidates =
+                    buildSwitchCandidates(
+                        playlist = playlist,
+                        currentMid = currentSong.songMid,
+                        preferredSong = PlaybackManager.getLocalNextSong(),
+                        isNext = true,
+                    )
+                for (candidate in candidates) {
+                    if (!isActive || _castingDevice.value?.id != device.id || _currentSong.value?.songMid != currentSong.songMid) {
+                        return@launch
+                    }
+                    val nextUrl = resolveStreamUrl(candidate) ?: continue
+                    val nextCoverUrl = resolveCoverUrl(candidate)
+                    val nextMime = resolveMimeType(candidate, nextUrl)
+                    val ok = DlnaSoapClient.setNextAVTransportUri(device.controlUrl, nextUrl, nextCoverUrl, candidate, nextMime)
+                    if (ok &&
+                        isActive &&
+                        _castingDevice.value?.id == device.id &&
+                        _currentSong.value?.songMid == currentSong.songMid
+                    ) {
+                        preloadedNextSong = candidate
+                        preloadedNextStreamUrl = nextUrl
+                    }
+                    return@launch
+                }
+            }
+    }
+
+    internal fun isSameStreamUri(
+        a: String?,
+        b: String?,
+    ): Boolean {
+        val left = a?.trim().orEmpty()
+        val right = b?.trim().orEmpty()
+        return left.isNotEmpty() && left == right
     }
 
     private fun startStatusPolling(device: DlnaDevice) {
@@ -219,11 +346,31 @@ object DlnaCastManager {
                     }
                     val posInfo = DlnaSoapClient.getPositionInfo(device.controlUrl)
                     if (posInfo != null) {
-                        if (posInfo.durationMs > 0L) {
-                            _durationMs.value = posInfo.durationMs
-                        }
-                        if (posInfo.positionMs >= 0L && System.currentTimeMillis() - lastSeekOpMs >= POLL_OVERRIDE_GUARD_MS) {
-                            _positionMs.value = posInfo.positionMs
+                        val promotedNext =
+                            preloadedNextSong?.takeIf {
+                                isSameStreamUri(posInfo.trackUri, preloadedNextStreamUrl) &&
+                                    !isSameStreamUri(posInfo.trackUri, currentStreamUrl)
+                            }
+                        if (promotedNext != null) {
+                            currentStreamUrl = preloadedNextStreamUrl
+                            preloadedNextSong = null
+                            preloadedNextStreamUrl = null
+                            _currentSong.value = promotedNext
+                            _positionMs.value = posInfo.positionMs.coerceAtLeast(0L)
+                            _durationMs.value =
+                                if (posInfo.durationMs > 0L) {
+                                    posInfo.durationMs
+                                } else {
+                                    (promotedNext.durationSeconds * 1000L).coerceAtLeast(0L)
+                                }
+                            schedulePreloadNext(promotedNext, device)
+                        } else {
+                            if (posInfo.durationMs > 0L) {
+                                _durationMs.value = posInfo.durationMs
+                            }
+                            if (posInfo.positionMs >= 0L && System.currentTimeMillis() - lastSeekOpMs >= POLL_OVERRIDE_GUARD_MS) {
+                                _positionMs.value = posInfo.positionMs
+                            }
                         }
                     }
                     val renderingUrl = device.renderingControlUrl
@@ -240,6 +387,10 @@ object DlnaCastManager {
 
     suspend fun disconnect(): Boolean =
         withContext(Dispatchers.IO) {
+            preloadNextJob?.cancel()
+            preloadNextJob = null
+            trackSwitchJob?.cancel()
+            trackSwitchJob = null
             statusPollJob?.cancel()
             statusPollJob = null
             val device = _castingDevice.value ?: return@withContext true
@@ -249,6 +400,9 @@ object DlnaCastManager {
                 if (e is CancellationException) throw e
                 Log.w("DlnaCastManager", "Stop failed during disconnect", e)
             } finally {
+                currentStreamUrl = null
+                preloadedNextSong = null
+                preloadedNextStreamUrl = null
                 _castingDevice.value = null
                 _isCasting.value = false
                 _currentSong.value = null

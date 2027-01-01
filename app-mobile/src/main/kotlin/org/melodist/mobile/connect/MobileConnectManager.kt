@@ -221,6 +221,15 @@ object MobileConnectManager {
                 }
             }
         }
+        DlnaCastManager.onCastFailed = { message ->
+            scope.launch {
+                appContext?.let { ctx ->
+                    android.widget.Toast
+                        .makeText(ctx, message, android.widget.Toast.LENGTH_SHORT)
+                        .show()
+                }
+            }
+        }
 
         setupPlaybackInterceptor()
         org.melodist.playback.DeviceAudioCapability.isRemotePlaybackActive = {
@@ -1020,6 +1029,34 @@ object MobileConnectManager {
         val shouldSyncToLocalPlayer = isPlaying || PlaybackManager.isRemoteActive.value
         if (!shouldSyncToLocalPlayer) return
 
+        val playlist = PlaybackManager.playlist.value
+        val localIndex = PlaybackManager.currentIndex.value
+        val localPrev = PlaybackManager.getLocalPreviousSong()
+        val localNext = PlaybackManager.getLocalNextSong()
+        val matchedIndex = playlist.indexOfFirst { it.songMid == song.songMid }
+        val resolvedIndex = if (matchedIndex >= 0) matchedIndex else localIndex
+        val (resolvedPrev, resolvedNext) =
+            when {
+                matchedIndex >= 0 && matchedIndex != localIndex && playlist.size > 1 -> {
+                    val prev = playlist[(matchedIndex - 1 + playlist.size) % playlist.size]
+                    val next = playlist[(matchedIndex + 1) % playlist.size]
+                    prev to next
+                }
+
+                matchedIndex >= 0 && playlist.size == 1 -> {
+                    null to null
+                }
+
+                matchedIndex < 0 -> {
+                    (localPrev ?: playlist.lastOrNull { it.songMid != song.songMid }) to
+                        (localNext ?: playlist.firstOrNull { it.songMid != song.songMid })
+                }
+
+                else -> {
+                    localPrev to localNext
+                }
+            }
+
         appContext?.let { PlaybackManager.startPlaybackService(it) }
         PlaybackManager.setRemoteActive(true, deviceName)
         PlaybackManager.syncRemotePlaybackState(
@@ -1027,10 +1064,10 @@ object MobileConnectManager {
             isPlaying = isPlaying,
             positionMs = positionMs,
             durationMs = durationMs.coerceAtLeast((song.durationSeconds * 1000L).coerceAtLeast(0L)),
-            currentIndex = PlaybackManager.currentIndex.value,
+            currentIndex = resolvedIndex,
             loopModeName = PlaybackManager.loopMode.value.name,
-            prevSong = PlaybackManager.getPreviousSong(),
-            nextSong = PlaybackManager.getNextSong(),
+            prevSong = resolvedPrev,
+            nextSong = resolvedNext,
             currentTier = PlaybackManager.currentTier.value,
             availableTiers = PlaybackManager.availableTiers.value,
             isRadioMode = PlaybackManager.isRadioMode.value,

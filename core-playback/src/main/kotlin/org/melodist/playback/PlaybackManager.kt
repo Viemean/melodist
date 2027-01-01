@@ -2302,6 +2302,16 @@ object PlaybackManager {
     fun getNextSong(): Song? = queueManager.getNextSong(remoteStateHolder.isRemoteActive.value, remoteStateHolder.remoteNextSong.value)
 
     /**
+     * 忽略远端接管状态，直接基于本地队列计算上一首曲目。
+     */
+    fun getLocalPreviousSong(): Song? = queueManager.getPreviousSong(isRemoteActive = false, remotePrevSong = null)
+
+    /**
+     * 忽略远端接管状态，直接基于本地队列计算下一首曲目。
+     */
+    fun getLocalNextSong(): Song? = queueManager.getNextSong(isRemoteActive = false, remoteNextSong = null)
+
+    /**
      * 获取电台模式下的动态展示队列（已播历史 + 当前曲 + 下一首预告）
      */
     fun getRadioDisplayPlaylist(): List<Song> =

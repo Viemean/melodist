@@ -16,6 +16,7 @@ import java.util.regex.Pattern
 data class DlnaPositionInfo(
     val positionMs: Long,
     val durationMs: Long,
+    val trackUri: String? = null,
 )
 
 object DlnaSoapClient {
@@ -31,6 +32,7 @@ object DlnaSoapClient {
             .build()
 
     private val trackDurationRegex = Pattern.compile("<TrackDuration>([^<]*)</TrackDuration>", Pattern.CASE_INSENSITIVE)
+    private val trackUriRegex = Pattern.compile("<TrackURI>([^<]*)</TrackURI>", Pattern.CASE_INSENSITIVE)
     private val relTimeRegex = Pattern.compile("<RelTime>([^<]*)</RelTime>", Pattern.CASE_INSENSITIVE)
     private val transportStateRegex = Pattern.compile("<CurrentTransportState>([^<]*)</CurrentTransportState>", Pattern.CASE_INSENSITIVE)
     private val currentVolumeRegex = Pattern.compile("<CurrentVolume>([^<]*)</CurrentVolume>", Pattern.CASE_INSENSITIVE)
@@ -43,27 +45,64 @@ object DlnaSoapClient {
         mimeType: String = "audio/mpeg",
     ): Boolean =
         withContext(Dispatchers.IO) {
-            val escapedTitle = escapeXml(song.name)
-            val escapedSinger = escapeXml(song.singer)
-            val escapedAlbum = escapeXml(song.album)
             val escapedStreamUrl = escapeXml(streamUrl)
-            val albumArtTag =
-                if (!coverUrl.isNullOrBlank()) {
-                    val escapedCover = escapeXml(coverUrl)
-                    """<upnp:albumArtURI dlna:profileID="JPEG_MED">$escapedCover</upnp:albumArtURI>"""
-                } else {
-                    ""
-                }
-
-            val didl =
-                """<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/"><item id="1" parentID="0" restricted="1"><dc:title>$escapedTitle</dc:title><dc:creator>$escapedSinger</dc:creator><upnp:artist>$escapedSinger</upnp:artist><upnp:album>$escapedAlbum</upnp:album><upnp:class>object.item.audioItem.musicTrack</upnp:class>$albumArtTag<res protocolInfo="http-get:*:$mimeType:*">$escapedStreamUrl</res></item></DIDL-Lite>"""
-
-            val escapedDidl = escapeXml(didl)
+            val escapedDidl = escapeXml(buildDidlMetadata(streamUrl, coverUrl, song, mimeType))
             val body =
                 """<InstanceID>0</InstanceID><CurrentURI>$escapedStreamUrl</CurrentURI><CurrentURIMetaData>$escapedDidl</CurrentURIMetaData>"""
 
             sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "SetAVTransportURI", body)
         }
+
+    suspend fun setNextAVTransportUri(
+        controlUrl: String,
+        streamUrl: String,
+        coverUrl: String?,
+        song: Song,
+        mimeType: String = "audio/mpeg",
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            val escapedStreamUrl = escapeXml(streamUrl)
+            val escapedDidl = escapeXml(buildDidlMetadata(streamUrl, coverUrl, song, mimeType))
+            val body =
+                """<InstanceID>0</InstanceID><NextURI>$escapedStreamUrl</NextURI><NextURIMetaData>$escapedDidl</NextURIMetaData>"""
+
+            sendSoap(controlUrl, SERVICE_AV_TRANSPORT, "SetNextAVTransportURI", body)
+        }
+
+    internal fun buildDidlMetadata(
+        streamUrl: String,
+        coverUrl: String?,
+        song: Song,
+        mimeType: String = "audio/mpeg",
+    ): String {
+        val escapedTitle = escapeXml(song.name)
+        val escapedSinger = escapeXml(song.singer)
+        val escapedAlbum = escapeXml(song.album)
+        val escapedStreamUrl = escapeXml(streamUrl)
+        val albumArtTag =
+            if (!coverUrl.isNullOrBlank()) {
+                val escapedCover = escapeXml(coverUrl)
+                """<upnp:albumArtURI dlna:profileID="JPEG_MED">$escapedCover</upnp:albumArtURI>"""
+            } else {
+                ""
+            }
+
+        return buildString {
+            append("""<DIDL-Lite xmlns="urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/" """)
+            append("""xmlns:dc="http://purl.org/dc/elements/1.1/" """)
+            append("""xmlns:upnp="urn:schemas-upnp-org:metadata-1-0/upnp/" """)
+            append("""xmlns:dlna="urn:schemas-dlna-org:metadata-1-0/">""")
+            append("""<item id="1" parentID="0" restricted="1">""")
+            append("<dc:title>").append(escapedTitle).append("</dc:title>")
+            append("<dc:creator>").append(escapedSinger).append("</dc:creator>")
+            append("<upnp:artist>").append(escapedSinger).append("</upnp:artist>")
+            append("<upnp:album>").append(escapedAlbum).append("</upnp:album>")
+            append("<upnp:class>object.item.audioItem.musicTrack</upnp:class>")
+            append(albumArtTag)
+            append("""<res protocolInfo="http-get:*:$mimeType:*">""").append(escapedStreamUrl).append("</res>")
+            append("</item></DIDL-Lite>")
+        }
+    }
 
     suspend fun play(controlUrl: String): Boolean =
         withContext(Dispatchers.IO) {
@@ -98,10 +137,20 @@ object DlnaSoapClient {
             val xml =
                 sendSoapForResponse(controlUrl, SERVICE_AV_TRANSPORT, "GetPositionInfo", "<InstanceID>0</InstanceID>")
                     ?: return@withContext null
-            val durationMs = parseUpnpTimeMs(extractTag(trackDurationRegex, xml)) ?: 0L
-            val positionMs = parseUpnpTimeMs(extractTag(relTimeRegex, xml)) ?: 0L
-            DlnaPositionInfo(positionMs = positionMs, durationMs = durationMs)
+            parsePositionInfo(xml)
         }
+
+    internal fun parsePositionInfo(xml: String): DlnaPositionInfo {
+        val durationMs = parseUpnpTimeMs(extractTag(trackDurationRegex, xml)) ?: 0L
+        val positionMs = parseUpnpTimeMs(extractTag(relTimeRegex, xml)) ?: 0L
+        val rawTrackUri = extractTag(trackUriRegex, xml)?.trim().orEmpty()
+        val trackUri = rawTrackUri.takeIf { it.isNotBlank() && !it.equals("NOT_IMPLEMENTED", ignoreCase = true) }?.let(::unescapeXml)
+        return DlnaPositionInfo(
+            positionMs = positionMs,
+            durationMs = durationMs,
+            trackUri = trackUri,
+        )
+    }
 
     suspend fun getTransportInfo(controlUrl: String): String? =
         withContext(Dispatchers.IO) {
@@ -205,4 +254,12 @@ object DlnaSoapClient {
             .replace(">", "&gt;")
             .replace("\"", "&quot;")
             .replace("'", "&apos;")
+
+    internal fun unescapeXml(str: String): String =
+        str
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&amp;", "&")
 }
