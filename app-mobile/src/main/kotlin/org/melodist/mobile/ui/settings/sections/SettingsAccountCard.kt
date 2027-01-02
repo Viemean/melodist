@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.vectorResource
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,6 +62,7 @@ fun SettingsAccountCard(
     val scope = rememberCoroutineScope()
     var showLogoutConfirmDialog by remember { mutableStateOf(false) }
     var showVipDetailDialog by remember { mutableStateOf(false) }
+    var showEditProfileSheet by remember { mutableStateOf(false) }
 
     val topVipBadge = remember(userProfile) { getTopVipBadgeText(userProfile) }
 
@@ -125,14 +128,19 @@ fun SettingsAccountCard(
                         )
                         if (isLoggedIn && topVipBadge != null) {
                             Surface(
-                                shape = RoundedCornerShape(4.dp),
+                                shape = RoundedCornerShape(6.dp),
                                 color = MaterialTheme.colorScheme.primaryContainer,
                                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
                             ) {
                                 Text(
                                     text = topVipBadge,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style =
+                                        MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 11.sp,
+                                            lineHeight = 13.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            platformStyle = PlatformTextStyle(includeFontPadding = false),
+                                        ),
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                     maxLines = 1,
                                 )
@@ -153,11 +161,17 @@ fun SettingsAccountCard(
             Spacer(modifier = Modifier.width(8.dp))
 
             if (isLoggedIn) {
-                TextButton(
+                FilledTonalButton(
                     onClick = { showLogoutConfirmDialog = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    colors =
+                        ButtonDefaults.filledTonalButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp),
                 ) {
-                    Text("退出", fontSize = 13.sp, color = MaterialTheme.colorScheme.error)
+                    Text("退出", fontSize = 13.sp)
                 }
             } else {
                 FilledTonalButton(
@@ -182,7 +196,30 @@ fun SettingsAccountCard(
 
         AlertDialog(
             onDismissRequest = { showVipDetailDialog = false },
-            title = { Text("会员与账号详情", fontWeight = FontWeight.Bold) },
+            title = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("会员与账号详情", fontWeight = FontWeight.Bold)
+                    TextButton(
+                        onClick = {
+                            showVipDetailDialog = false
+                            showEditProfileSheet = true
+                        },
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_edit),
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("编辑资料", fontSize = 13.sp)
+                    }
+                }
+            },
             text = {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -272,6 +309,13 @@ fun SettingsAccountCard(
                     Text("刷新")
                 }
             },
+        )
+    }
+
+    if (showEditProfileSheet) {
+        EditUserProfileSheet(
+            userProfile = userProfile,
+            onDismiss = { showEditProfileSheet = false },
         )
     }
 
