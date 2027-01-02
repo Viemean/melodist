@@ -1,13 +1,18 @@
 package org.melodist.mobile.ui.components
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,6 +48,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -97,6 +103,7 @@ import org.melodist.api.UserSession
 import org.melodist.api.deleteComment
 import org.melodist.api.deleteSongComment
 import org.melodist.api.getComments
+import org.melodist.api.getListeningNowDetail
 import org.melodist.api.getReplyComments
 import org.melodist.api.getSongComments
 import org.melodist.api.praiseComment
@@ -104,6 +111,7 @@ import org.melodist.api.praiseSongComment
 import org.melodist.api.sendComment
 import org.melodist.api.sendSongComment
 import org.melodist.model.CommentTarget
+import org.melodist.model.ListeningNowDetailPage
 import org.melodist.model.Song
 import org.melodist.model.SongComment
 import java.text.SimpleDateFormat
@@ -159,6 +167,11 @@ fun SongCommentsBottomSheet(
     var isSending by remember { mutableStateOf(false) }
     var commentToDelete by remember { mutableStateOf<SongComment?>(null) }
     var isDeleting by remember { mutableStateOf(false) }
+
+    val listeningSongId = (currentTarget as? CommentTarget.Song)?.bizId ?: 0L
+    var showListeningNow by remember { mutableStateOf(false) }
+    var listeningNowCount by remember { mutableIntStateOf(0) }
+    var cachedListeningDetail by remember { mutableStateOf<ListeningNowDetailPage?>(null) }
 
     fun loadSubComments(
         rootCommentId: String,
@@ -484,6 +497,20 @@ fun SongCommentsBottomSheet(
         loadComments(page = 0, isInitial = true)
     }
 
+    // 仅在已登录且为单曲评论时预拉在听人数，未登录不发无效请求
+    LaunchedEffect(listeningSongId) {
+        showListeningNow = false
+        listeningNowCount = 0
+        cachedListeningDetail = null
+        if (listeningSongId > 0L && UserSession.isLoggedIn) {
+            val detail = apiService.getListeningNowDetail(songId = listeningSongId)
+            if (detail != null) {
+                cachedListeningDetail = detail
+                listeningNowCount = detail.totalCount
+            }
+        }
+    }
+
     val sheetMaxWidth = (LocalConfiguration.current.screenWidthDp.dp * 0.78f).coerceIn(640.dp, 860.dp)
 
     ModalBottomSheet(
@@ -517,355 +544,432 @@ fun SongCommentsBottomSheet(
                         currentTarget.title
                     }
 
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = titleText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (totalCommentCount > 0) {
-                        Spacer(modifier = Modifier.width(6.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        AnimatedContent(
+                            targetState = showListeningNow,
+                            transitionSpec = { fadeIn(tween(180)) togetherWith fadeOut(tween(120)) },
+                            label = "CommentSheetTitleTransition",
+                        ) { isListeningPage ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    text = if (isListeningPage) "当前在听" else titleText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                val headerCount = if (isListeningPage) listeningNowCount else totalCommentCount
+                                if (headerCount > 0) {
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "(${formatCount(headerCount)})",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
-                            text = "(${formatCount(totalCommentCount)})",
-                            style = MaterialTheme.typography.bodyMedium,
+                            text = subtitleText,
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
+
+                    if (listeningSongId > 0L) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        FilledTonalButton(
+                            onClick = {
+                                if (showListeningNow) {
+                                    showListeningNow = false
+                                } else if (!UserSession.isLoggedIn) {
+                                    Toast.makeText(context, "请先登录", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    showListeningNow = true
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        ) {
+                            Icon(
+                                imageVector =
+                                    ImageVector.vectorResource(
+                                        if (showListeningNow) {
+                                            CoreUiR.drawable.ic_rounded_arrow_back
+                                        } else {
+                                            CoreUiR.drawable.ic_rounded_headphones
+                                        },
+                                    ),
+                                contentDescription = null,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Text(
+                                text =
+                                    when {
+                                        showListeningNow -> "返回评论"
+                                        listeningNowCount > 0 -> "${formatCount(listeningNowCount)}人在听"
+                                        else -> "在听"
+                                    },
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = subtitleText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
             }
 
-            // 内容与悬浮底栏层叠容器
-            Box(
+            AnimatedContent(
+                targetState = showListeningNow && listeningSongId > 0L,
+                transitionSpec = {
+                    if (targetState) {
+                        (slideInHorizontally(tween(220)) { it / 6 } + fadeIn(tween(220)))
+                            .togetherWith(slideOutHorizontally(tween(180)) { -it / 6 } + fadeOut(tween(150)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { -it / 6 } + fadeIn(tween(220)))
+                            .togetherWith(slideOutHorizontally(tween(180)) { it / 6 } + fadeOut(tween(150)))
+                    }
+                },
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .weight(1f),
-            ) {
-                when {
-                    isLoading -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(32.dp),
-                                strokeWidth = 3.dp,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                    }
-
-                    isError -> {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                        ) {
-                            Text(
-                                text = "加载评论失败，请检查网络",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.height(12.dp))
-                            TextButton(onClick = { loadComments(page = 0, isInitial = true) }) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("点击重试")
-                            }
-                        }
-                    }
-
-                    hotComments.isEmpty() && normalComments.isEmpty() -> {
-                        Box(
-                            modifier = Modifier.fillMaxSize(),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(
-                                text = "暂无评论，快去留下第一条评论吧",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-
-                    else -> {
-                        val showScrollToTop by remember {
-                            derivedStateOf {
-                                listState.firstVisibleItemIndex > 3
-                            }
-                        }
-
-                        // 滑动到底部触发加载下一页
-                        LaunchedEffect(listState, hasMore) {
-                            snapshotFlow {
-                                val layoutInfo = listState.layoutInfo
-                                val totalItems = layoutInfo.totalItemsCount
-                                val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-                                hasMore && !isLoading && !isLoadingMore && totalItems > 0 && lastVisibleItemIndex >= totalItems - 2
-                            }.distinctUntilChanged()
-                                .collect { shouldLoad ->
-                                    if (shouldLoad) {
-                                        loadComments(page = currentPage + 1, isInitial = false)
-                                    }
-                                }
-                        }
-
-                        // 拦截底部未消费的向上滑动手势，滑动时收起软键盘
-                        val listNestedScrollConnection =
-                            remember {
-                                object : NestedScrollConnection {
-                                    override fun onPreScroll(
-                                        available: Offset,
-                                        source: NestedScrollSource,
-                                    ): Offset {
-                                        if (available.y.absoluteValue > 4f) {
-                                            keyboardController?.hide()
-                                        }
-                                        return Offset.Zero
-                                    }
-
-                                    override fun onPostScroll(
-                                        consumed: Offset,
-                                        available: Offset,
-                                        source: NestedScrollSource,
-                                    ): Offset =
-                                        if (available.y < 0f) {
-                                            Offset(0f, available.y)
-                                        } else {
-                                            Offset.Zero
-                                        }
+                label = "CommentSheetContentTransition",
+            ) { isListeningPage ->
+                if (isListeningPage) {
+                    SongListeningNowView(
+                        songId = listeningSongId,
+                        apiService = apiService,
+                        initialDetail = cachedListeningDetail,
+                        onCountUpdated = { listeningNowCount = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    // 内容与悬浮底栏层叠容器
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        when {
+                            isLoading -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(32.dp),
+                                        strokeWidth = 3.dp,
+                                        color = MaterialTheme.colorScheme.primary,
+                                    )
                                 }
                             }
 
-                        LazyColumn(
-                            state = listState,
-                            modifier =
-                                Modifier
-                                    .fillMaxSize()
-                                    .nestedScroll(listNestedScrollConnection),
-                            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 84.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            if (hotComments.isNotEmpty()) {
-                                val hasMoreHot = hotComments.size > 3
-                                val displayedHot =
-                                    if (isHotCommentsExpanded || !hasMoreHot) {
-                                        hotComments
-                                    } else {
-                                        hotComments.take(3)
-                                    }
-
-                                item(key = "header_hot") {
-                                    Row(
-                                        modifier =
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .padding(top = 8.dp, bottom = 4.dp),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                    ) {
-                                        Text(
-                                            text = "精彩评论",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.primary,
+                            isError -> {
+                                Column(
+                                    modifier = Modifier.fillMaxSize(),
+                                    verticalArrangement = Arrangement.Center,
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                ) {
+                                    Text(
+                                        text = "加载评论失败，请检查网络",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Spacer(modifier = Modifier.height(12.dp))
+                                    TextButton(onClick = { loadComments(page = 0, isInitial = true) }) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_refresh),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
                                         )
-                                        if (hasMoreHot) {
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("点击重试")
+                                    }
+                                }
+                            }
+
+                            hotComments.isEmpty() && normalComments.isEmpty() -> {
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "暂无评论，快去留下第一条评论吧",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                val showScrollToTop by remember {
+                                    derivedStateOf {
+                                        listState.firstVisibleItemIndex > 3
+                                    }
+                                }
+
+                                // 滑动到底部触发加载下一页
+                                LaunchedEffect(listState, hasMore) {
+                                    snapshotFlow {
+                                        val layoutInfo = listState.layoutInfo
+                                        val totalItems = layoutInfo.totalItemsCount
+                                        val lastVisibleItemIndex = layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+                                        hasMore && !isLoading && !isLoadingMore && totalItems > 0 && lastVisibleItemIndex >= totalItems - 2
+                                    }.distinctUntilChanged()
+                                        .collect { shouldLoad ->
+                                            if (shouldLoad) {
+                                                loadComments(page = currentPage + 1, isInitial = false)
+                                            }
+                                        }
+                                }
+
+                                // 拦截底部未消费的向上滑动手势，滑动时收起软键盘
+                                val listNestedScrollConnection =
+                                    remember {
+                                        object : NestedScrollConnection {
+                                            override fun onPreScroll(
+                                                available: Offset,
+                                                source: NestedScrollSource,
+                                            ): Offset {
+                                                if (available.y.absoluteValue > 4f) {
+                                                    keyboardController?.hide()
+                                                }
+                                                return Offset.Zero
+                                            }
+
+                                            override fun onPostScroll(
+                                                consumed: Offset,
+                                                available: Offset,
+                                                source: NestedScrollSource,
+                                            ): Offset =
+                                                if (available.y < 0f) {
+                                                    Offset(0f, available.y)
+                                                } else {
+                                                    Offset.Zero
+                                                }
+                                        }
+                                    }
+
+                                LazyColumn(
+                                    state = listState,
+                                    modifier =
+                                        Modifier
+                                            .fillMaxSize()
+                                            .nestedScroll(listNestedScrollConnection),
+                                    contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 84.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    if (hotComments.isNotEmpty()) {
+                                        val hasMoreHot = hotComments.size > 3
+                                        val displayedHot =
+                                            if (isHotCommentsExpanded || !hasMoreHot) {
+                                                hotComments
+                                            } else {
+                                                hotComments.take(3)
+                                            }
+
+                                        item(key = "header_hot") {
                                             Row(
                                                 modifier =
                                                     Modifier
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .clickable { isHotCommentsExpanded = !isHotCommentsExpanded }
-                                                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        .fillMaxWidth()
+                                                        .padding(top = 8.dp, bottom = 4.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
                                                 verticalAlignment = Alignment.CenterVertically,
                                             ) {
                                                 Text(
-                                                    text = if (isHotCommentsExpanded) "收起" else "共 ${hotComments.size} 条",
-                                                    style = MaterialTheme.typography.labelSmall,
+                                                    text = "精彩评论",
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    fontWeight = FontWeight.Bold,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
-                                                Spacer(modifier = Modifier.width(2.dp))
-                                                Icon(
-                                                    imageVector =
-                                                        if (isHotCommentsExpanded) {
-                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
-                                                        } else {
-                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
-                                                        },
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                )
+                                                if (hasMoreHot) {
+                                                    Row(
+                                                        modifier =
+                                                            Modifier
+                                                                .clip(RoundedCornerShape(6.dp))
+                                                                .clickable { isHotCommentsExpanded = !isHotCommentsExpanded }
+                                                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                    ) {
+                                                        Text(
+                                                            text = if (isHotCommentsExpanded) "收起" else "共 ${hotComments.size} 条",
+                                                            style = MaterialTheme.typography.labelSmall,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                        Spacer(modifier = Modifier.width(2.dp))
+                                                        Icon(
+                                                            imageVector =
+                                                                if (isHotCommentsExpanded) {
+                                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
+                                                                } else {
+                                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
+                                                                },
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(14.dp),
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        items(
+                                            items = displayedHot,
+                                            key = { "hot_${it.commentId}" },
+                                        ) { comment ->
+                                            SongCommentItem(
+                                                comment = comment,
+                                                onReplyClick = ::startReply,
+                                                onPraiseClick = ::togglePraise,
+                                                onDeleteClick = { commentToDelete = it },
+                                                onImageClick = { previewImageUrl = it },
+                                                subCommentsState = subCommentStates[comment.commentId],
+                                                onToggleSubComments = { toggleSubComments(comment) },
+                                                onLoadMoreSubComments = { loadSubComments(comment.commentId, isInitial = false) },
+                                            )
+                                        }
+
+                                        if (hasMoreHot) {
+                                            item(key = "hot_toggle_footer") {
+                                                Box(
+                                                    modifier =
+                                                        Modifier
+                                                            .fillMaxWidth()
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
+                                                            .clickable { isHotCommentsExpanded = !isHotCommentsExpanded }
+                                                            .padding(vertical = 8.dp),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                                        Text(
+                                                            text =
+                                                                if (isHotCommentsExpanded) {
+                                                                    "收起精彩评论"
+                                                                } else {
+                                                                    "展开更多精彩评论 (还有 ${hotComments.size - 3} 条)"
+                                                                },
+                                                            style = MaterialTheme.typography.labelMedium,
+                                                            fontWeight = FontWeight.Medium,
+                                                            color = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                        Spacer(modifier = Modifier.width(4.dp))
+                                                        Icon(
+                                                            imageVector =
+                                                                if (isHotCommentsExpanded) {
+                                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
+                                                                } else {
+                                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
+                                                                },
+                                                            contentDescription = null,
+                                                            modifier = Modifier.size(16.dp),
+                                                            tint = MaterialTheme.colorScheme.primary,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
-                                }
 
-                                items(
-                                    items = displayedHot,
-                                    key = { "hot_${it.commentId}" },
-                                ) { comment ->
-                                    SongCommentItem(
-                                        comment = comment,
-                                        onReplyClick = ::startReply,
-                                        onPraiseClick = ::togglePraise,
-                                        onDeleteClick = { commentToDelete = it },
-                                        onImageClick = { previewImageUrl = it },
-                                        subCommentsState = subCommentStates[comment.commentId],
-                                        onToggleSubComments = { toggleSubComments(comment) },
-                                        onLoadMoreSubComments = { loadSubComments(comment.commentId, isInitial = false) },
-                                    )
-                                }
+                                    if (normalComments.isNotEmpty()) {
+                                        item(key = "header_normal") {
+                                            Text(
+                                                text = "最新评论",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                                            )
+                                        }
+                                        items(
+                                            items = normalComments,
+                                            key = { "normal_${it.commentId}" },
+                                        ) { comment ->
+                                            SongCommentItem(
+                                                comment = comment,
+                                                onReplyClick = ::startReply,
+                                                onPraiseClick = ::togglePraise,
+                                                onDeleteClick = { commentToDelete = it },
+                                                onImageClick = { previewImageUrl = it },
+                                                subCommentsState = subCommentStates[comment.commentId],
+                                                onToggleSubComments = { toggleSubComments(comment) },
+                                                onLoadMoreSubComments = { loadSubComments(comment.commentId, isInitial = false) },
+                                            )
+                                        }
+                                    }
 
-                                if (hasMoreHot) {
-                                    item(key = "hot_toggle_footer") {
+                                    item(key = "footer_loading") {
                                         Box(
                                             modifier =
                                                 Modifier
                                                     .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f))
-                                                    .clickable { isHotCommentsExpanded = !isHotCommentsExpanded }
-                                                    .padding(vertical = 8.dp),
+                                                    .height(48.dp),
                                             contentAlignment = Alignment.Center,
                                         ) {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                Text(
-                                                    text =
-                                                        if (isHotCommentsExpanded) {
-                                                            "收起精彩评论"
-                                                        } else {
-                                                            "展开更多精彩评论 (还有 ${hotComments.size - 3} 条)"
-                                                        },
-                                                    style = MaterialTheme.typography.labelMedium,
-                                                    fontWeight = FontWeight.Medium,
+                                            if (isLoadingMore) {
+                                                CircularProgressIndicator(
+                                                    modifier = Modifier.size(20.dp),
+                                                    strokeWidth = 2.dp,
                                                     color = MaterialTheme.colorScheme.primary,
                                                 )
-                                                Spacer(modifier = Modifier.width(4.dp))
-                                                Icon(
-                                                    imageVector =
-                                                        if (isHotCommentsExpanded) {
-                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up)
-                                                        } else {
-                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_down)
-                                                        },
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(16.dp),
-                                                    tint = MaterialTheme.colorScheme.primary,
+                                            } else if (!hasMore) {
+                                                Text(
+                                                    text = "已显示全部评论",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                                 )
                                             }
                                         }
                                     }
                                 }
-                            }
 
-                            if (normalComments.isNotEmpty()) {
-                                item(key = "header_normal") {
-                                    Text(
-                                        text = "最新评论",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
-                                    )
-                                }
-                                items(
-                                    items = normalComments,
-                                    key = { "normal_${it.commentId}" },
-                                ) { comment ->
-                                    SongCommentItem(
-                                        comment = comment,
-                                        onReplyClick = ::startReply,
-                                        onPraiseClick = ::togglePraise,
-                                        onDeleteClick = { commentToDelete = it },
-                                        onImageClick = { previewImageUrl = it },
-                                        subCommentsState = subCommentStates[comment.commentId],
-                                        onToggleSubComments = { toggleSubComments(comment) },
-                                        onLoadMoreSubComments = { loadSubComments(comment.commentId, isInitial = false) },
-                                    )
-                                }
-                            }
-
-                            item(key = "footer_loading") {
-                                Box(
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = showScrollToTop,
+                                    enter = fadeIn() + scaleIn(),
+                                    exit = fadeOut() + scaleOut(),
                                     modifier =
                                         Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp),
-                                    contentAlignment = Alignment.Center,
+                                            .align(Alignment.BottomEnd)
+                                            .padding(end = 16.dp, bottom = 80.dp),
                                 ) {
-                                    if (isLoadingMore) {
-                                        CircularProgressIndicator(
+                                    SmallFloatingActionButton(
+                                        onClick = {
+                                            scope.launch {
+                                                listState.animateScrollToItem(0)
+                                            }
+                                        },
+                                        containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        shape = CircleShape,
+                                    ) {
+                                        Icon(
+                                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
+                                            contentDescription = "返回顶部",
                                             modifier = Modifier.size(20.dp),
-                                            strokeWidth = 2.dp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                        )
-                                    } else if (!hasMore) {
-                                        Text(
-                                            text = "已显示全部评论",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                         )
                                     }
                                 }
                             }
                         }
 
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = showScrollToTop,
-                            enter = fadeIn() + scaleIn(),
-                            exit = fadeOut() + scaleOut(),
+                        // 悬浮输入条：样式与 MiniPlayerBar 一致，半透明悬浮不挡字
+                        CommentInputBottomBar(
+                            inputState = inputState,
+                            replyingTo = replyingTo,
+                            onCancelReply = { replyingTo = null },
+                            isSending = isSending,
+                            onSend = { doSend() },
+                            focusRequester = focusRequester,
                             modifier =
                                 Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(end = 16.dp, bottom = 80.dp),
-                        ) {
-                            SmallFloatingActionButton(
-                                onClick = {
-                                    scope.launch {
-                                        listState.animateScrollToItem(0)
-                                    }
-                                },
-                                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                shape = CircleShape,
-                            ) {
-                                Icon(
-                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_keyboard_arrow_up),
-                                    contentDescription = "返回顶部",
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
+                                    .align(Alignment.BottomCenter)
+                                    .imePadding(),
+                        )
                     }
                 }
-
-                // 悬浮输入条：样式与 MiniPlayerBar 一致，半透明悬浮不挡字
-                CommentInputBottomBar(
-                    inputState = inputState,
-                    replyingTo = replyingTo,
-                    onCancelReply = { replyingTo = null },
-                    isSending = isSending,
-                    onSend = { doSend() },
-                    focusRequester = focusRequester,
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .imePadding(),
-                )
             }
         }
     }
