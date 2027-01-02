@@ -70,7 +70,7 @@ fun ListenTogetherBottomSheet(
     var showFriendPickerSheet by remember { mutableStateOf(false) }
     var pendingSendTarget by remember { mutableStateOf<MessageRelationUser?>(null) }
     var isSendingInvite by remember { mutableStateOf(false) }
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     ModalBottomSheet(
         onDismissRequest = onDismissRequest,

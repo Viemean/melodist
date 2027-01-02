@@ -28,7 +28,7 @@ class QQMusicEventNotifier(
 ) {
     private val callbackList = RemoteCallbackList<IQQMusicApiEventListener>()
     private val binderDispatcher = Dispatchers.IO.limitedParallelism(1)
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     /**
      * 启动状态流监听与自动广播机制。

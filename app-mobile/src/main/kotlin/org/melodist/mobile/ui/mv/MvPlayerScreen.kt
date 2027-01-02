@@ -134,7 +134,7 @@ fun MvPlayerScreen(
     val currentOnFullscreenChange by rememberUpdatedState(onFullscreenChange)
     val activity = remember(context) { context.findActivity() }
     val lifecycleOwner = LocalLifecycleOwner.current
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     remember(context) {
         MvSettingsManager.init(context)
@@ -911,21 +911,17 @@ private fun formatStreamMenuLabel(option: MvStreamOption): String {
     return String.format(Locale.US, "%s%s (%.1fMB)", option.label, codecPart, sizeMb)
 }
 
-private fun formatMvTime(ms: Long): String {
-    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
-}
+private fun formatMvTime(ms: Long): String =
+    org.melodist.model.AudioQualityFormatter
+        .formatDurationPaddedMs(ms)
 
 private fun formatPlayCount(count: Long): String =
-    when {
-        count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
-        count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
-        else -> count.toString()
-    }
+    org.melodist.model.AudioQualityFormatter
+        .formatChineseCount(count)
 
-private fun formatPublishDate(epochSeconds: Long): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(epochSeconds * 1000L))
+private fun formatPublishDate(epochSeconds: Long): String =
+    org.melodist.model.AudioQualityFormatter
+        .formatDateTime(epochSeconds * 1000L, "yyyy-MM-dd")
 
 private tailrec fun Context.findActivity(): Activity? =
     when (this) {

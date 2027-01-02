@@ -26,7 +26,7 @@ object UserMusicPreferenceManager {
     private val _isSavingFlow = MutableStateFlow(false)
     val isSavingFlow: StateFlow<Boolean> = _isSavingFlow.asStateFlow()
 
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     @Volatile
     private var cachedAccountUin: String = ""

@@ -129,29 +129,21 @@ object MillionRecommendCacheManager {
     private fun startObserverAndLoop() {
         if (!isUserObserverStarted) {
             isUserObserverStarted = true
-            scope.launch {
-                var lastUin: String? = null
-                UserSession.profileFlow.collect { profile ->
-                    val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
-                    if (lastUin == null) {
-                        lastUin = currentUin
-                        if (currentUin.isNotBlank()) {
-                            refresh(MusicApiService(), forceRefresh = false)
-                        }
-                        return@collect
+            AccountSessionObserver.observeAccountChanges(
+                scope = scope,
+                onInitialLoggedIn = {
+                    refresh(MusicApiService.shared, forceRefresh = false)
+                },
+                onAccountChanged = { currentUin ->
+                    currentData = MillionRecommendData(accountUin = currentUin)
+                    _resultFlow.value = MillionRecommendResult()
+                    _displaySongFlow.value = null
+                    deleteCurrentCacheFile()
+                    if (currentUin.isNotBlank()) {
+                        refresh(MusicApiService.shared, forceRefresh = true)
                     }
-                    if (currentUin != lastUin) {
-                        lastUin = currentUin
-                        currentData = MillionRecommendData(accountUin = currentUin)
-                        _resultFlow.value = MillionRecommendResult()
-                        _displaySongFlow.value = null
-                        deleteCurrentCacheFile()
-                        if (currentUin.isNotBlank()) {
-                            refresh(MusicApiService(), forceRefresh = true)
-                        }
-                    }
-                }
-            }
+                },
+            )
         }
 
         if (loopJob?.isActive != true) {
@@ -167,7 +159,7 @@ object MillionRecommendCacheManager {
     }
 
     suspend fun refresh(
-        apiService: MusicApiService = MusicApiService(),
+        apiService: MusicApiService = MusicApiService.shared,
         forceRefresh: Boolean = false,
     ) {
         if (!UserSession.isLoggedIn) {

@@ -41,7 +41,7 @@ internal class McpToolHandlers(
     private val getCurrentPlayingMid: () -> String?,
     private val json: Json,
 ) {
-    private val apiService: MusicApiService by lazy { MusicApiService() }
+    private val apiService: MusicApiService by lazy { MusicApiService.shared }
 
     private fun textResult(text: String): McpToolResult = McpToolResult(content = listOf(McpContent(text = text)))
 

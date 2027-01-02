@@ -161,7 +161,7 @@ fun FullPlayerSheet(
     LaunchedEffect(song?.songId) {
         val songId = song?.songId ?: 0L
         if (songId > 0L && song?.isLocal != true && song?.isWebDav != true) {
-            MusicApiService().getSongCommentCount(songId)
+            MusicApiService.shared.getSongCommentCount(songId)
         }
     }
 

@@ -167,7 +167,7 @@ fun MessageCenterScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val cacheState by MessageCenterCacheManager.stateFlow.collectAsState()
 
     val pagerState = rememberPagerState(initialPage = 0, pageCount = { MessageCenterTab.entries.size })

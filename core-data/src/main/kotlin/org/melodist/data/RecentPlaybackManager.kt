@@ -50,7 +50,7 @@ object RecentPlaybackManager {
 
     private val json = org.melodist.model.MelodistJson.default
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val apiService by lazy { MusicApiService() }
+    private val apiService by lazy { MusicApiService.shared }
 
     private val _recentSongsFlow = MutableStateFlow<List<Song>>(emptyList())
     val recentSongsFlow: StateFlow<List<Song>> = _recentSongsFlow.asStateFlow()

@@ -145,7 +145,7 @@ fun SongCommentsBottomSheet(
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val listState = rememberLazyListState()
 
     val hotComments = remember { mutableStateListOf<SongComment>() }

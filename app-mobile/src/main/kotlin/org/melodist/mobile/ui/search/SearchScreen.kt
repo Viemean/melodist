@@ -131,7 +131,7 @@ fun SearchScreen(
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val navController = LocalAppNavigation.current
 
     LaunchedEffect(searchState.focusAndSelectOnEntry) {

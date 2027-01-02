@@ -22,7 +22,7 @@ object SongDiaryCacheManager {
     internal val diaryCache = TimedLruCache<String, SongDiaryData>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
     internal val recordsCache = TimedLruCache<String, SongListenRecordsPage>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
 
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     init {
         MemoryCacheRegistry.register("SongDiaryCacheManager", onClear = { clear() })

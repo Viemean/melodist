@@ -45,7 +45,7 @@ class DirectMessageReplyReceiver : BroadcastReceiver() {
 
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             try {
-                val apiService = MusicApiService()
+                val apiService = MusicApiService.shared
                 val ok =
                     apiService.sendPrivateMessage(
                         userId = userId,

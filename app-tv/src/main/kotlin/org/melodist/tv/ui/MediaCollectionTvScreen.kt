@@ -55,7 +55,7 @@ fun MediaCollectionTvScreen(
 
     val metrics = rememberTvWindowMetrics()
     val monetBg = rememberMonetSurfaceColor()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val userProfile by UserSession.profileFlow.collectAsState()
 
     var playlists by remember { mutableStateOf<List<Playlist>>(emptyList()) }

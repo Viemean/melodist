@@ -215,7 +215,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                     QrStatus.Success -> {
                         statusText = "授权成功，正在同步登录态..."
                         try {
-                            MusicApiService().refreshCurrentUserProfile()
+                            MusicApiService.shared.refreshCurrentUserProfile()
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             ApiLogger.w("AccountLoginPanel", "Failed to refresh user profile after login", e)

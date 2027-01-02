@@ -82,7 +82,7 @@ fun InAppWebViewScreen(
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val resolvedSongUrlCache = remember { ConcurrentHashMap<String, String>() }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val surfaceColorArgb = surfaceColor.toArgb()

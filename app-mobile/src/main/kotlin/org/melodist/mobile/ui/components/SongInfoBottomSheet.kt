@@ -129,7 +129,7 @@ fun SongInfoBottomSheet(
     var isAuditing by remember(song.songMid, effectiveTier, localFilePath) { mutableStateOf(false) }
     var activeAuditKey by remember { mutableStateOf("") }
     var songCredits by remember(song.songMid) { mutableStateOf<SongCredits?>(null) }
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     fun runAudit(forceRefresh: Boolean = false) {
         val requestKey = "${song.songMid}_${effectiveTier.name}_${localFilePath.orEmpty()}"

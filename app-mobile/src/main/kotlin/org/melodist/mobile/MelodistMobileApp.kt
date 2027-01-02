@@ -26,6 +26,71 @@ class MelodistMobileApp :
     SingletonImageLoader.Factory {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    val corePlatformHooks: org.melodist.playback.CorePlatformHooks by lazy {
+        val appContext = applicationContext
+        org.melodist.playback.CorePlatformHooks(
+            apiLogger = { priority, tag, message, throwable ->
+                if (throwable != null) {
+                    android.util.Log.println(priority, tag, "$message\n${android.util.Log.getStackTraceString(throwable)}")
+                } else {
+                    android.util.Log.println(priority, tag, message)
+                }
+            },
+            onTrimMemory = { level ->
+                org.melodist.data.cache.MemoryCacheRegistry
+                    .trimMemory(level)
+                try {
+                    SingletonImageLoader.get(this@MelodistMobileApp).memoryCache?.clear()
+                } catch (e: Exception) {
+                    Log.w("MelodistMobileApp", "Operation failed", e)
+                }
+            },
+            onClearImageCache = {
+                try {
+                    SingletonImageLoader.get(this@MelodistMobileApp).diskCache?.clear()
+                    SingletonImageLoader.get(this@MelodistMobileApp).memoryCache?.clear()
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            },
+            isGuessRecommendPlaying = { org.melodist.playback.PlaybackManager.isRadioMode.value },
+            scrobbleClientInfo =
+                org.melodist.model.ScrobbleClientInfo(
+                    mediaPlayer = "Melodist",
+                    submissionClient = "Melodist Mobile",
+                ),
+            appVersion = BuildConfig.MELODIST_VERSION_NAME,
+            maxRecentItems = org.melodist.data.RecentPlaybackManager.MOBILE_MAX_RECENT_ITEMS,
+            dailyRecommendPreloader = { urls ->
+                appScope.launch {
+                    // 错峰延迟 1.5 秒，避开冷启动首屏布局、JIT 编译与主线程渲染高峰
+                    kotlinx.coroutines.delay(1500)
+                    val imageLoader = SingletonImageLoader.get(appContext)
+                    val semaphore = kotlinx.coroutines.sync.Semaphore(2)
+                    for (url in urls) {
+                        semaphore.acquire()
+                        try {
+                            val request =
+                                coil3.request.ImageRequest
+                                    .Builder(appContext)
+                                    .data(url)
+                                    .memoryCachePolicy(coil3.request.CachePolicy.DISABLED)
+                                    .diskCachePolicy(coil3.request.CachePolicy.ENABLED)
+                                    .build()
+                            imageLoader.execute(request)
+                        } catch (e: Throwable) {
+                            if (e is kotlinx.coroutines.CancellationException) throw e
+                            Log.w("MelodistMobileApp", "Daily recommend cover preload failed", e)
+                        } finally {
+                            semaphore.release()
+                        }
+                    }
+                }
+            },
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (isWebProcess()) {
@@ -38,15 +103,11 @@ class MelodistMobileApp :
             }
             return
         }
-        org.melodist.api.ApiLogger.logger = { priority, tag, message, throwable ->
-            if (throwable != null) {
-                android.util.Log.println(priority, tag, "$message\n${android.util.Log.getStackTraceString(throwable)}")
-            } else {
-                android.util.Log.println(priority, tag, message)
-            }
-        }
-        org.melodist.data.AppLifecycleManager
-            .init(this)
+        org.melodist.playback.CoreBootstrap.initProcess(
+            context = this,
+            hooks = corePlatformHooks,
+            deferEngineInit = true,
+        )
         org.melodist.data.diag.DiagnosticLogHub.configureAppMetadata(
             linkedMapOf(
                 "appName" to "Melodist Mobile",
@@ -78,38 +139,6 @@ class MelodistMobileApp :
                     .setForeground(isForeground)
             }
         }
-        org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->
-            org.melodist.data.cache.MemoryCacheRegistry
-                .trimMemory(level)
-            try {
-                SingletonImageLoader.get(this@MelodistMobileApp).memoryCache?.clear()
-            } catch (e: Exception) {
-                Log.w("MelodistMobileApp", "Operation failed", e)
-            }
-        }
-        org.melodist.data.AppSettingsManager
-            .init(this)
-        org.melodist.data.ListeningStatsManager
-            .init(this)
-        org.melodist.data.LyricCacheManager
-            .init(this)
-        appScope.launch {
-            org.melodist.playback.AudioQualityAuditor
-                .cleanOrphanProbeFiles(this@MelodistMobileApp)
-        }
-        org.melodist.data.AppSettingsManager.imageCacheClearAction = {
-            try {
-                SingletonImageLoader.get(this@MelodistMobileApp).diskCache?.clear()
-                SingletonImageLoader.get(this@MelodistMobileApp).memoryCache?.clear()
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
-        org.melodist.data.UserSessionManager
-            .init(this)
-        org.melodist.playback.PlaybackManager
-            .init(this, deferEngineInit = true)
         org.melodist.mobile.coloros.ColorOsLyricBridge
             .init()
         org.melodist.mobile.lyricisland.LyricIslandCoordinator

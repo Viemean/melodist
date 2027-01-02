@@ -214,7 +214,7 @@ fun ArtistDetailScreen(
         ArtistVersionFilterPrefs.init(context)
         true
     }
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val scope = rememberCoroutineScope()
 
     val followedMids by FavoriteArtistsManager.followedArtistMids.collectAsState()

@@ -435,7 +435,10 @@ internal fun MvListItem(
                         add("${formatMvPlayCount(mv.playCount)}次播放")
                     }
                     if (mv.publishTimeSeconds > 0L) {
-                        add(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(mv.publishTimeSeconds * 1000L)))
+                        add(
+                            org.melodist.model.AudioQualityFormatter
+                                .formatDateTime(mv.publishTimeSeconds * 1000L, "yyyy-MM-dd"),
+                        )
                     }
                 }.joinToString(" · ")
             if (meta.isNotBlank()) {
@@ -452,8 +455,5 @@ internal fun MvListItem(
 }
 
 private fun formatMvPlayCount(count: Long): String =
-    when {
-        count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
-        count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
-        else -> count.toString()
-    }
+    org.melodist.model.AudioQualityFormatter
+        .formatChineseCount(count)

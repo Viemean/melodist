@@ -66,7 +66,7 @@ object MobileConnectManager {
     private var storageManager: ConnectStorageManager? = null
     private var connectClient: MobileConnectClient? = null
     private var receiverController: MobileReceiverController? = null
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
     private var nsdHelper: ConnectNsdHelper? = null
     private var streamServer: LocalAudioStreamServer? = null
     val audioStreamServer: LocalAudioStreamServer?
@@ -1502,7 +1502,7 @@ object MobileConnectManager {
         isFetchingRadioBatch = true
         scope.launch(Dispatchers.IO) {
             try {
-                val apiService = MusicApiService()
+                val apiService = MusicApiService.shared
                 val moreSongs = apiService.getGuessRecommendSongs(count = 15)
                 if (moreSongs.isNotEmpty()) {
                     val existingMids =

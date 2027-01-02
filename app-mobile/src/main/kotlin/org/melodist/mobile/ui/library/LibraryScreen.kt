@@ -89,7 +89,7 @@ fun LibraryScreen(
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
     val navigation = LocalAppNavigation.current
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var selectedPlaylistForAction by remember { mutableStateOf<Playlist?>(null) }
     var playlistToEdit by remember { mutableStateOf<Playlist?>(null) }

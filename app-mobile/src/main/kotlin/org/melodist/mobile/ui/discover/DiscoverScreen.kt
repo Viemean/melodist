@@ -69,7 +69,7 @@ fun DiscoverScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val userProfile by UserSession.profileFlow.collectAsState()
     val isLoggedIn = UserSession.isLoggedIn
 

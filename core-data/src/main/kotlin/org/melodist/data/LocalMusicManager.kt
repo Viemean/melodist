@@ -524,130 +524,7 @@ object LocalMusicManager {
      * @param context 应用程序上下文
      * @return 识别到的存储设备驱动器列表
      */
-    fun detectStorageDrives(context: Context): List<StorageDrive> {
-        val drives = mutableListOf<StorageDrive>()
-        val seenPaths = mutableSetOf<String>()
-
-        // 内部主存储
-        val internalDir = Environment.getExternalStorageDirectory()
-        if (internalDir.exists() && internalDir.canRead()) {
-            seenPaths.add(internalDir.absolutePath)
-            drives.add(
-                StorageDrive(
-                    id = "internal",
-                    name = "内部存储",
-                    path = internalDir.absolutePath,
-                    isRemovable = false,
-                    freeSpaceBytes = internalDir.freeSpace,
-                    totalSpaceBytes = internalDir.totalSpace,
-                ),
-            )
-        }
-
-        // 常用音乐文件夹
-        val musicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
-        if (musicDir.exists() && musicDir.canRead() && !seenPaths.contains(musicDir.absolutePath)) {
-            seenPaths.add(musicDir.absolutePath)
-            drives.add(
-                StorageDrive(
-                    id = "music_dir",
-                    name = "音乐文件夹 (Music)",
-                    path = musicDir.absolutePath,
-                    isRemovable = false,
-                    freeSpaceBytes = musicDir.freeSpace,
-                    totalSpaceBytes = musicDir.totalSpace,
-                ),
-            )
-        }
-
-        // 下载文件夹
-        val downloadDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-        if (downloadDir.exists() && downloadDir.canRead() && !seenPaths.contains(downloadDir.absolutePath)) {
-            seenPaths.add(downloadDir.absolutePath)
-            drives.add(
-                StorageDrive(
-                    id = "download_dir",
-                    name = "下载文件夹 (Download)",
-                    path = downloadDir.absolutePath,
-                    isRemovable = false,
-                    freeSpaceBytes = downloadDir.freeSpace,
-                    totalSpaceBytes = downloadDir.totalSpace,
-                ),
-            )
-        }
-
-        // 检测 /storage/ 挂载点（U 盘、OTG 外置卡、移动硬盘）
-        try {
-            val storageRoot = File("/storage")
-            if (storageRoot.exists() && storageRoot.isDirectory) {
-                storageRoot.listFiles()?.forEach { file ->
-                    val path = file.absolutePath
-                    val name = file.name
-                    // 排除系统内部模拟卷与 self 软链
-                    if (!name.equals("emulated", ignoreCase = true) &&
-                        !name.equals("self", ignoreCase = true) &&
-                        !name.equals("knox", ignoreCase = true) &&
-                        file.isDirectory &&
-                        file.canRead() &&
-                        !seenPaths.contains(path)
-                    ) {
-                        seenPaths.add(path)
-                        drives.add(
-                            StorageDrive(
-                                id = "usb_$name",
-                                name = "U 盘 / 外置存储 ($name)",
-                                path = path,
-                                isRemovable = true,
-                                freeSpaceBytes = file.freeSpace,
-                                totalSpaceBytes = file.totalSpace,
-                            ),
-                        )
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error listing /storage", e)
-        }
-
-        // 通过 Android StorageManager 辅助检测外置卷
-        try {
-            val sm = context.getSystemService(Context.STORAGE_SERVICE) as? StorageManager
-            if (sm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                sm.storageVolumes.forEach { volume ->
-                    val dir =
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                            volume.directory
-                        } else {
-                            // 反射获取 getPath
-                            try {
-                                val getPathMethod = volume.javaClass.getMethod("getPath")
-                                (getPathMethod.invoke(volume) as? String)?.let { File(it) }
-                            } catch (_: Exception) {
-                                null
-                            }
-                        }
-                    if (dir != null && dir.exists() && dir.canRead() && !seenPaths.contains(dir.absolutePath)) {
-                        seenPaths.add(dir.absolutePath)
-                        val desc = volume.getDescription(context)
-                        drives.add(
-                            StorageDrive(
-                                id = "vol_${dir.name}",
-                                name = if (volume.isRemovable) "外置存储 ($desc)" else desc,
-                                path = dir.absolutePath,
-                                isRemovable = volume.isRemovable,
-                                freeSpaceBytes = dir.freeSpace,
-                                totalSpaceBytes = dir.totalSpace,
-                            ),
-                        )
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error detecting via StorageManager", e)
-        }
-
-        return drives
-    }
+    fun detectStorageDrives(context: Context): List<StorageDrive> = LocalStorageBrowser.detectStorageDrives(context)
 
     /**
      * 浏览指定目录下的子文件夹与支持格式的音频文件，结果排序为文件夹置顶、文件名升序。
@@ -655,44 +532,7 @@ object LocalMusicManager {
      * @param dirPath 待浏览的本地目录绝对路径
      * @return 过滤与排序后的文件与子目录列表；路径无效或不可读时返回空列表
      */
-    fun listDirectory(dirPath: String): List<LocalFileItem> {
-        val dir = File(dirPath)
-        if (!dir.exists() || !dir.isDirectory || !dir.canRead()) {
-            return emptyList()
-        }
-
-        val items = mutableListOf<LocalFileItem>()
-        val files = dir.listFiles() ?: return emptyList()
-
-        for (f in files) {
-            if (f.name.startsWith(".")) continue
-            if (f.isDirectory) {
-                items.add(
-                    LocalFileItem(
-                        name = f.name,
-                        path = f.absolutePath,
-                        isDirectory = true,
-                        modifiedMs = f.lastModified(),
-                    ),
-                )
-            } else if (f.isFile && AudioFileFilter.isAudioFile(f.name)) {
-                items.add(
-                    LocalFileItem(
-                        name = f.name,
-                        path = f.absolutePath,
-                        isDirectory = false,
-                        size = f.length(),
-                        modifiedMs = f.lastModified(),
-                        isAudio = true,
-                    ),
-                )
-            }
-        }
-
-        // 文件夹在前、音频文件在后，按字母顺序排序
-        items.sortWith(compareBy({ !it.isDirectory }, { it.name.lowercase() }))
-        return items
-    }
+    fun listDirectory(dirPath: String): List<LocalFileItem> = LocalStorageBrowser.listDirectory(dirPath)
 
     /**
      * 从音频文件名推断歌曲名称与歌手名称。
@@ -930,56 +770,7 @@ object LocalMusicManager {
      * @param song 目标歌曲实体
      * @return 提取并解码的歌词文本字符串；无外挂且无内嵌歌词时返回 null
      */
-    suspend fun getSongLyrics(song: Song): String? =
-        withContext(Dispatchers.IO) {
-            val filePath = song.localFilePath ?: return@withContext null
-            val audioFile = File(filePath)
-            if (!audioFile.exists()) return@withContext null
-
-            // 同名 .lrc 文件
-            val lrcFile = File(audioFile.parentFile, "${audioFile.nameWithoutExtension}.lrc")
-            if (lrcFile.exists() && lrcFile.isFile) {
-                try {
-                    return@withContext lrcFile.readText(Charsets.UTF_8)
-                } catch (_: Exception) {
-                    try {
-                        return@withContext lrcFile.readText(Charset.forName("GBK"))
-                    } catch (e: Exception) {
-                        if (e is CancellationException) throw e
-                        Log.w("LocalSongCache", "Operation failed", e)
-                    }
-                }
-            }
-
-            try {
-                if (audioFile.length() > 64) {
-                    val readLen = (audioFile.length()).coerceAtMost(512 * 1024L).toInt()
-                    val headerBytes = ByteArray(readLen)
-                    java.io.FileInputStream(audioFile).use { fis ->
-                        var totalRead = 0
-                        while (totalRead < readLen) {
-                            val r = fis.read(headerBytes, totalRead, readLen - totalRead)
-                            if (r <= 0) break
-                            totalRead += r
-                        }
-                    }
-                    val parsed =
-                        org.melodist.api.AudioMetadataParser
-                            .parse(headerBytes)
-                    val lyrics =
-                        parsed.lyrics ?: org.melodist.api.WebDavService
-                            .extractEmbeddedLyricsFromBytes(headerBytes)
-                    if (!lyrics.isNullOrBlank()) {
-                        return@withContext lyrics
-                    }
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("LocalSongCache", "Operation failed", e)
-            }
-
-            null
-        }
+    suspend fun getSongLyrics(song: Song): String? = LocalLyricReader.readLyrics(song)
 
     /**
      * 从系统媒体库 (MediaStore) 检索并导入时长大于 30 秒的本地音频文件，与当前曲库合并持久化。

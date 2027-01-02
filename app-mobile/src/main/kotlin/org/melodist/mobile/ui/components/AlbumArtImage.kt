@@ -33,6 +33,7 @@ import coil3.request.crossfade
 import org.melodist.api.MusicApiService
 import org.melodist.api.MusicApiVisual
 import org.melodist.api.getSongVisualMid
+import org.melodist.ui.cover.rememberResolvedVisualMid
 import org.melodist.core.ui.R as CoreUiR
 
 /**
@@ -61,30 +62,13 @@ fun AlbumArtImage(
 ) {
     val context = LocalContext.current
 
-    var dynamicVisualMid by remember(songMid) {
-        mutableStateOf(
-            if (!songMid.isNullOrBlank()) {
-                MusicApiVisual.getCachedVisualMid(songMid).orEmpty()
-            } else {
-                ""
-            },
+    val dynamicVisualMid =
+        rememberResolvedVisualMid(
+            songMid = songMid,
+            shouldFetch = coverUrl.isNullOrBlank() && candidates.isNullOrEmpty(),
+            cachedLookup = MusicApiVisual::getCachedVisualMid,
+            remoteFetcher = { mid -> MusicApiService.shared.getSongVisualMid(mid) },
         )
-    }
-
-    LaunchedEffect(songMid, coverUrl, candidates) {
-        if (coverUrl.isNullOrBlank() &&
-            candidates.isNullOrEmpty() &&
-            dynamicVisualMid.isBlank() &&
-            !songMid.isNullOrBlank() &&
-            !songMid.startsWith("webdav_") &&
-            !songMid.startsWith("local_")
-        ) {
-            val vsMid = MusicApiService().getSongVisualMid(songMid)
-            if (!vsMid.isNullOrBlank()) {
-                dynamicVisualMid = vsMid
-            }
-        }
-    }
 
     val candidateList =
         remember(coverUrl, candidates, dynamicVisualMid) {

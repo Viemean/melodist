@@ -33,7 +33,7 @@ fun FeedRecommendRow(
     onPlaySong: (List<Song>, Int) -> Unit = { _, _ -> },
 ) {
     val userProfile by UserSession.profileFlow.collectAsState()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val shelves by org.melodist.data.RecommendFeedCacheManager.shelvesFlow
         .collectAsState()

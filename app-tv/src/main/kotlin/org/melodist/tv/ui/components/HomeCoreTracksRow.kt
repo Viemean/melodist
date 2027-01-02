@@ -106,7 +106,7 @@ fun HomeCoreTracksRow(
     onPlayRadar: (List<org.melodist.model.Song>) -> Unit = {},
 ) {
     val userProfile by UserSession.profileFlow.collectAsState()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val dailyData by DailyRecommendCacheManager.recommendFlow.collectAsState()
     val favSongsList by UserLibraryCacheManager.favoriteSongsFlow.collectAsState()

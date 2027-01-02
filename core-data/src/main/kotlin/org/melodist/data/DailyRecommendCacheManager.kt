@@ -104,24 +104,17 @@ object DailyRecommendCacheManager {
 
         if (!isObservingUser) {
             isObservingUser = true
-            scope.launch {
-                var lastUin: String? = null
-                UserSession.profileFlow.collect { profile ->
-                    val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
-                    if (lastUin == null) {
-                        lastUin = currentUin
-                        return@collect
-                    }
-                    if (currentUin != lastUin) {
-                        lastUin = currentUin
-                        _recommendFlow.value = DailyRecommendData(accountUin = currentUin)
-                        _historyFlow.value = DailyRecommendHistoryCacheData(accountUin = currentUin)
-                        deleteCurrentCacheFile()
-                        deleteCurrentHistoryCacheFile()
-                        loadRecommendSongs(MusicApiService(), forceRefresh = true)
-                    }
-                }
-            }
+            AccountSessionObserver.observeAccountChanges(
+                scope = scope,
+                onInitialLoggedIn = {},
+                onAccountChanged = { currentUin ->
+                    _recommendFlow.value = DailyRecommendData(accountUin = currentUin)
+                    _historyFlow.value = DailyRecommendHistoryCacheData(accountUin = currentUin)
+                    deleteCurrentCacheFile()
+                    deleteCurrentHistoryCacheFile()
+                    loadRecommendSongs(MusicApiService.shared, forceRefresh = true)
+                },
+            )
         }
     }
 

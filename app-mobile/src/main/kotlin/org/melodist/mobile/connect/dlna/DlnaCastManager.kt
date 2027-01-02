@@ -453,7 +453,7 @@ object DlnaCastManager {
         }
 
         try {
-            val api = MusicApiService()
+            val api = MusicApiService.shared
             val playUrlInfo = api.getPlayUrl(song.songMid, mediaMid = song.effectiveMediaMid, preferredTier = AudioQualityTier.HQ)
             val remoteUrl = playUrlInfo.url
             if (!remoteUrl.isNullOrBlank()) {

@@ -68,72 +68,16 @@ class MainActivity : ComponentActivity() {
             requestPermissionsLauncher.launch(permissionsToRequest.toTypedArray())
         }
 
-        lifecycleScope.launch(Dispatchers.Default) {
-            DeviceAudioCapability.init(applicationContext)
-        }
         val appContext = applicationContext
-        DailyRecommendCacheManager.init(this) { urls ->
-            kotlinx.coroutines
-                .CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
-                .launch {
-                    // 错峰延迟 1.5 秒，避开冷启动首屏布局、JIT 编译与主线程渲染高峰
-                    kotlinx.coroutines.delay(1500)
-                    val imageLoader = SingletonImageLoader.get(appContext)
-                    val semaphore = kotlinx.coroutines.sync.Semaphore(2)
-                    for (url in urls) {
-                        semaphore.withPermit {
-                            try {
-                                val request =
-                                    ImageRequest
-                                        .Builder(appContext)
-                                        .data(url)
-                                        .memoryCachePolicy(CachePolicy.DISABLED)
-                                        .diskCachePolicy(CachePolicy.ENABLED)
-                                        .build()
-                                imageLoader.execute(request)
-                            } catch (e: Throwable) {
-                                if (e is CancellationException) throw e
-                                Log.w("MainActivity", "Operation failed", e)
-                            }
-                        }
-                    }
-                }
-        }
-        UserLibraryCacheManager.init(this)
+        val hooks = (application as MelodistMobileApp).corePlatformHooks
+        org.melodist.playback.CoreBootstrap
+            .initForeground(this, hooks)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 UserLibraryCacheManager.eventFlow.collect { message ->
                     Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
                 }
             }
-        }
-        org.melodist.data.GuessRecommendCacheManager
-            .init(this)
-        org.melodist.data.GuessRecommendCacheManager.isPlayingPredicate = { PlaybackManager.isRadioMode.value }
-        org.melodist.data.RecommendFeedCacheManager
-            .init(this)
-        org.melodist.data.MillionRecommendCacheManager
-            .init(this)
-        org.melodist.data.RecentPlaybackManager
-            .init(this, maxRecentItems = org.melodist.data.RecentPlaybackManager.MOBILE_MAX_RECENT_ITEMS)
-        org.melodist.data.scrobble.ScrobbleManager.init(
-            context = this,
-            clientInfo =
-                org.melodist.model.ScrobbleClientInfo(
-                    mediaPlayer = "Melodist",
-                    submissionClient = "Melodist Mobile",
-                ),
-            appVersion = BuildConfig.MELODIST_VERSION_NAME,
-        )
-
-        val restoredMid =
-            PlaybackManager.currentSong.value
-                ?.songMid
-                .orEmpty()
-        if (restoredMid.startsWith("webdav_")) {
-            lifecycleScope.launch(Dispatchers.IO) { WebDavManager.init(appContext) }
-        } else if (restoredMid.startsWith("local_")) {
-            lifecycleScope.launch(Dispatchers.IO) { LocalMusicManager.init(appContext) }
         }
 
         lifecycleScope.launch(Dispatchers.IO) {
@@ -148,14 +92,8 @@ class MainActivity : ComponentActivity() {
         lifecycleScope.launch {
             kotlinx.coroutines.delay(500)
             withContext(Dispatchers.IO) {
-                FavoriteArtistsManager.init(appContext)
-                org.melodist.data.SearchKeywordHistoryManager
-                    .init(appContext)
-                WebDavManager.init(appContext)
-                LocalMusicManager.init(appContext)
-                DownloadManager.init(appContext)
-                org.melodist.data.MessageCenterCacheManager
-                    .init(appContext)
+                org.melodist.playback.CoreBootstrap
+                    .initDeferredManagers(appContext, includeMobileOnly = true)
             }
             kotlinx.coroutines.delay(300)
             org.melodist.mobile.connect.MobileConnectManager
@@ -204,10 +142,7 @@ class MainActivity : ComponentActivity() {
         isProfileRefreshInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val ok = MusicApiService().refreshCurrentUserProfile()
-                if (!ok && MusicApiService().forceRefreshMusicKeySafe()) {
-                    MusicApiService().refreshCurrentUserProfile()
-                }
+                MusicApiService.shared.refreshCurrentUserProfileWithRecovery()
                 lastProfileRefreshAtMs = System.currentTimeMillis()
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -329,7 +264,7 @@ class MainActivity : ComponentActivity() {
                         navigator.openLink(
                             rawInput = targetUrl,
                             context = this@MainActivity,
-                            apiService = org.melodist.api.MusicApiService(),
+                            apiService = org.melodist.api.MusicApiService.shared,
                             callbacks = callbacks,
                         )
                     }

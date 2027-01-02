@@ -174,17 +174,9 @@ class MainActivity : ComponentActivity() {
         isSessionCheckInFlight = true
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                val ok = MusicApiService().refreshCurrentUserProfile()
-                if (ok) {
+                if (MusicApiService.shared.refreshCurrentUserProfileWithRecovery()) {
                     isInitialSessionChecked = true
                     lastSessionCheckTime = System.currentTimeMillis()
-                } else {
-                    if (MusicApiService().forceRefreshMusicKeySafe()) {
-                        if (MusicApiService().refreshCurrentUserProfile()) {
-                            isInitialSessionChecked = true
-                            lastSessionCheckTime = System.currentTimeMillis()
-                        }
-                    }
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -226,44 +218,11 @@ class MainActivity : ComponentActivity() {
                 addAction(Intent.ACTION_SCREEN_ON)
             }
         registerReceiver(screenPowerReceiver, filter)
-        UserSessionManager.init(this)
-        PlaybackManager.init(this, deferEngineInit = true)
-        org.melodist.data.DailyRecommendCacheManager
-            .init(this)
-        org.melodist.data.MillionRecommendCacheManager
-            .init(this)
-        org.melodist.data.UserLibraryCacheManager
-            .init(this)
-        org.melodist.data.RecommendFeedCacheManager
-            .init(this)
-        org.melodist.data.GuessRecommendCacheManager
-            .init(this)
-        org.melodist.data.RecentPlaybackManager
-            .init(this)
-        org.melodist.data.scrobble.ScrobbleManager.init(
-            context = this,
-            clientInfo =
-                org.melodist.model.ScrobbleClientInfo(
-                    mediaPlayer = "Melodist",
-                    submissionClient = "Melodist TV",
-                ),
-            appVersion = BuildConfig.VERSION_NAME,
-        )
+        val hooks = (application as MelodistTvApp).corePlatformHooks
+        org.melodist.playback.CoreBootstrap
+            .initForeground(this, hooks)
         ScreenSaverManager.init()
         val appCtx = applicationContext
-        lifecycleScope.launch(Dispatchers.IO) {
-            DeviceAudioCapability.init(appCtx)
-            val restoredSong = PlaybackManager.currentSong.value
-            if (restoredSong != null) {
-                if (restoredSong.songMid.startsWith("webdav_")) {
-                    org.melodist.data.WebDavManager
-                        .init(appCtx)
-                } else if (restoredSong.songMid.startsWith("local_")) {
-                    org.melodist.data.LocalMusicManager
-                        .init(appCtx)
-                }
-            }
-        }
         lifecycleScope.launch {
             kotlinx.coroutines.delay(800L)
             TvConnectManager.init(appCtx)

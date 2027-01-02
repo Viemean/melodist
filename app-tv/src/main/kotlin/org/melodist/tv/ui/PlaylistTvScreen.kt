@@ -97,7 +97,7 @@ fun PlaylistTvScreen(
     val coroutineScope = rememberCoroutineScope()
     val metrics = rememberTvWindowMetrics()
     val isLowPerformanceTv = rememberIsLowPerformanceTv()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val cacheKey = "${categoryId}_${dirId}_${tid}_$albumMid"
     val hasValidCache = PlaylistScreenCache.matches(cacheKey)

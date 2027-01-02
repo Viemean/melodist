@@ -56,7 +56,7 @@ import kotlin.math.abs
  */
 object ListenTogetherManager {
     private val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     private val _currentRoom = MutableStateFlow<ListenTogetherRoomInfo?>(null)
     val currentRoom: StateFlow<ListenTogetherRoomInfo?> = _currentRoom.asStateFlow()
@@ -94,42 +94,42 @@ object ListenTogetherManager {
     private val _spaceStats = MutableStateFlow<ListenTogetherSpaceStats?>(null)
     val spaceStats: StateFlow<ListenTogetherSpaceStats?> = _spaceStats.asStateFlow()
 
-    private val _chatPartner = MutableStateFlow<ListenTogetherMember?>(null)
-    val chatPartner: StateFlow<ListenTogetherMember?> = _chatPartner.asStateFlow()
+    private val chatController =
+        ListenTogetherChatController(
+            scope = scope,
+            apiService = apiService,
+            currentRoomProvider = { _currentRoom.value },
+            currentSongIdProvider = { PlaybackManager.currentSong.value?.songId ?: 0L },
+            onPartnerAvatarResolved = { partnerEncUin, resolvedHeadUrl ->
+                _currentRoom.value?.let { room ->
+                    val updatedMembers =
+                        room.members.map { member ->
+                            if (member.encryptUin == partnerEncUin && member.headUrl.isBlank()) {
+                                member.copy(headUrl = resolvedHeadUrl)
+                            } else {
+                                member
+                            }
+                        }
+                    if (updatedMembers != room.members) {
+                        _currentRoom.value = room.copy(members = updatedMembers)
+                    }
+                }
+            },
+            onBackgroundPartnerMessageProvider = { onBackgroundPartnerMessage },
+        )
 
-    private val _chatSessionId = MutableStateFlow("")
-    val chatSessionId: StateFlow<String> = _chatSessionId.asStateFlow()
+    private val historyStore = ListenTogetherHistoryStore(apiService)
 
-    private val _chatMessages = MutableStateFlow<List<PrivateMessageItem>>(emptyList())
-    val chatMessages: StateFlow<List<PrivateMessageItem>> = _chatMessages.asStateFlow()
+    val chatPartner: StateFlow<ListenTogetherMember?> = chatController.chatPartner
+    val chatSessionId: StateFlow<String> = chatController.chatSessionId
+    val chatMessages: StateFlow<List<PrivateMessageItem>> = chatController.chatMessages
+    val chatHasMore: StateFlow<Boolean> = chatController.chatHasMore
+    val isChatLoadingMore: StateFlow<Boolean> = chatController.isChatLoadingMore
+    val isChatSending: StateFlow<Boolean> = chatController.isChatSending
+    val chatUnreadCount: StateFlow<Int> = chatController.chatUnreadCount
+    val latestPartnerMessage: StateFlow<PrivateMessageItem?> = chatController.latestPartnerMessage
 
-    private val _chatHasMore = MutableStateFlow(false)
-    val chatHasMore: StateFlow<Boolean> = _chatHasMore.asStateFlow()
-
-    private val _isChatLoadingMore = MutableStateFlow(false)
-    val isChatLoadingMore: StateFlow<Boolean> = _isChatLoadingMore.asStateFlow()
-
-    private val _isChatSending = MutableStateFlow(false)
-    val isChatSending: StateFlow<Boolean> = _isChatSending.asStateFlow()
-
-    private val _chatUnreadCount = MutableStateFlow(0)
-    val chatUnreadCount: StateFlow<Int> = _chatUnreadCount.asStateFlow()
-
-    private val _latestPartnerMessage = MutableStateFlow<PrivateMessageItem?>(null)
-    val latestPartnerMessage: StateFlow<PrivateMessageItem?> = _latestPartnerMessage.asStateFlow()
-
-    private val chatMutex = Mutex()
-    private var chatPollJob: Job? = null
     private var backgroundSongToastJob: Job? = null
-
-    @Volatile
-    private var activeChatPartnerEncUin: String = ""
-
-    @Volatile
-    private var isChatSheetVisible: Boolean = false
-    private var hasChatBaseline: Boolean = false
-    private var lastSeenPartnerMarker: Long = 0L
-    private val seenPartnerMessageIds = mutableSetOf<String>()
 
     /**
      * 后台收到一起听对端新消息时的回调。
@@ -143,18 +143,7 @@ object ListenTogetherManager {
     @Volatile
     var onBackgroundRoomEvent: ((message: String) -> Unit)? = null
 
-    private const val HISTORY_CACHE_TTL_MS = 5 * 60 * 1000L
-    private val _historyRecords = MutableStateFlow<List<ListenTogetherHistoryRecord>>(emptyList())
-    val historyRecords: StateFlow<List<ListenTogetherHistoryRecord>> = _historyRecords.asStateFlow()
-
-    @Volatile
-    private var historyCacheAccountKey: String = ""
-
-    @Volatile
-    private var historyCachedAtMs: Long = 0L
-
-    @Volatile
-    private var hasLoadedHistoryOnce: Boolean = false
+    val historyRecords: StateFlow<List<ListenTogetherHistoryRecord>> = historyStore.historyRecords
 
     private var lastFetchedStatsRoomId: String = ""
     private var lastStatsFetchTime: Long = 0L
@@ -780,7 +769,7 @@ object ListenTogetherManager {
                         // 房间已解散或关闭
                         if (!state.isRoomValid) {
                             ApiLogger.i("ListenTogetherManager", "Room $showId has been closed by host/server")
-                            val partnerNick = _chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
+                            val partnerNick = chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
                             val shouldAutoRematch = isStrangerMatchSession
                             if (!AppLifecycleManager.isForeground.value) {
                                 val tip = if (shouldAutoRematch) "$partnerNick 已退出，正在重新匹配" else "$partnerNick 已退出一起听"
@@ -835,7 +824,7 @@ object ListenTogetherManager {
                                         ?: "好友"
                                 onBackgroundRoomEvent?.invoke("$joinedPartnerNick 加入了一起听")
                             } else if (oldUsersCount >= 2 && state.usersCount < 2 && !AppLifecycleManager.isForeground.value) {
-                                val leftPartnerNick = _chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
+                                val leftPartnerNick = chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
                                 onBackgroundRoomEvent?.invoke("$leftPartnerNick 退出了一起听")
                             }
                             if (isWaitingForGuestAutoPlay && oldUsersCount < 2 && state.usersCount >= 2) {
@@ -874,10 +863,7 @@ object ListenTogetherManager {
                                 val resolvedPartner =
                                     orderedMembers.firstOrNull { it.encryptUin == partnerEnc }
                                         ?: ListenTogetherMember(encryptUin = partnerEnc)
-                                if (_chatPartner.value != resolvedPartner) {
-                                    _chatPartner.value = resolvedPartner
-                                }
-                                ensureChatPolling(partnerEnc)
+                                chatController.updatePartner(resolvedPartner)
                                 val now = System.currentTimeMillis()
                                 if (_spaceStats.value == null) {
                                     fetchSpaceStats(state.showId, partnerEnc, force = true)
@@ -906,12 +892,10 @@ object ListenTogetherManager {
                             } else {
                                 _isBothVip.value = selfIsVip
                                 stopChatPolling()
-                                _chatPartner.value = null
                             }
                         } else {
                             _isBothVip.value = selfIsVip
                             stopChatPolling()
-                            _chatPartner.value = null
                         }
 
                         // 本地乐观更新：两人都在线且正在播放时累加听歌时长（每满60秒自增1分钟）
@@ -1142,10 +1126,7 @@ object ListenTogetherManager {
     /**
      * 当前账号是否已有内存中的一起听历史缓存。
      */
-    fun hasHistoryCache(): Boolean {
-        ensureHistoryCacheAccount()
-        return hasLoadedHistoryOnce
-    }
+    fun hasHistoryCache(): Boolean = historyStore.hasHistoryCache()
 
     /**
      * 拉取或刷新当前账号的历史一起听房间记录。
@@ -1153,74 +1134,18 @@ object ListenTogetherManager {
     suspend fun getHistory(
         reqNum: Int = 50,
         forceRefresh: Boolean = false,
-    ): List<ListenTogetherHistoryRecord> {
-        val accountKey = ensureHistoryCacheAccount()
-        val now = System.currentTimeMillis()
-        if (!forceRefresh && hasLoadedHistoryOnce && historyCachedAtMs > 0L && (now - historyCachedAtMs) < HISTORY_CACHE_TTL_MS) {
-            return _historyRecords.value
-        }
-        val fetched = apiService.getListenTogetherHistory(reqNum)
-        if (currentHistoryAccountKey() == accountKey) {
-            _historyRecords.value = fetched
-            historyCachedAtMs = System.currentTimeMillis()
-            hasLoadedHistoryOnce = true
-        }
-        return _historyRecords.value
-    }
+    ): List<ListenTogetherHistoryRecord> = historyStore.getHistory(reqNum, forceRefresh)
 
     /**
      * 批量删除指定的一起听历史记录条目，乐观更新内存缓存并在失败时回滚未删除条目。
      *
      * @return 成功删除的条目数量
      */
-    suspend fun deleteHistoryItems(dataIds: List<String>): Int {
-        val targetIds = dataIds.filter { it.isNotBlank() }.distinct()
-        if (targetIds.isEmpty()) return 0
-        ensureHistoryCacheAccount()
-        val snapshot = _historyRecords.value
-        val targetSet = targetIds.toSet()
-        _historyRecords.value = snapshot.filterNot { it.dataId in targetSet }
+    suspend fun deleteHistoryItems(dataIds: List<String>): Int = historyStore.deleteHistoryItems(dataIds)
 
-        val deletedIds = mutableSetOf<String>()
-        for (id in targetIds) {
-            if (apiService.deleteListenTogetherHistory(id)) {
-                deletedIds.add(id)
-            }
-        }
-        if (deletedIds.size < targetIds.size) {
-            val failedSet = targetSet - deletedIds
-            _historyRecords.value = snapshot.filterNot { it.dataId in deletedIds }
-            ApiLogger.w("ListenTogetherManager", "deleteHistoryItems partial/failed: failedCount=${failedSet.size}")
-        }
-        return deletedIds.size
-    }
+    private fun invalidateHistoryFreshness() = historyStore.invalidateFreshness()
 
-    private fun currentHistoryAccountKey(): String {
-        val profile = UserSession.profileFlow.value
-        return profile.uin.ifBlank { profile.encryptedUin }
-    }
-
-    private fun ensureHistoryCacheAccount(): String {
-        val key = currentHistoryAccountKey()
-        if (key != historyCacheAccountKey) {
-            historyCacheAccountKey = key
-            _historyRecords.value = emptyList()
-            historyCachedAtMs = 0L
-            hasLoadedHistoryOnce = false
-        }
-        return key
-    }
-
-    private fun invalidateHistoryFreshness() {
-        historyCachedAtMs = 0L
-    }
-
-    private fun clearHistoryCache() {
-        historyCacheAccountKey = ""
-        _historyRecords.value = emptyList()
-        historyCachedAtMs = 0L
-        hasLoadedHistoryOnce = false
-    }
+    private fun clearHistoryCache() = historyStore.clear()
 
     private fun PlaybackLoopMode.toRoomPlayMode(): Int =
         when (this) {
@@ -1274,85 +1199,18 @@ object ListenTogetherManager {
 
     /**
      * 通知一起听聊天弹窗的展开/收起状态。
-     * 打开时立即清零未读计数与预览消息并触发即时刷新，收起后降频轮询。
      */
-    fun setChatSheetOpen(isOpen: Boolean) {
-        isChatSheetVisible = isOpen
-        if (isOpen) {
-            _chatUnreadCount.value = 0
-            _latestPartnerMessage.value = null
-            val partnerEnc = activeChatPartnerEncUin
-            if (partnerEnc.isNotBlank()) {
-                scope.launch(Dispatchers.IO) {
-                    refreshChatMessages(partnerEnc)
-                }
-            }
-        }
-    }
+    fun setChatSheetOpen(isOpen: Boolean) = chatController.setChatSheetOpen(isOpen)
 
     /**
      * 消费并清空当前待展示的新消息预览，避免旋转屏幕或重建胶囊时重复播放。
      */
-    fun consumeLatestPartnerMessage() {
-        _latestPartnerMessage.value = null
-    }
+    fun consumeLatestPartnerMessage() = chatController.consumeLatestPartnerMessage()
 
     /**
      * 向当前一起听房间发送文本聊天消息。
      */
-    suspend fun sendChatMessage(content: String): Result<Unit> {
-        val room = _currentRoom.value ?: return Result.failure(IllegalStateException("当前未在一起听房间内"))
-        val trimmed = content.trim()
-        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("消息不能为空"))
-        if (trimmed.codePointCount(0, trimmed.length) > 100) {
-            return Result.failure(IllegalArgumentException("单条消息最多 100 字"))
-        }
-        if (_isChatSending.value) return Result.failure(IllegalStateException("正在发送中"))
-
-        _isChatSending.value = true
-        return try {
-            val currentSongId = PlaybackManager.currentSong.value?.songId ?: room.currentSongId
-            val ok = apiService.sendListenTogetherChat(room.showId, trimmed, currentSongId)
-            if (ok) {
-                if (_currentRoom.value?.showId != room.showId) {
-                    return Result.success(Unit)
-                }
-                val profile = UserSession.profileFlow.value
-                val nowSec = System.currentTimeMillis() / 1000L
-                val optimistic =
-                    PrivateMessageItem(
-                        id = "local_${System.nanoTime()}",
-                        msgType = 0,
-                        timeSec = nowSec,
-                        fromUser =
-                            MessageUser(
-                                uin = profile.uin,
-                                encryptUin = profile.encryptedUin,
-                                nick = profile.nick,
-                                avatarUrl = profile.avatarUrl,
-                            ),
-                        metaData = PrivateMessageMetaData(content = trimmed),
-                    )
-                val partnerEnc = activeChatPartnerEncUin
-                _chatMessages.update { existing -> mergeChatMessages(existing, listOf(optimistic), partnerEnc) }
-                if (partnerEnc.isNotBlank()) {
-                    scope.launch(Dispatchers.IO) {
-                        delay(450L)
-                        refreshChatMessages(partnerEnc)
-                    }
-                }
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalStateException("发送失败"))
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ApiLogger.w("ListenTogetherManager", "sendChatMessage failed", e)
-            Result.failure(e)
-        } finally {
-            _isChatSending.value = false
-        }
-    }
+    suspend fun sendChatMessage(content: String): Result<Unit> = chatController.sendChatMessage(content)
 
     /**
      * 向当前一起听对端发送图片消息。
@@ -1363,330 +1221,12 @@ object ListenTogetherManager {
         contentType: String,
         width: Int,
         height: Int,
-    ): Result<Unit> {
-        val room = _currentRoom.value ?: return Result.failure(IllegalStateException("当前未在一起听房间内"))
-        val partnerEnc = activeChatPartnerEncUin.ifBlank { _chatPartner.value?.encryptUin.orEmpty() }
-        if (partnerEnc.isBlank()) return Result.failure(IllegalStateException("当前没有在线的好友"))
-        if (bytes.isEmpty()) return Result.failure(IllegalArgumentException("图片内容为空"))
-        if (_isChatSending.value) return Result.failure(IllegalStateException("正在发送中"))
-
-        _isChatSending.value = true
-        return try {
-            val latest = _chatMessages.value.lastOrNull { !it.id.startsWith("local_") }
-            val uploadedUrl =
-                apiService.sendPrivateImageMessage(
-                    userId = partnerEnc,
-                    bytes = bytes,
-                    fileName = fileName,
-                    contentType = contentType,
-                    width = width,
-                    height = height,
-                    sessionId = _chatSessionId.value,
-                    lastId = latest?.id.orEmpty(),
-                    lastMsgSeq = latest?.sequence ?: 0L,
-                )
-            if (!uploadedUrl.isNullOrBlank()) {
-                if (_currentRoom.value?.showId != room.showId) {
-                    return Result.success(Unit)
-                }
-                val profile = UserSession.profileFlow.value
-                val nowSec = System.currentTimeMillis() / 1000L
-                val optimistic =
-                    PrivateMessageItem(
-                        id = "local_${System.nanoTime()}",
-                        msgType = PRIVATE_MSG_TYPE_IMAGE,
-                        timeSec = nowSec,
-                        fromUser =
-                            MessageUser(
-                                uin = profile.uin,
-                                encryptUin = profile.encryptedUin,
-                                nick = profile.nick,
-                                avatarUrl = profile.avatarUrl,
-                            ),
-                        metaData =
-                            PrivateMessageMetaData(
-                                content = "[图片]",
-                                picUrl = uploadedUrl,
-                                url = uploadedUrl,
-                                width = width,
-                                height = height,
-                            ),
-                    )
-                _chatMessages.update { existing -> mergeChatMessages(existing, listOf(optimistic), partnerEnc) }
-                scope.launch(Dispatchers.IO) {
-                    delay(450L)
-                    refreshChatMessages(partnerEnc)
-                }
-                Result.success(Unit)
-            } else {
-                Result.failure(IllegalStateException("图片发送失败"))
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ApiLogger.w("ListenTogetherManager", "sendChatImage failed", e)
-            Result.failure(e)
-        } finally {
-            _isChatSending.value = false
-        }
-    }
+    ): Result<Unit> = chatController.sendChatImage(bytes, fileName, contentType, width, height)
 
     /**
      * 向上翻页加载更早的一起听/私信聊天记录。
      */
-    fun loadMoreChatHistory() {
-        val partnerEnc = activeChatPartnerEncUin
-        if (partnerEnc.isBlank() || _isChatLoadingMore.value || !_chatHasMore.value) return
-        val oldestId =
-            _chatMessages.value
-                .firstOrNull { it.id.isNotBlank() && !it.id.startsWith("local_") }
-                ?.id
-                .orEmpty()
-        if (oldestId.isBlank()) return
-
-        _isChatLoadingMore.value = true
-        scope.launch(Dispatchers.IO) {
-            try {
-                val page =
-                    apiService.getPrivateMessages(
-                        sessionId = _chatSessionId.value,
-                        userId = partnerEnc,
-                        lastId = oldestId,
-                        size = 30,
-                    )
-                chatMutex.withLock {
-                    if (activeChatPartnerEncUin != partnerEnc || _currentRoom.value == null) return@withLock
-                    if (page.errorCode != 0) return@withLock
-                    if (page.sessionId.isNotBlank()) {
-                        _chatSessionId.value = page.sessionId
-                    }
-                    if (page.messages.isNotEmpty()) {
-                        _chatMessages.update { existing -> mergeChatMessages(page.messages, existing, partnerEnc) }
-                    }
-                    val newOldestId =
-                        _chatMessages.value
-                            .firstOrNull { it.id.isNotBlank() && !it.id.startsWith("local_") }
-                            ?.id
-                            .orEmpty()
-                    _chatHasMore.value = page.hasMore && page.messages.isNotEmpty() && newOldestId != oldestId
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                ApiLogger.w("ListenTogetherManager", "loadMoreChatHistory failed", e)
-            } finally {
-                if (activeChatPartnerEncUin == partnerEnc) {
-                    _isChatLoadingMore.value = false
-                }
-            }
-        }
-    }
-
-    private fun ensureChatPolling(partnerEncUin: String) {
-        if (partnerEncUin.isBlank()) return
-        if (activeChatPartnerEncUin == partnerEncUin && chatPollJob?.isActive == true) return
-        stopChatPolling()
-        activeChatPartnerEncUin = partnerEncUin
-        _chatSessionId.value = ""
-        _chatMessages.value = emptyList()
-        _chatHasMore.value = false
-        _isChatLoadingMore.value = false
-        _chatUnreadCount.value = 0
-        _latestPartnerMessage.value = null
-
-        chatPollJob =
-            scope.launch(Dispatchers.IO) {
-                chatMutex.withLock {
-                    hasChatBaseline = false
-                    lastSeenPartnerMarker = 0L
-                    seenPartnerMessageIds.clear()
-                }
-                while (isActive && activeChatPartnerEncUin == partnerEncUin && _currentRoom.value != null) {
-                    refreshChatMessages(partnerEncUin)
-                    val intervalMs =
-                        when {
-                            isChatSheetVisible -> 1500L
-                            AppLifecycleManager.isForeground.value -> 3500L
-                            else -> 5000L
-                        }
-                    delay(intervalMs)
-                }
-            }
-    }
-
-    private suspend fun refreshChatMessages(partnerEncUin: String) {
-        try {
-            val page =
-                apiService.getPrivateMessages(
-                    sessionId = _chatSessionId.value,
-                    userId = partnerEncUin,
-                    size = 30,
-                )
-            chatMutex.withLock {
-                if (activeChatPartnerEncUin != partnerEncUin || _currentRoom.value == null) return@withLock
-                if (page.errorCode != 0) return@withLock
-                if (page.sessionId.isNotBlank()) {
-                    _chatSessionId.value = page.sessionId
-                }
-
-                val partnerUser =
-                    page.sessionUser
-                        ?: page.messages.lastOrNull { isFromPartner(it, partnerEncUin) }?.fromUser
-                partnerUser?.let { resolvedUser ->
-                    val curr = _chatPartner.value
-                    if (curr != null && (curr.nick.isBlank() || curr.headUrl.isBlank())) {
-                        val updatedPartner =
-                            curr.copy(
-                                nick = curr.nick.ifBlank { resolvedUser.nick },
-                                headUrl = curr.headUrl.ifBlank { resolvedUser.avatarUrl },
-                            )
-                        if (updatedPartner != curr) {
-                            _chatPartner.value = updatedPartner
-                            _currentRoom.value?.let { room ->
-                                val updatedMembers =
-                                    room.members.map { member ->
-                                        if (member.encryptUin == partnerEncUin && member.headUrl.isBlank() && updatedPartner.headUrl.isNotBlank()) {
-                                            member.copy(headUrl = updatedPartner.headUrl)
-                                        } else {
-                                            member
-                                        }
-                                    }
-                                if (updatedMembers != room.members) {
-                                    _currentRoom.value = room.copy(members = updatedMembers)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                val incoming = page.messages.sortedWith(compareBy<PrivateMessageItem> { it.timeSec }.thenBy { it.sequence })
-                if (!hasChatBaseline) {
-                    hasChatBaseline = true
-                    _chatHasMore.value = page.hasMore && incoming.isNotEmpty()
-                    incoming.filter { isFromPartner(it, partnerEncUin) }.forEach { msg ->
-                        val marker = messageMarker(msg)
-                        if (marker > lastSeenPartnerMarker) lastSeenPartnerMarker = marker
-                        if (msg.id.isNotBlank()) seenPartnerMessageIds.add(msg.id)
-                    }
-                    _chatMessages.update { existing -> mergeChatMessages(existing, incoming, partnerEncUin) }
-                    return@withLock
-                }
-
-                val newPartnerMsgs =
-                    incoming.filter { msg ->
-                        if (!isFromPartner(msg, partnerEncUin)) return@filter false
-                        val idKnown = msg.id.isNotBlank() && seenPartnerMessageIds.contains(msg.id)
-                        !idKnown && messageMarker(msg) > lastSeenPartnerMarker
-                    }
-
-                if (newPartnerMsgs.isNotEmpty()) {
-                    newPartnerMsgs.forEach { msg ->
-                        val marker = messageMarker(msg)
-                        if (marker > lastSeenPartnerMarker) lastSeenPartnerMarker = marker
-                        if (msg.id.isNotBlank()) seenPartnerMessageIds.add(msg.id)
-                    }
-                    val latestMsg = newPartnerMsgs.last()
-                    if (!isChatSheetVisible) {
-                        _chatUnreadCount.value += newPartnerMsgs.size
-                        _latestPartnerMessage.value = latestMsg
-                    }
-                    if (!AppLifecycleManager.isForeground.value) {
-                        val partnerSnapshot = _chatPartner.value
-                        if (partnerSnapshot != null) {
-                            onBackgroundPartnerMessage?.invoke(partnerSnapshot, _chatSessionId.value, latestMsg)
-                        }
-                    }
-                }
-
-                if (incoming.isNotEmpty()) {
-                    _chatMessages.update { existing -> mergeChatMessages(existing, incoming, partnerEncUin) }
-                }
-            }
-        } catch (e: Exception) {
-            if (e is CancellationException) throw e
-            ApiLogger.w("ListenTogetherManager", "refreshChatMessages failed", e)
-        }
-    }
-
-    private fun isFromPartner(
-        msg: PrivateMessageItem,
-        partnerEncUin: String,
-    ): Boolean {
-        val from = msg.fromUser ?: return false
-        val selfProfile = UserSession.profileFlow.value
-        if (selfProfile.uin.isNotBlank() && from.uin == selfProfile.uin) return false
-        if (selfProfile.encryptedUin.isNotBlank() &&
-            (from.encryptUin == selfProfile.encryptedUin || from.uin == selfProfile.encryptedUin)
-        ) {
-            return false
-        }
-        return from.encryptUin == partnerEncUin || from.uin == partnerEncUin || partnerEncUin.isNotBlank()
-    }
-
-    private fun messageMarker(msg: PrivateMessageItem): Long = if (msg.sequence > 0L) msg.sequence else msg.timeSec
-
-    private fun mergeChatMessages(
-        existing: List<PrivateMessageItem>,
-        incoming: List<PrivateMessageItem>,
-        partnerEncUin: String,
-    ): List<PrivateMessageItem> {
-        val byKey = LinkedHashMap<String, PrivateMessageItem>()
-        val existingRealIds =
-            existing
-                .asSequence()
-                .filter { it.id.isNotBlank() && !it.id.startsWith("local_") }
-                .map { it.id }
-                .toHashSet()
-        val realSelfIncoming =
-            incoming.filter { !it.id.startsWith("local_") && !isFromPartner(it, partnerEncUin) }
-        val realSelfIncomingTexts =
-            realSelfIncoming.mapNotNull { msg ->
-                val text =
-                    msg.metaData
-                        ?.content
-                        ?.trim()
-                        .orEmpty()
-                if (text.isBlank()) null else text to msg.timeSec
-            }
-        val realSelfIncomingImages =
-            realSelfIncoming.filter { it.msgType == PRIVATE_MSG_TYPE_IMAGE }
-
-        fun keyOf(msg: PrivateMessageItem): String =
-            when {
-                msg.id.isNotBlank() -> "id:${msg.id}"
-                msg.sequence > 0L -> "seq:${msg.sequence}"
-                else -> "ts:${msg.timeSec}:${msg.metaData?.content.orEmpty()}"
-            }
-
-        for (msg in existing) {
-            if (msg.id.startsWith("local_")) {
-                val matchedServer =
-                    if (msg.msgType == PRIVATE_MSG_TYPE_IMAGE) {
-                        val localUrl = msg.metaData?.url.orEmpty()
-                        realSelfIncomingImages.any { serverImg ->
-                            val sameUrl =
-                                localUrl.isNotBlank() &&
-                                    (serverImg.metaData?.url == localUrl || serverImg.metaData?.picUrl == localUrl)
-                            val isNewlyConfirmed = serverImg.id.isBlank() || serverImg.id !in existingRealIds
-                            sameUrl || (isNewlyConfirmed && abs(serverImg.timeSec - msg.timeSec) <= 30L)
-                        }
-                    } else {
-                        val localText =
-                            msg.metaData
-                                ?.content
-                                ?.trim()
-                                .orEmpty()
-                        realSelfIncomingTexts.any { (serverText, serverSec) ->
-                            serverText == localText && abs(serverSec - msg.timeSec) <= 30L
-                        }
-                    }
-                if (matchedServer) continue
-            }
-            byKey[keyOf(msg)] = msg
-        }
-        for (msg in incoming) {
-            byKey[keyOf(msg)] = msg
-        }
-        return byKey.values.sortedWith(compareBy<PrivateMessageItem> { it.timeSec }.thenBy { it.sequence })
-    }
+    fun loadMoreChatHistory() = chatController.loadMoreChatHistory()
 
     private fun scheduleBackgroundSongSwitchEvent(songName: String) {
         val cleanName = songName.trim()
@@ -1702,33 +1242,15 @@ object ListenTogetherManager {
     }
 
     private fun stopChatPolling() {
-        chatPollJob?.cancel()
-        chatPollJob = null
+        chatController.updatePartner(null)
         backgroundSongToastJob?.cancel()
         backgroundSongToastJob = null
-        activeChatPartnerEncUin = ""
     }
 
     private fun resetChatState() {
-        stopChatPolling()
-        isChatSheetVisible = false
-        _chatPartner.value = null
-        _chatSessionId.value = ""
-        _chatMessages.value = emptyList()
-        _chatHasMore.value = false
-        _isChatLoadingMore.value = false
-        _isChatSending.value = false
-        _chatUnreadCount.value = 0
-        _latestPartnerMessage.value = null
-        scope.launch(Dispatchers.IO) {
-            chatMutex.withLock {
-                if (activeChatPartnerEncUin.isBlank()) {
-                    hasChatBaseline = false
-                    lastSeenPartnerMarker = 0L
-                    seenPartnerMessageIds.clear()
-                }
-            }
-        }
+        backgroundSongToastJob?.cancel()
+        backgroundSongToastJob = null
+        chatController.reset()
     }
 
     /**

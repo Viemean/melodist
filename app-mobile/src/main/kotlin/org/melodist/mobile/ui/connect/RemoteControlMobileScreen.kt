@@ -130,7 +130,7 @@ fun RemoteControlMobileScreen(contentPadding: PaddingValues = PaddingValues(0.dp
                         val probed =
                             withContext<List<QualityOption>>(Dispatchers.IO) {
                                 org.melodist.api
-                                    .MusicApiService()
+                                    .MusicApiService.shared
                                     .probeSongQualities(curTvSong.songMid, curTvSong.mediaMid)
                             }
                         tvProbedQualityOptions = probed

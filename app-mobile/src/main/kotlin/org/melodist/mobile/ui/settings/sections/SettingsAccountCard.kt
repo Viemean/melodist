@@ -322,7 +322,7 @@ fun SettingsAccountCard(
             dismissButton = {
                 TextButton(onClick = {
                     scope.launch {
-                        val ok = MusicApiService().refreshCurrentUserProfile()
+                        val ok = MusicApiService.shared.refreshCurrentUserProfile()
                         Toast
                             .makeText(
                                 context,

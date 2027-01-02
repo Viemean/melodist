@@ -69,7 +69,7 @@ fun SongArtistAlbumDialog(
 
     LaunchedEffect(song.songMid, song.mvVid) {
         if (!song.isLocal && !song.isWebDav && resolvedMvVid.isBlank() && song.songMid.isNotBlank()) {
-            val fetched = withContext(Dispatchers.IO) { MusicApiService().resolveSongMvVid(song.songMid) }
+            val fetched = withContext(Dispatchers.IO) { MusicApiService.shared.resolveSongMvVid(song.songMid) }
             if (fetched.isNotBlank()) {
                 resolvedMvVid = fetched
             }
@@ -250,7 +250,7 @@ private fun ArtistActionCard(
         if (resolvedMid.isBlank() && artist.name.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 try {
-                    val searchResult = MusicApiService().search(artist.name, page = 1, pageSize = 5)
+                    val searchResult = MusicApiService.shared.search(artist.name, page = 1, pageSize = 5)
                     val matchedSong =
                         searchResult.firstOrNull { s ->
                             s.singerList.any { it.name.equals(artist.name, ignoreCase = true) }

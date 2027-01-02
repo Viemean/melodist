@@ -24,7 +24,7 @@ object FavoriteArtistsManager {
     private const val KEY_ACCOUNT_UIN = "favorite_artists_uin"
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var appContext: Context? = null
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     private val _followedArtistMids = MutableStateFlow<Set<String>>(emptySet())
     val followedArtistMids: StateFlow<Set<String>> = _followedArtistMids.asStateFlow()

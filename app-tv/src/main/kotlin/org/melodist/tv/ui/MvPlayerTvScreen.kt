@@ -123,7 +123,7 @@ fun MvPlayerTvScreen(
     val context = LocalContext.current
     val currentOnBack by rememberUpdatedState(onBack)
     val lifecycleOwner = LocalLifecycleOwner.current
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     remember(context) {
         MvSettingsManager.init(context)
@@ -855,9 +855,6 @@ fun MvPlayerTvScreen(
     }
 }
 
-private fun formatTvMvTime(ms: Long): String {
-    val totalSeconds = (ms / 1000L).coerceAtLeast(0L)
-    val minutes = totalSeconds / 60L
-    val seconds = totalSeconds % 60L
-    return String.format(Locale.US, "%02d:%02d", minutes, seconds)
-}
+private fun formatTvMvTime(ms: Long): String =
+    org.melodist.model.AudioQualityFormatter
+        .formatDurationPaddedMs(ms)

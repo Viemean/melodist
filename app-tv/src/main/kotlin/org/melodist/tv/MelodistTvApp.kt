@@ -23,45 +23,52 @@ import java.util.concurrent.TimeUnit
 class MelodistTvApp :
     Application(),
     SingletonImageLoader.Factory {
+    val corePlatformHooks: org.melodist.playback.CorePlatformHooks by lazy {
+        org.melodist.playback.CorePlatformHooks(
+            apiLogger = { priority, tag, message, throwable ->
+                if (throwable != null) {
+                    android.util.Log.println(priority, tag, "$message\n${android.util.Log.getStackTraceString(throwable)}")
+                } else {
+                    android.util.Log.println(priority, tag, message)
+                }
+            },
+            onTrimMemory = { level ->
+                org.melodist.data.cache.MemoryCacheRegistry
+                    .trimMemory(level)
+                TclBeidouBridge.clearCachedArt()
+                try {
+                    SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
+                } catch (e: Exception) {
+                    Log.w("MelodistTvApp", "Operation failed", e)
+                }
+            },
+            onClearImageCache = {
+                try {
+                    SingletonImageLoader.get(this@MelodistTvApp).diskCache?.clear()
+                    SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
+                    true
+                } catch (_: Exception) {
+                    false
+                }
+            },
+            isGuessRecommendPlaying = { org.melodist.playback.PlaybackManager.isRadioMode.value },
+            scrobbleClientInfo =
+                org.melodist.model.ScrobbleClientInfo(
+                    mediaPlayer = "Melodist",
+                    submissionClient = "Melodist TV",
+                ),
+            appVersion = BuildConfig.VERSION_NAME,
+        )
+    }
+
     override fun onCreate() {
         super.onCreate()
-        org.melodist.api.ApiLogger.logger = { priority, tag, message, throwable ->
-            if (throwable != null) {
-                android.util.Log.println(priority, tag, "$message\n${android.util.Log.getStackTraceString(throwable)}")
-            } else {
-                android.util.Log.println(priority, tag, message)
-            }
-        }
-        org.melodist.data.AppLifecycleManager
-            .init(this)
-        org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->
-            org.melodist.data.cache.MemoryCacheRegistry
-                .trimMemory(level)
-            TclBeidouBridge.clearCachedArt()
-            try {
-                SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
-            } catch (e: Exception) {
-                Log.w("MelodistTvApp", "Operation failed", e)
-            }
-        }
-        org.melodist.data.AppSettingsManager
-            .init(this)
-        org.melodist.data.LyricCacheManager
-            .init(this)
-        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
-            org.melodist.playback.AudioQualityAuditor
-                .cleanOrphanProbeFiles(this@MelodistTvApp)
-        }
+        org.melodist.playback.CoreBootstrap.initProcess(
+            context = this,
+            hooks = corePlatformHooks,
+            deferEngineInit = true,
+        )
         TclBeidouBridge.init()
-        org.melodist.data.AppSettingsManager.imageCacheClearAction = {
-            try {
-                SingletonImageLoader.get(this@MelodistTvApp).diskCache?.clear()
-                SingletonImageLoader.get(this@MelodistTvApp).memoryCache?.clear()
-                true
-            } catch (_: Exception) {
-                false
-            }
-        }
     }
 
     override fun newImageLoader(context: PlatformContext): ImageLoader {

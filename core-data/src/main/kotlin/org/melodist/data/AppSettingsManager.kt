@@ -180,9 +180,6 @@ data class AppSettings(
     val tvRemoteMaxVolumePercent: Int = 50,
     val enableBackgroundMessageNotification: Boolean = true,
 ) {
-    // 向后兼容旧字段引用
-    val enableAtmosPassthrough: Boolean get() = enableAudioPassthrough
-
     val effectiveLyricTitleSp: Int
         get() =
             if (lyricFontSize == LyricFontSize.Custom) {
@@ -253,7 +250,6 @@ object AppSettingsManager {
     private val _cacheUsage = MutableStateFlow(CacheUsageDetail())
     val cacheUsage: StateFlow<CacheUsageDetail> = _cacheUsage.asStateFlow()
 
-    var onAudioPassthroughChangedListener: ((Boolean) -> Unit)? = null
     var onUsbBitPerfectChangedListener: ((Boolean) -> Unit)? = null
     var onUsbVolumeControlChangedListener: ((Boolean) -> Unit)? = null
 
@@ -448,7 +444,6 @@ object AppSettingsManager {
     fun setEnableAudioPassthrough(enable: Boolean) {
         _settings.update { it.copy(enableAudioPassthrough = enable) }
         prefs?.edit()?.putBoolean(KEY_AUDIO_PASSTHROUGH, enable)?.apply()
-        onAudioPassthroughChangedListener?.invoke(enable)
     }
 
     fun updateAudioPassthrough(enable: Boolean) = setEnableAudioPassthrough(enable)

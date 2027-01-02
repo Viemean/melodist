@@ -284,7 +284,7 @@ fun LoginMobileDialog(
                                             QrStatus.Success -> {
                                                 statusText = "登录成功"
                                                 try {
-                                                    MusicApiService().refreshCurrentUserProfile()
+                                                    MusicApiService.shared.refreshCurrentUserProfile()
                                                 } catch (e: Exception) {
                                                     ApiLogger.w("LoginMobileDialog", "Failed to refresh user profile after official app login", e)
                                                 }
@@ -549,7 +549,7 @@ private fun PhoneLoginSection(
                     when (val result = loginService.loginWithPhoneAuthCode(trimmedPhone, trimmedCode)) {
                         PhoneLoginResult.Success -> {
                             try {
-                                MusicApiService().refreshCurrentUserProfile()
+                                MusicApiService.shared.refreshCurrentUserProfile()
                             } catch (e: Exception) {
                                 ApiLogger.w("LoginMobileDialog", "Failed to refresh user profile after phone login", e)
                             }

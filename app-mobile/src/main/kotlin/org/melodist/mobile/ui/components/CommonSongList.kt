@@ -101,7 +101,7 @@ fun CommonSongList(
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val rawCurrentSong by PlaybackManager.currentSong.collectAsState()
     val rawIsPlaying by PlaybackManager.isPlaying.collectAsState()

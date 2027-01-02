@@ -308,7 +308,7 @@ object DownloadManager {
             return
         }
 
-        val apiService = MusicApiService()
+        val apiService = MusicApiService.shared
         val song = task.song
         val preferredTier = task.tier
         var activeTempFile: File? = null

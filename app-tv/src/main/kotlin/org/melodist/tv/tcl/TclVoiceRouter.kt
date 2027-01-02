@@ -182,7 +182,7 @@ object TclVoiceRouter {
                 openMvJob =
                     scope.launch(Dispatchers.IO) {
                         try {
-                            val vid = song.mvVid.ifBlank { MusicApiService().resolveSongMvVid(song.songMid) }
+                            val vid = song.mvVid.ifBlank { MusicApiService.shared.resolveSongMvVid(song.songMid) }
                             withContext(Dispatchers.Main) {
                                 if (vid.isNotBlank()) {
                                     _mvEvents.trySend(
@@ -279,7 +279,7 @@ object TclVoiceRouter {
         voiceSearchJob =
             scope.launch(Dispatchers.IO) {
                 try {
-                    val api = MusicApiService()
+                    val api = MusicApiService.shared
                     val directSongs =
                         if (!directTargets.isEmpty) {
                             resolveDirectSongs(api, directTargets)

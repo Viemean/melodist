@@ -76,7 +76,7 @@ fun FavoriteAlbumsScreen(
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
     val isLoading by UserLibraryCacheManager.isLoadingFlow.collectAsState()
     val albums = libraryData.favoriteAlbums

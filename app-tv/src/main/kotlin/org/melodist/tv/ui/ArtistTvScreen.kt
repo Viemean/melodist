@@ -93,7 +93,7 @@ fun ArtistTvScreen(
     var mvsLoaded by remember(artistMid) { mutableStateOf(false) }
 
     val mvNavigator = LocalTvMvNavigator.current
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     var selectedSongForDialog by remember { mutableStateOf<Song?>(null) }
 
@@ -1103,7 +1103,10 @@ private fun ArtistMvGridItem(
                             add("${formatTvMvPlayCount(mv.playCount)}次播放")
                         }
                         if (mv.publishTimeSeconds > 0L) {
-                            add(SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(mv.publishTimeSeconds * 1000L)))
+                            add(
+                                org.melodist.model.AudioQualityFormatter
+                                    .formatDateTime(mv.publishTimeSeconds * 1000L, "yyyy-MM-dd"),
+                            )
                         }
                     }.joinToString(" · ")
                 if (meta.isNotBlank()) {
@@ -1121,8 +1124,5 @@ private fun ArtistMvGridItem(
 }
 
 private fun formatTvMvPlayCount(count: Long): String =
-    when {
-        count >= 100_000_000L -> String.format(Locale.US, "%.1f亿", count / 100_000_000.0)
-        count >= 10_000L -> String.format(Locale.US, "%.1f万", count / 10_000.0)
-        else -> count.toString()
-    }
+    org.melodist.model.AudioQualityFormatter
+        .formatChineseCount(count)

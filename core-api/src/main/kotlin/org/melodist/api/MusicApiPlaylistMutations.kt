@@ -9,9 +9,6 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.Playlist
 import org.melodist.model.Song
-import java.security.MessageDigest
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 // 歌单与收藏写操作扩展（创建、删除、重命名、隐私设置、增删歌曲及收藏）
 
@@ -313,7 +310,7 @@ private suspend fun MusicApiService.uploadPlaylistCoverInternal(
         ensureMusicKeySafe()
 
         val safeName = if (fileName.contains('.')) fileName else "$fileName.jpg"
-        val fileSha1 = sha1Hex(imageBytes)
+        val fileSha1 = CosV5Signer.sha1Hex(imageBytes)
         val comm = MusicApiService.buildAppCommJson()
         val initPayload =
             """
@@ -399,14 +396,13 @@ private suspend fun MusicApiService.uploadPlaylistCoverInternal(
                         }
                 val uriPath = "/$encodedSegments"
                 val authorization =
-                    buildCosV5Authorization(
-                        httpMethod = "put",
-                        uriPath = uriPath,
-                        host = host,
+                    CosV5Signer.buildAuthorization(
                         secretId = secretId,
                         secretKey = secretKey,
-                        startTime = startTime,
-                        expiredTime = expiredTime,
+                        keyTime = "$startTime;$expiredTime",
+                        method = "put",
+                        canonicalUri = uriPath,
+                        host = host,
                     )
                 val mimeType =
                     when (safeName.substringAfterLast('.', "").lowercase()) {
@@ -496,45 +492,6 @@ private suspend fun MusicApiService.uploadPlaylistCoverInternal(
             Result.failure(e)
         }
     }
-
-internal fun buildCosV5Authorization(
-    httpMethod: String,
-    uriPath: String,
-    host: String,
-    secretId: String,
-    secretKey: String,
-    startTime: Long,
-    expiredTime: Long,
-): String {
-    val keyTime = "$startTime;$expiredTime"
-    val signKey = hmacSha1Hex(secretKey, keyTime)
-    val normalizedPath = if (uriPath.startsWith("/")) uriPath else "/$uriPath"
-    val httpString = "${httpMethod.lowercase()}\n$normalizedPath\n\nhost=${host.lowercase()}\n"
-    val sha1HttpString = sha1Hex(httpString.toByteArray(Charsets.UTF_8))
-    val stringToSign = "sha1\n$keyTime\n$sha1HttpString\n"
-    val signature = hmacSha1Hex(signKey, stringToSign)
-    return "q-sign-algorithm=sha1" +
-        "&q-ak=$secretId" +
-        "&q-sign-time=$keyTime" +
-        "&q-key-time=$keyTime" +
-        "&q-header-list=host" +
-        "&q-url-param-list=" +
-        "&q-signature=$signature"
-}
-
-private fun sha1Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-1").digest(bytes)
-    return digest.joinToString("") { "%02x".format(it) }
-}
-
-private fun hmacSha1Hex(
-    key: String,
-    data: String,
-): String {
-    val mac = Mac.getInstance("HmacSHA1")
-    mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA1"))
-    return mac.doFinal(data.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
-}
 
 suspend fun MusicApiService.renamePlaylist(
     playlist: Playlist,

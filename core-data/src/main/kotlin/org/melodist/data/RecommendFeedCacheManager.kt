@@ -88,35 +88,27 @@ object RecommendFeedCacheManager {
     private fun startObserverAndLoop() {
         if (!isUserObserverStarted) {
             isUserObserverStarted = true
-            scope.launch {
-                var lastUin: String? = null
-                UserSession.profileFlow.collect { profile ->
-                    val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
-                    if (lastUin == null) {
-                        lastUin = currentUin
-                        if (currentUin.isNotBlank()) {
-                            diskLoadJob?.join()
-                            refresh(MusicApiService(), forceRefresh = _shelvesFlow.value.isEmpty())
-                        }
-                        return@collect
+            AccountSessionObserver.observeAccountChanges(
+                scope = scope,
+                onInitialLoggedIn = {
+                    diskLoadJob?.join()
+                    refresh(MusicApiService.shared, forceRefresh = _shelvesFlow.value.isEmpty())
+                },
+                onAccountChanged = { currentUin ->
+                    _shelvesFlow.value = emptyList()
+                    lastFetchTimestamp = 0L
+                    cacheFile?.delete()
+                    if (currentUin.isNotBlank()) {
+                        refresh(MusicApiService.shared, forceRefresh = true)
                     }
-                    if (currentUin != lastUin) {
-                        lastUin = currentUin
-                        _shelvesFlow.value = emptyList()
-                        lastFetchTimestamp = 0L
-                        cacheFile?.delete()
-                        if (currentUin.isNotBlank()) {
-                            refresh(MusicApiService(), forceRefresh = true)
-                        }
-                    }
-                }
-            }
+                },
+            )
         }
 
         if (loopJob?.isActive != true) {
             loopJob =
                 scope.launch {
-                    val apiService = MusicApiService()
+                    val apiService = MusicApiService.shared
                     diskLoadJob?.join()
                     while (isActive) {
                         AppLifecycleManager.awaitForeground()
@@ -137,7 +129,7 @@ object RecommendFeedCacheManager {
     }
 
     suspend fun refresh(
-        apiService: MusicApiService = MusicApiService(),
+        apiService: MusicApiService = MusicApiService.shared,
         forceRefresh: Boolean = false,
     ) {
         if (!UserSession.isLoggedIn) {

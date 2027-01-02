@@ -402,7 +402,7 @@ fun MainNavigationScreen(
                 QqMusicLinkNavigator.openLink(
                     rawInput = invite.shareUrl,
                     context = context,
-                    apiService = MusicApiService(),
+                    apiService = MusicApiService.shared,
                     callbacks = QqMusicLinkCallbacks(),
                 )
             }
@@ -422,7 +422,7 @@ fun MainNavigationScreen(
                     QqMusicLinkNavigator.openLink(
                         rawInput = invite.shareUrl,
                         context = context,
-                        apiService = MusicApiService(),
+                        apiService = MusicApiService.shared,
                         callbacks = QqMusicLinkCallbacks(onOpenPlayer = { isFullPlayerExpanded = true }),
                     )
                 }
@@ -490,7 +490,7 @@ fun MainNavigationScreen(
                             .ifEmpty {
                                 withContext(Dispatchers.IO) {
                                     org.melodist.data.UserLibraryCacheManager
-                                        .loadFavoriteSongs(MusicApiService(), forceRefresh = false)
+                                        .loadFavoriteSongs(MusicApiService.shared, forceRefresh = false)
                                 }
                             }
                     if (favSongs.isNotEmpty()) {
@@ -551,7 +551,7 @@ fun MainNavigationScreen(
         if (isLoggedIn) {
             withContext(Dispatchers.IO) {
                 try {
-                    MusicApiService().refreshCurrentUserProfile()
+                    MusicApiService.shared.refreshCurrentUserProfile()
                 } catch (e: Exception) {
                     if (e is CancellationException) throw e
                     Log.w("HomeFilter", "Operation failed", e)

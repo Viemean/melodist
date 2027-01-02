@@ -102,7 +102,7 @@ object PlaybackManager {
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val statePersistenceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
     private var appContext: Context? = null
 
     private val exoPlayer: ExoPlayer? get() = playerPipeline.player
@@ -180,18 +180,15 @@ object PlaybackManager {
             isVipFilterEnabledProvider = { isVipPlaybackRestricted() },
         )
 
-    private var pendingTrialSongMid: String? = null
-    private var pendingTrialTime: Long = 0L
-    private var lastNotifiedTrialSongMid: String? = null
-
-    private fun isVipPlaybackRestricted(): Boolean {
-        val tier = PlaybackCredentialsManager.getEffectiveVipTier()
-        return if (ListenTogetherManager.isInRoom) {
-            !tier.isFormalVip || !ListenTogetherManager.isBothVip.value
-        } else {
-            !tier.canPlayVipFull
-        }
+    private val trialGuard: PlaybackTrialGuard by lazy {
+        PlaybackTrialGuard(
+            policyCoordinator = policyCoordinator,
+            currentSongProvider = { _currentSong.value },
+            notifyUser = { notifyUser(it) },
+        )
     }
+
+    private fun isVipPlaybackRestricted(): Boolean = trialGuard.isVipPlaybackRestricted()
 
     init {
         scope.launch {
@@ -203,52 +200,11 @@ object PlaybackManager {
         }
     }
 
-    fun resetListenTogetherTrialState() {
-        pendingTrialSongMid = null
-        pendingTrialTime = 0L
-        lastNotifiedTrialSongMid = null
-    }
+    fun resetListenTogetherTrialState() = trialGuard.reset()
 
-    private fun checkListenTogetherTrialClick(song: Song): Boolean {
-        val now = System.currentTimeMillis()
-        return if (pendingTrialSongMid == song.songMid && (now - pendingTrialTime) < 3000L) {
-            pendingTrialSongMid = null
-            pendingTrialTime = 0L
-            true
-        } else {
-            pendingTrialSongMid = song.songMid
-            pendingTrialTime = now
-            val hint =
-                if (ListenTogetherManager.isInRoom) {
-                    "VIP 歌曲需双方开通会员，再次点击可试听"
-                } else {
-                    "VIP 歌曲需开通会员，再次点击可试听"
-                }
-            notifyUser(hint)
-            false
-        }
-    }
+    private fun checkListenTogetherTrialClick(song: Song): Boolean = trialGuard.checkTrialClick(song)
 
-    fun checkAndNotifyListenTogetherTrial(song: Song?) {
-        val target = song ?: _currentSong.value ?: return
-        if (policyCoordinator.isTrialActive(target)) {
-            if (lastNotifiedTrialSongMid != target.songMid) {
-                lastNotifiedTrialSongMid = target.songMid
-                val hint =
-                    if (ListenTogetherManager.isInRoom) {
-                        val isSelfVip = PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
-                        if (isSelfVip) {
-                            "对方不是 VIP，正在播放试听片段"
-                        } else {
-                            "您不是 VIP，正在播放试听片段"
-                        }
-                    } else {
-                        "正在播放试听片段"
-                    }
-                notifyUser(hint)
-            }
-        }
-    }
+    fun checkAndNotifyListenTogetherTrial(song: Song?) = trialGuard.checkAndNotifyTrial(song)
 
     val playlist: StateFlow<List<Song>> = queueManager.playlist
     val currentIndex: StateFlow<Int> = queueManager.currentIndex
@@ -1360,7 +1316,7 @@ object PlaybackManager {
             }
             checkAndNotifyListenTogetherTrial(song)
         } else {
-            lastNotifiedTrialSongMid = null
+            trialGuard.clearLastNotified()
         }
 
         stopSilentKeepAlive()
@@ -1825,7 +1781,7 @@ object PlaybackManager {
         _lyrics.value = emptyList()
         _currentPositionMs.value = seekToMs
         if (song.isWebDav || song.songMid.startsWith("webdav_")) {
-            prefetchAdjacentWebDavCovers()
+            prefetchAdjacentCoversAndMetadata()
         }
 
         val player = exoPlayer ?: return
@@ -1893,59 +1849,18 @@ object PlaybackManager {
         playbackEventListeners.forEach { it.onSeekTo(positionMs) }
     }
 
-    private var qqListeningStatusObserverJob: Job? = null
-
-    private fun startQqListeningStatusObserver() {
-        if (qqListeningStatusObserverJob?.isActive == true) return
-        qqListeningStatusObserverJob =
-            scope.launch {
-                var prevEnabled = ScrobbleManager.state.value.qqListeningStatusEnabled
-                var lastReportedMid: String? = null
-                var lastReportedPlaying: Boolean? = null
-                combine(
-                    _currentSong,
-                    _isPlaying,
-                    ScrobbleManager.state.map { it.qqListeningStatusEnabled }.distinctUntilChanged(),
-                ) { song, isPlaying, enabled ->
-                    Triple(song, isPlaying, enabled)
-                }.collect { (song, isPlaying, enabled) ->
-                    if (!enabled) {
-                        if (prevEnabled && song != null && lastReportedPlaying == true) {
-                            analyticsReporter.reportQqListeningStatus(
-                                song = song,
-                                pauseFlag = true,
-                                positionMs = _currentPositionMs.value,
-                                durationMs = _durationMs.value,
-                                forceWhenDisabled = true,
-                            )
-                        }
-                        prevEnabled = false
-                        lastReportedMid = null
-                        lastReportedPlaying = null
-                        return@collect
-                    }
-                    prevEnabled = true
-                    if (song == null) {
-                        lastReportedMid = null
-                        lastReportedPlaying = null
-                        return@collect
-                    }
-                    if (song.songMid != lastReportedMid || isPlaying != lastReportedPlaying) {
-                        val wasPlaying = lastReportedPlaying == true
-                        lastReportedMid = song.songMid
-                        lastReportedPlaying = isPlaying
-                        if (isPlaying || wasPlaying) {
-                            analyticsReporter.reportQqListeningStatus(
-                                song = song,
-                                pauseFlag = !isPlaying,
-                                positionMs = _currentPositionMs.value,
-                                durationMs = _durationMs.value,
-                            )
-                        }
-                    }
-                }
-            }
+    private val qqListeningStatusObserver: QqListeningStatusObserver by lazy {
+        QqListeningStatusObserver(
+            scope = scope,
+            currentSongFlow = _currentSong,
+            isPlayingFlow = _isPlaying,
+            positionMsProvider = { _currentPositionMs.value },
+            durationMsProvider = { _durationMs.value },
+            analyticsReporter = analyticsReporter,
+        )
     }
+
+    private fun startQqListeningStatusObserver() = qqListeningStatusObserver.start()
 
     /**
      * 同步远端设备推送的实时播放状态（曲目、播放状态、进度、时长与队列拓扑）。
@@ -2341,7 +2256,7 @@ object PlaybackManager {
             return
         }
         queueManager.cycleLoopMode()
-        prefetchAdjacentWebDavCovers()
+        prefetchAdjacentCoversAndMetadata()
     }
 
     /**
@@ -2354,15 +2269,13 @@ object PlaybackManager {
             return
         }
         queueManager.setLoopMode(mode)
-        prefetchAdjacentWebDavCovers()
+        prefetchAdjacentCoversAndMetadata()
     }
 
     /**
      * 后台预加载相邻曲目的原始封面图与歌曲信息。
      */
     fun prefetchAdjacentCoversAndMetadata() = preloadCoordinator.prefetchAdjacentCoversAndMetadata()
-
-    fun prefetchAdjacentWebDavCovers() = preloadCoordinator.prefetchAdjacentCoversAndMetadata()
 
     private fun handleSongEnded() {
         if (remoteStateHolder.isRemoteActive.value) {

@@ -112,7 +112,7 @@ object DirectMessageNotifier {
     private const val NOTIFICATION_ID_BASE = 41000
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
     private val knownMarkers = ConcurrentHashMap<String, Long>()
     private val markerClaimLock = Any()
 

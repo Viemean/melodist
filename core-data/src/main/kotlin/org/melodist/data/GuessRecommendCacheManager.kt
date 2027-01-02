@@ -94,30 +94,23 @@ object GuessRecommendCacheManager {
     private fun startObserverAndLoop() {
         if (!isUserObserverStarted) {
             isUserObserverStarted = true
-            scope.launch {
-                var lastUin: String? = null
-                UserSession.profileFlow.collect { profile ->
-                    val currentUin = if (UserSession.isLoggedIn) profile.uin else ""
-                    if (lastUin == null) {
-                        lastUin = currentUin
-                        return@collect
-                    }
-                    if (currentUin != lastUin) {
-                        lastUin = currentUin
-                        _songsFlow.value = emptyList()
-                        lastBatchSongIds = emptySet()
-                        lastRefreshTimestamp = 0L
-                        cacheFile?.delete()
-                        refresh(MusicApiService(), forceRefresh = true)
-                    }
-                }
-            }
+            AccountSessionObserver.observeAccountChanges(
+                scope = scope,
+                onInitialLoggedIn = {},
+                onAccountChanged = {
+                    _songsFlow.value = emptyList()
+                    lastBatchSongIds = emptySet()
+                    lastRefreshTimestamp = 0L
+                    cacheFile?.delete()
+                    refresh(MusicApiService.shared, forceRefresh = true)
+                },
+            )
         }
 
         if (loopJob?.isActive != true) {
             loopJob =
                 scope.launch {
-                    val apiService = MusicApiService()
+                    val apiService = MusicApiService.shared
                     diskLoadJob?.join()
                     while (isActive) {
                         AppLifecycleManager.awaitForeground()
@@ -141,7 +134,7 @@ object GuessRecommendCacheManager {
      * 红心与历史充足时按配比采样种子，并用最近播放前 30 首做短期冷却排除；若过滤后为空则回退放开冷却。
      */
     suspend fun fetchRecommendBatch(
-        apiService: MusicApiService = MusicApiService(),
+        apiService: MusicApiService = MusicApiService.shared,
         count: Int = TARGET_BATCH_SIZE,
         maxSeeds: Int = 6,
         favQuota: Int = 4,
@@ -297,7 +290,7 @@ object GuessRecommendCacheManager {
     }
 
     suspend fun refresh(
-        apiService: MusicApiService = MusicApiService(),
+        apiService: MusicApiService = MusicApiService.shared,
         forceRefresh: Boolean = false,
     ) {
         if (!forceRefresh) {

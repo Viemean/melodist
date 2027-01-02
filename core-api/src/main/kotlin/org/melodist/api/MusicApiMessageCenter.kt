@@ -8,11 +8,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.*
-import java.net.URLEncoder
-import java.security.MessageDigest
 import java.util.UUID
-import javax.crypto.Mac
-import javax.crypto.spec.SecretKeySpec
 
 private const val TAG_MESSAGE_CENTER = "MusicApiMessageCenter"
 
@@ -212,7 +208,7 @@ suspend fun MusicApiService.uploadPrivateMessageImage(
                 .trim()
                 .ifBlank { "pm_${System.currentTimeMillis()}.jpg" }
                 .let { if (it.contains('.')) it else "$it.jpg" }
-        val fileSha1 = sha1Hex(bytes)
+        val fileSha1 = CosV5Signer.sha1Hex(bytes)
 
         val initParam =
             buildJsonObject {
@@ -331,7 +327,7 @@ suspend fun MusicApiService.uploadPrivateMessageImage(
 
                 val host = "$bucketName.cos.$region.myqcloud.com"
                 val authorization =
-                    buildCosV5Authorization(
+                    CosV5Signer.buildAuthorization(
                         secretId = secretId,
                         secretKey = secretKey,
                         keyTime = keyTime,
@@ -469,61 +465,6 @@ suspend fun MusicApiService.sendPrivateImageMessage(
             )
         if (sent) cosUrl else null
     }
-
-private fun buildCosV5Authorization(
-    secretId: String,
-    secretKey: String,
-    keyTime: String,
-    method: String,
-    canonicalUri: String,
-    host: String,
-    securityToken: String,
-): String {
-    val signKey = hmacSha1Hex(secretKey, keyTime)
-    val headers =
-        buildList {
-            add("host" to cosUrlEncode(host))
-            if (securityToken.isNotBlank()) {
-                add("x-cos-security-token" to cosUrlEncode(securityToken))
-            }
-        }.sortedBy { it.first }
-    val headerList = headers.joinToString(";") { it.first }
-    val httpHeaders = headers.joinToString("&") { "${it.first}=${it.second}" }
-    val httpString = "${method.lowercase()}\n$canonicalUri\n\n$httpHeaders\n"
-    val stringToSign = "sha1\n$keyTime\n${sha1Hex(httpString.toByteArray(Charsets.UTF_8))}\n"
-    val signature = hmacSha1Hex(signKey, stringToSign)
-    return "q-sign-algorithm=sha1" +
-        "&q-ak=$secretId" +
-        "&q-sign-time=$keyTime" +
-        "&q-key-time=$keyTime" +
-        "&q-header-list=$headerList" +
-        "&q-url-param-list=" +
-        "&q-signature=$signature"
-}
-
-private fun cosUrlEncode(value: String): String =
-    URLEncoder
-        .encode(value, "UTF-8")
-        .replace("+", "%20")
-        .replace("*", "%2A")
-        .replace("%7E", "~")
-
-private fun sha1Hex(data: ByteArray): String =
-    MessageDigest
-        .getInstance("SHA-1")
-        .digest(data)
-        .joinToString("") { "%02x".format(it) }
-
-private fun hmacSha1Hex(
-    key: String,
-    data: String,
-): String {
-    val mac = Mac.getInstance("HmacSHA1")
-    mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA1"))
-    return mac
-        .doFinal(data.toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it) }
-}
 
 /**
  * 一键已读全部私信与通知消息。
@@ -847,48 +788,6 @@ private suspend fun MusicApiService.fetchMsgCenterReadList(
         nextLegacyOffset = data["NextLegacyOffset"].asJsonPrimitiveOrNull?.intOrNull ?: 0,
         hint = data["Hint"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty(),
     )
-}
-
-private suspend fun MusicApiService.executeAppCgi(
-    module: String,
-    method: String,
-    param: JsonObject,
-): JsonObject? = executeAppCgiWithCode(module, method, param).second
-
-private suspend fun MusicApiService.executeAppCgiWithCode(
-    module: String,
-    method: String,
-    param: JsonObject,
-): Pair<Int, JsonObject?> {
-    val commJson = Json.parseToJsonElement(MusicApiService.buildAppCommJson()).jsonObject
-    val payload =
-        buildJsonObject {
-            put("comm", commJson)
-            put(
-                "req",
-                buildJsonObject {
-                    put("module", module)
-                    put("method", method)
-                    put("param", param)
-                },
-            )
-        }.toString()
-
-    return try {
-        val responseStr = postAppGateway(payload)
-        val root = Json.parseToJsonElement(responseStr).asJsonObjectOrNull ?: return -1 to null
-        val reqObj = root["req"].asJsonObjectOrNull ?: return -1 to null
-        val code = reqObj["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1
-        if (code != 0) {
-            ApiLogger.w(TAG_MESSAGE_CENTER, "$module.$method returned code=$code")
-            return code to null
-        }
-        0 to reqObj["data"].asJsonObjectOrNull
-    } catch (e: Exception) {
-        if (e is CancellationException) throw e
-        ApiLogger.w(TAG_MESSAGE_CENTER, "$module.$method failed", e)
-        -1 to null
-    }
 }
 
 private fun parseMessageUser(obj: JsonObject?): MessageUser? {

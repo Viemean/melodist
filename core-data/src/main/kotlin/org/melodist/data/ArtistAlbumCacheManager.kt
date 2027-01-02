@@ -84,7 +84,7 @@ object ArtistAlbumCacheManager {
     internal val artistAlbumsCache = TimedLruCache<String, Pair<List<Album>, Int>>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
     internal val artistTabAlbumsCache = TimedLruCache<String, ArtistAlbumPageResult>(DEFAULT_MAX_SIZE, DEFAULT_TTL_MILLIS) { timeProvider() }
 
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     init {
         MemoryCacheRegistry.register("ArtistAlbumCacheManager", onClear = { clearCache() })

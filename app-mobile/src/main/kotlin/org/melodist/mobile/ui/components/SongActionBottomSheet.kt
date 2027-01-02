@@ -178,7 +178,7 @@ fun SongActionBottomSheet(
 
     LaunchedEffect(song.songMid, song.mvVid) {
         if (!song.isLocal && !song.isWebDav && resolvedMvVid.isBlank() && song.songMid.isNotBlank()) {
-            val fetched = withContext(Dispatchers.IO) { MusicApiService().resolveSongMvVid(song.songMid) }
+            val fetched = withContext(Dispatchers.IO) { MusicApiService.shared.resolveSongMvVid(song.songMid) }
             if (fetched.isNotBlank()) {
                 resolvedMvVid = fetched
             }
@@ -202,7 +202,7 @@ fun SongActionBottomSheet(
             try {
                 val probed =
                     withContext(Dispatchers.IO) {
-                        val api = MusicApiService()
+                        val api = MusicApiService.shared
                         api.probeSongQualities(
                             songMid = song.songMid,
                             mediaMid = song.effectiveMediaMid,

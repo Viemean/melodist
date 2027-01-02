@@ -82,7 +82,7 @@ fun TakeoverGestureCoverCarousel(
         val prevNeedPrefetch = prevSong != null && (prevSong.isWebDav || prevSong.songMid.startsWith("webdav_")) && prevSong.coverUrl.isBlank()
         val nextNeedPrefetch = nextSong != null && (nextSong.isWebDav || nextSong.songMid.startsWith("webdav_")) && nextSong.coverUrl.isBlank()
         if (prevNeedPrefetch || nextNeedPrefetch) {
-            PlaybackManager.prefetchAdjacentWebDavCovers()
+            PlaybackManager.prefetchAdjacentCoversAndMetadata()
         }
 
         val imageLoader = SingletonImageLoader.get(context)

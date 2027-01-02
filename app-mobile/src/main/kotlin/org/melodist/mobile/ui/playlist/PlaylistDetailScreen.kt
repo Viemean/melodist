@@ -97,7 +97,7 @@ fun PlaylistDetailScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val libraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
     val isFavorite =

@@ -38,7 +38,7 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 class McpPlaybackHandlerImpl : McpPlaybackHandler {
-    private val apiService: MusicApiService by lazy { MusicApiService() }
+    private val apiService: MusicApiService by lazy { MusicApiService.shared }
 
     private suspend fun resolveSong(idOrQuery: String): Song? {
         val existing =

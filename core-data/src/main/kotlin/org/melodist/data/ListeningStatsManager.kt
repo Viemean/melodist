@@ -52,7 +52,7 @@ data class LocalPlaybackDelta(
  * 用户听歌数据报告与足迹统计缓存管理器。
  */
 object ListeningStatsManager {
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
     private val json = org.melodist.model.MelodistJson.default
     private val zoneUtc8: ZoneId = ZoneId.of("GMT+8")
     private const val RECENT_DATA_TTL_MS = 5 * 60 * 1000L

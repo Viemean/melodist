@@ -72,7 +72,7 @@ fun PlaylistEditorDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     var playlistName by remember(editingPlaylist) { mutableStateOf(editingPlaylist?.name.orEmpty()) }
     var playlistDesc by remember(editingPlaylist) { mutableStateOf(editingPlaylist?.description.orEmpty()) }

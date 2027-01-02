@@ -138,7 +138,7 @@ fun EditUserProfileSheet(
             initialValue = SheetValue.Hidden,
             enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
         )
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     var isLoading by remember { mutableStateOf(true) }
     var isUploadingAvatar by remember { mutableStateOf(false) }

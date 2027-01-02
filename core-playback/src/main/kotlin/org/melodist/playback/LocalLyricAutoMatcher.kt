@@ -70,7 +70,7 @@ object LocalLyricAutoMatcher {
     private const val RETRY_GAP_MS = 300L
     private val json = org.melodist.model.MelodistJson.default
     private val acrClient = AcousticRecognizeClient()
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     private val UNKNOWN_GENERIC_VALUES =
         setOf(

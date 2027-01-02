@@ -175,7 +175,7 @@ object UserLibraryCacheManager {
                             cacheFile?.delete()
                             favSongsCacheFile?.delete()
                             favCategoriesCacheFile?.delete()
-                            loadLibrary(MusicApiService(), forceRefresh = true)
+                            loadLibrary(MusicApiService.shared, forceRefresh = true)
                         }
                     }
                 }
@@ -467,7 +467,7 @@ object UserLibraryCacheManager {
             delay(1500)
             if (!UserSession.isLoggedIn) return@launch
             try {
-                probeAndSyncFavoritesFirstPage(MusicApiService())
+                probeAndSyncFavoritesFirstPage(MusicApiService.shared)
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 Log.w("UserLibraryData", "Operation failed", e)
@@ -534,15 +534,15 @@ object UserLibraryCacheManager {
             delay(1500)
             if (!UserSession.isLoggedIn) return@launch
             try {
-                loadLibrary(MusicApiService(), forceRefresh = true)
+                loadLibrary(MusicApiService.shared, forceRefresh = true)
                 if (isMyFav) {
-                    loadFavoriteSongs(MusicApiService(), forceRefresh = true)
+                    loadFavoriteSongs(MusicApiService.shared, forceRefresh = true)
                 } else {
                     val tid =
                         _libraryFlow.value.playlists
                             .find { it.dirId == dirId }
                             ?.tid ?: 0L
-                    loadPlaylistSongs(MusicApiService(), dirId, tid, forceRefresh = true)
+                    loadPlaylistSongs(MusicApiService.shared, dirId, tid, forceRefresh = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -600,15 +600,15 @@ object UserLibraryCacheManager {
             delay(1500)
             if (!UserSession.isLoggedIn) return@launch
             try {
-                loadLibrary(MusicApiService(), forceRefresh = true)
+                loadLibrary(MusicApiService.shared, forceRefresh = true)
                 if (isMyFav) {
-                    loadFavoriteSongs(MusicApiService(), forceRefresh = true)
+                    loadFavoriteSongs(MusicApiService.shared, forceRefresh = true)
                 } else {
                     val tid =
                         _libraryFlow.value.playlists
                             .find { it.dirId == dirId }
                             ?.tid ?: 0L
-                    loadPlaylistSongs(MusicApiService(), dirId, tid, forceRefresh = true)
+                    loadPlaylistSongs(MusicApiService.shared, dirId, tid, forceRefresh = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -646,9 +646,9 @@ object UserLibraryCacheManager {
             try {
                 val success =
                     if (isFavorited) {
-                        MusicApiService().addAlbumToFavorite(album.mid)
+                        MusicApiService.shared.addAlbumToFavorite(album.mid)
                     } else {
-                        MusicApiService().removeAlbumFromFavorite(album.mid)
+                        MusicApiService.shared.removeAlbumFromFavorite(album.mid)
                     }
                 if (!UserSession.isLoggedIn || UserSession.profile.uin != opUin) return@launch
                 if (!success) {
@@ -659,7 +659,7 @@ object UserLibraryCacheManager {
                 }
                 delay(1500)
                 if (UserSession.profile.uin == opUin) {
-                    loadLibrary(MusicApiService(), forceRefresh = true)
+                    loadLibrary(MusicApiService.shared, forceRefresh = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -727,9 +727,9 @@ object UserLibraryCacheManager {
             try {
                 val success =
                     if (isFavorited) {
-                        MusicApiService().collectPlaylist(playlist)
+                        MusicApiService.shared.collectPlaylist(playlist)
                     } else {
-                        MusicApiService().deletePlaylist(playlist)
+                        MusicApiService.shared.deletePlaylist(playlist)
                     }
                 if (!UserSession.isLoggedIn || UserSession.profile.uin != opUin) return@launch
                 if (!success) {
@@ -740,7 +740,7 @@ object UserLibraryCacheManager {
                 }
                 delay(1500)
                 if (UserSession.profile.uin == opUin) {
-                    loadLibrary(MusicApiService(), forceRefresh = true)
+                    loadLibrary(MusicApiService.shared, forceRefresh = true)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
@@ -795,8 +795,8 @@ object UserLibraryCacheManager {
                     }
                     if (UserSession.isLoggedIn) {
                         try {
-                            probeAndSyncFavoritesFirstPage(MusicApiService())
-                            loadLibrary(MusicApiService(), forceRefresh = false)
+                            probeAndSyncFavoritesFirstPage(MusicApiService.shared)
+                            loadLibrary(MusicApiService.shared, forceRefresh = false)
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
                             Log.w("UserLibraryData", "Operation failed", e)

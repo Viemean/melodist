@@ -26,9 +26,11 @@ import coil3.request.crossfade
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.melodist.api.MusicApiService
+import org.melodist.api.MusicApiVisual
 import org.melodist.api.getSongVisualMid
 import org.melodist.model.CoverUrlResolver
 import org.melodist.tv.ui.theme.rememberIsLowPerformanceTv
+import org.melodist.ui.cover.rememberResolvedVisualMid
 
 private const val COVER_DIMENSION_LOW_RAM = 800
 private const val COVER_DIMENSION_STANDARD = 1200
@@ -55,7 +57,13 @@ fun MelodistAsyncImage(
 ) {
     val context = LocalContext.current
     val isLowPerformanceTv = rememberIsLowPerformanceTv()
-    var dynamicVisualMid by remember(songMid) { mutableStateOf("") }
+    val dynamicVisualMid =
+        rememberResolvedVisualMid(
+            songMid = songMid,
+            shouldFetch = coverUrl.isBlank() && albumMid.isBlank() && visualMid.isBlank(),
+            cachedLookup = MusicApiVisual::getCachedVisualMid,
+            remoteFetcher = { mid -> MusicApiService.shared.getSongVisualMid(mid) },
+        )
     var lastSuccessPainter by remember { mutableStateOf<Painter?>(null) }
     var resolvedRawLocalCover by remember(coverUrl, preferRawCover) { mutableStateOf<String?>(null) }
 
@@ -71,21 +79,6 @@ fun MelodistAsyncImage(
             } else {
                 null
             }
-    }
-
-    LaunchedEffect(songMid, coverUrl, albumMid, visualMid) {
-        if (coverUrl.isBlank() &&
-            albumMid.isBlank() &&
-            visualMid.isBlank() &&
-            dynamicVisualMid.isBlank() &&
-            songMid.isNotBlank() &&
-            !songMid.startsWith("webdav_")
-        ) {
-            val vsMid = MusicApiService().getSongVisualMid(songMid)
-            if (!vsMid.isNullOrBlank()) {
-                dynamicVisualMid = vsMid
-            }
-        }
     }
 
     val effectiveVisualMid = visualMid.ifBlank { dynamicVisualMid }

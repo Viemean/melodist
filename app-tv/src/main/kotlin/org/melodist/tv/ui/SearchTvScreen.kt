@@ -91,7 +91,7 @@ fun SearchTvScreen(
 ) {
     val metrics = rememberTvWindowMetrics()
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     var actionSong by remember { mutableStateOf<Song?>(null) }
     var searchQuery by SearchStateHolder::searchQuery

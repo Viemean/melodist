@@ -60,7 +60,7 @@ fun AddToPlaylistBottomSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
 
     val userLibraryData by UserLibraryCacheManager.libraryFlow.collectAsState()
     val createdPlaylists =

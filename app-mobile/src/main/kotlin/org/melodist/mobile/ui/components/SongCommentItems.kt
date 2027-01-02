@@ -630,13 +630,9 @@ internal fun SubCommentItem(
 }
 
 internal fun formatCount(count: Int): String =
-    when {
-        count >= 100_000_000 -> String.format(Locale.getDefault(), "%.1f亿", count / 100_000_000.0)
-        count >= 10_000 -> String.format(Locale.getDefault(), "%.1f万", count / 10_000.0)
-        else -> count.toString()
-    }
+    org.melodist.model.AudioQualityFormatter
+        .formatChineseCount(count.toLong())
 
-internal fun formatTimestamp(timestampSec: Long): String {
-    val sdf = SimpleDateFormat("M月d日 HH:mm", Locale.getDefault())
-    return sdf.format(Date(timestampSec * 1000L))
-}
+internal fun formatTimestamp(timestampSec: Long): String =
+    org.melodist.model.AudioQualityFormatter
+        .formatDateTime(timestampSec * 1000L, "M月d日 HH:mm")

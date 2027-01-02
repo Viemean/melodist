@@ -36,7 +36,7 @@ class QQMusicCommandDispatcher(
     private val eventNotifier: QQMusicEventNotifier,
 ) : IQQMusicApi.Stub() {
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val apiService = MusicApiService()
+    private val apiService = MusicApiService.shared
 
     @Volatile
     private var lastSearchResults: List<Song> = emptyList()

@@ -97,6 +97,18 @@ class MusicApiService(
     }
 
     companion object {
+        @Volatile
+        private var sharedInstance: MusicApiService? = null
+
+        /**
+         * 进程级共享实例，复用 `playReportVkeyCache` 与底层 OkHttp 连接池。
+         */
+        val shared: MusicApiService
+            get() =
+                sharedInstance ?: synchronized(this) {
+                    sharedInstance ?: MusicApiService().also { sharedInstance = it }
+                }
+
         private val defaultClient: OkHttpClient by lazy {
             OkHttpClient
                 .Builder()
@@ -505,6 +517,86 @@ class MusicApiService(
     suspend fun forceRefreshMusicKeySafe(): Boolean = ensureMusicKeySafe(forceRefresh = true)
 
     /**
+     * 刷新当前登录用户的资料；若首次失败且处于登录态，尝试强刷 MusicKey 后重试一次。
+     */
+    suspend fun refreshCurrentUserProfileWithRecovery(): Boolean {
+        if (!UserSession.isLoggedIn) return false
+        if (refreshCurrentUserProfile()) return true
+        if (!forceRefreshMusicKeySafe()) return false
+        return refreshCurrentUserProfile()
+    }
+
+    /**
+     * 执行单模块 App Gateway CGI 请求，返回业务 data 对象。
+     */
+    internal suspend fun executeAppCgi(
+        module: String,
+        method: String,
+        param: JsonObject,
+        logTag: String = "MusicApiService",
+        customCookieHeader: String? = null,
+    ): JsonObject? = executeAppCgiWithCode(module, method, param, logTag, customCookieHeader).second
+
+    /**
+     * 执行单模块 App Gateway CGI 请求，返回 `(code, data)`；异常时返回 `(-1, null)`。
+     */
+    internal suspend fun executeAppCgiWithCode(
+        module: String,
+        method: String,
+        param: JsonObject,
+        logTag: String = "MusicApiService",
+        customCookieHeader: String? = null,
+    ): Pair<Int, JsonObject?> {
+        val commJson = Json.parseToJsonElement(buildAppCommJson()).jsonObject
+        val payload =
+            buildJsonObject {
+                put("comm", commJson)
+                put(
+                    "req",
+                    buildJsonObject {
+                        put("module", module)
+                        put("method", method)
+                        put("param", param)
+                    },
+                )
+            }.toString()
+
+        return try {
+            val responseStr = postAppGateway(payload, customCookieHeader = customCookieHeader)
+            val root = Json.parseToJsonElement(responseStr) as? JsonObject ?: return -1 to null
+            val reqObj = root["req"] as? JsonObject ?: return -1 to null
+            val code = (reqObj["code"] as? JsonPrimitive)?.intOrNull ?: -1
+            if (code != 0) {
+                ApiLogger.w(logTag, "$module.$method returned code=$code")
+                return code to null
+            }
+            0 to (reqObj["data"] as? JsonObject)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+            ApiLogger.w(logTag, "$module.$method failed", e)
+            -1 to null
+        }
+    }
+
+    /**
+     * 执行需要登录态的写操作，并在命中鉴权过期码时强刷 MusicKey 后自动重试一次。
+     */
+    internal suspend fun <T> executeWithAuthRenew(
+        tag: String,
+        actionName: String,
+        isAuthExpired: (T) -> Boolean,
+        block: suspend () -> T,
+    ): T {
+        val first = block()
+        if (!isAuthExpired(first)) return first
+        ApiLogger.i(tag, "$actionName returned auth error, refreshing music key")
+        ensureMusicKeySafe(forceRefresh = true)
+        return block()
+    }
+
+    internal fun isMutationAuthExpiredCode(code: Int): Boolean = code in MUTATION_AUTH_EXPIRED_CODES
+
+    /**
      * 检查网关响应的顶层或任一子模块错误码是否命中登录态过期码。
      */
     internal fun hasAuthExpiredCode(
@@ -534,3 +626,4 @@ class MusicApiService(
 }
 
 private val AUTH_EXPIRED_CODES = setOf(1000, 2000, 104400, 104401)
+private val MUTATION_AUTH_EXPIRED_CODES = setOf(1000, 10000, 80105)

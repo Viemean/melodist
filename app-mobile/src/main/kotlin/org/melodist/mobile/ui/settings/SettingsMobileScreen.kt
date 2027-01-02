@@ -99,7 +99,7 @@ fun SettingsMobileScreen(
     }
     val messageCenterState by MessageCenterCacheManager.stateFlow.collectAsState()
     val unreadMessageCount = messageCenterState.unreadCount
-    val apiService = remember { MusicApiService() }
+    val apiService = remember { MusicApiService.shared }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 

@@ -44,11 +44,11 @@ import org.melodist.core.ui.R as CoreUiR
  * @return 格式化后的字符串；若为 0 返回空字符串
  */
 fun formatMediaCount(count: Long): String =
-    when {
-        count >= 100_000_000L -> String.format(Locale.getDefault(), "%.1f亿", count / 100_000_000.0)
-        count >= 10_000L -> String.format(Locale.getDefault(), "%.1f万", count / 10_000.0)
-        count > 0L -> count.toString()
-        else -> ""
+    if (count > 0L) {
+        org.melodist.model.AudioQualityFormatter
+            .formatChineseCount(count)
+    } else {
+        ""
     }
 
 /**

@@ -249,7 +249,7 @@ fun HomeTvScreen(
                             .show()
                         coroutineScope.launch {
                             try {
-                                val fetched = MusicApiService().getGuessRecommendSongs(count = 30)
+                                val fetched = MusicApiService.shared.getGuessRecommendSongs(count = 30)
                                 if (fetched.isNotEmpty()) {
                                     PlaybackManager.setPlaylist(fetched, 0, isRadio = true)
                                     onNavigateToPlayer()
