@@ -128,7 +128,7 @@ DEPENDENCY_MAP = {
     ],
     "detekt": [
         (
-            "https://repo1.maven.org/maven2/io/gitlab/arturbosch/detekt/detekt-gradle-plugin/maven-metadata.xml",
+            "https://repo1.maven.org/maven2/dev/detekt/detekt-gradle-plugin/maven-metadata.xml",
             "central",
         )
     ],
