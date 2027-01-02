@@ -61,7 +61,7 @@ fun AudioQualityPanel(menuRequester: FocusRequester) {
             val row2 =
                 listOf(
                     AudioQualityTier.HQ to "HQ 高品 (320k)",
-                    AudioQualityTier.Standard to "标准 (128k)",
+                    AudioQualityTier.Standard to "标准 (192k OGG)",
                 )
 
             Column(

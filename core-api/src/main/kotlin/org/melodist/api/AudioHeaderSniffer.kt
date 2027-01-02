@@ -171,7 +171,15 @@ object AudioHeaderSniffer {
                         val formattedBitrate =
                             when {
                                 option.tier == AudioQualityTier.Standard -> {
-                                    "128 kbps"
+                                    if (option.format.equals("OGG", ignoreCase = true)) {
+                                        when {
+                                            spec.calculatedBitrateKbps > 0 -> "${spec.calculatedBitrateKbps} kbps"
+                                            option.bitrate.isNotBlank() -> option.bitrate
+                                            else -> "192 kbps"
+                                        }
+                                    } else {
+                                        "128 kbps"
+                                    }
                                 }
 
                                 option.tier == AudioQualityTier.HQ -> {

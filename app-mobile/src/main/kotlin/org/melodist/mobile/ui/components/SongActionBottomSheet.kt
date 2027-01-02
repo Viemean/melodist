@@ -194,13 +194,6 @@ fun SongActionBottomSheet(
                 return@LaunchedEffect
             }
 
-            val playingSong = PlaybackManager.currentSong.value
-            val globalProbed = PlaybackManager.probedQualityOptions.value
-            if (playingSong?.songMid == song.songMid && globalProbed.size > 1) {
-                probedQualityOptions = globalProbed
-                return@LaunchedEffect
-            }
-
             if (probedQualityOptions.size > 1) {
                 return@LaunchedEffect
             }
@@ -210,7 +203,11 @@ fun SongActionBottomSheet(
                 val probed =
                     withContext(Dispatchers.IO) {
                         val api = MusicApiService()
-                        api.probeSongQualities(song.songMid, song.effectiveMediaMid)
+                        api.probeSongQualities(
+                            songMid = song.songMid,
+                            mediaMid = song.effectiveMediaMid,
+                            preferMp3ForStandard = true,
+                        )
                     }
                 if (probed.isNotEmpty()) {
                     probedQualityOptions = probed

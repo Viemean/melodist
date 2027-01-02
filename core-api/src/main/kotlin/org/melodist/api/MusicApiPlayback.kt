@@ -19,12 +19,20 @@ import java.io.IOException
 suspend fun MusicApiService.probeSongQualities(
     songMid: String,
     mediaMid: String = "",
-): List<QualityOption> = probeSongQualitiesInternal(songMid, mediaMid, canRetryWithRenew = true)
+    preferMp3ForStandard: Boolean = false,
+): List<QualityOption> =
+    probeSongQualitiesInternal(
+        songMid = songMid,
+        mediaMid = mediaMid,
+        canRetryWithRenew = true,
+        preferMp3ForStandard = preferMp3ForStandard,
+    )
 
 private suspend fun MusicApiService.probeSongQualitiesInternal(
     songMid: String,
     mediaMid: String = "",
     canRetryWithRenew: Boolean = true,
+    preferMp3ForStandard: Boolean = false,
 ): List<QualityOption> =
     withContext(Dispatchers.IO) {
         if (songMid.isBlank()) return@withContext emptyList()
@@ -36,7 +44,7 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
         val uin = PlaybackCredentialsManager.getActiveUin()
         val authst = PlaybackCredentialsManager.getActiveAuthst()
         val cookieHeader = PlaybackCredentialsManager.getActiveCookieHeader()
-        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
+        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests(preferMp3ForStandard = preferMp3ForStandard)
 
         val sb = StringBuilder(1024)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
@@ -126,8 +134,50 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
 
             val resultList = mutableListOf<QualityOption>()
             var dolbyProcessed = false
+            var standardProcessed = false
             for ((reqIndex, req) in activeRequests.withIndex()) {
                 val tier = req.second
+                if (tier == AudioQualityTier.Standard) {
+                    if (standardProcessed) continue
+                    standardProcessed = true
+                    val oggEntry = keyToIndex["req_std_ogg"]?.let { vkeyEntries[it] }
+                    val mp3Entry = keyToIndex["req_std"]?.let { vkeyEntries[it] }
+                    val oggAvailable = !preferMp3ForStandard && oggEntry != null && (fileObj == null || meta.standardOggSize > 0L)
+                    val mp3Available = mp3Entry != null && (fileObj == null || meta.standardMp3Size > 0L)
+                    val chosenEntry =
+                        when {
+                            oggAvailable -> oggEntry
+                            mp3Available -> mp3Entry
+                            else -> null
+                        }
+                    val useOggMeta =
+                        if (chosenEntry != null) {
+                            oggAvailable
+                        } else {
+                            !preferMp3ForStandard && meta.standardOggSize > 0L
+                        }
+                    val resolvedSize = if (useOggMeta) meta.standardOggSize else meta.standardMp3Size
+                    val format = if (useOggMeta) "OGG" else "MP3"
+                    val bitrate =
+                        if (resolvedSize > 0L && interval > 0L) {
+                            "${Math.round((resolvedSize * 8.0) / interval / 1000.0)}kbps"
+                        } else if (useOggMeta) {
+                            "192kbps"
+                        } else {
+                            "128kbps"
+                        }
+                    resultList.add(
+                        QualityOption(
+                            tier = AudioQualityTier.Standard,
+                            format = format,
+                            bitrate = bitrate,
+                            sizeBytes = resolvedSize,
+                            isAvailable = chosenEntry != null,
+                            playUrl = chosenEntry?.primaryUrl,
+                        ),
+                    )
+                    continue
+                }
                 if (tier == AudioQualityTier.Dolby) {
                     if (dolbyProcessed) continue
                     dolbyProcessed = true
@@ -258,7 +308,12 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                         ApiLogger.i("MusicApiPlayback", "probeSongQualities: Custom credentials support refresh, attempting auto-renewal...")
                         val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
-                            return@withContext probeSongQualitiesInternal(songMid, mediaMid, canRetryWithRenew = false)
+                            return@withContext probeSongQualitiesInternal(
+                                songMid = songMid,
+                                mediaMid = mediaMid,
+                                canRetryWithRenew = false,
+                                preferMp3ForStandard = preferMp3ForStandard,
+                            )
                         }
                     }
                 }
@@ -266,7 +321,11 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                 PlaybackCredentialsManager.markCredentialsRevoked()
             }
             if (canRetryWithRenew && UserSession.isLoggedIn && !PlaybackCredentialsManager.hasCustomCredentials) {
-                if (hasVipSource && !hasVipUrl) {
+                val isFormalVip = UserSession.profile.vipTier.isFormalVip
+                val noAvailableUrl = resultList.none { it.isAvailable }
+                val shouldRenewForMissingVip =
+                    hasVipSource && !hasVipUrl && (isFormalVip || noAvailableUrl)
+                if (shouldRenewForMissingVip) {
                     ApiLogger.i("MusicApiPlayback", "probeSongQualities: VIP track detected without valid URL, attempting token renewal...")
                     val renewed = loginApiService.forceRefreshMusicKey()
                     if (renewed) {
@@ -278,7 +337,22 @@ private suspend fun MusicApiService.probeSongQualitiesInternal(
                                 ApiLogger.w("MusicApiPlayback", "Background profile refresh failed during quality probe", e)
                             }
                         }
-                        return@withContext probeSongQualitiesInternal(songMid, mediaMid, canRetryWithRenew = false)
+                        return@withContext probeSongQualitiesInternal(
+                            songMid = songMid,
+                            mediaMid = mediaMid,
+                            canRetryWithRenew = false,
+                            preferMp3ForStandard = preferMp3ForStandard,
+                        )
+                    }
+                }
+                if (!isFormalVip && UserSession.profile.hasFreeListen && noAvailableUrl) {
+                    CoroutineScope(Dispatchers.IO).launch {
+                        try {
+                            refreshCurrentUserProfile()
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            ApiLogger.w("MusicApiPlayback", "Background free-listen re-check failed during quality probe", e)
+                        }
                     }
                 }
             }
@@ -302,13 +376,25 @@ data class QualityResult(
 
 /**
  * 探测歌曲各音质档位直链并获取最佳可用播放 URL
+ *
+ * @param preferMp3ForStandard 为 `true` 时标准档位仅请求 `M500` MP3（供离线下载保证通用格式与标签兼容）；
+ *   默认 `false` 时在线播放优先 `O600`（192k OGG），缺源时回落 `M500`
  */
 suspend fun MusicApiService.getPlayUrl(
     songMid: String,
     mediaMid: String = "",
     preferredTier: AudioQualityTier = AudioQualityTier.SQ,
     forceTrial: Boolean = false,
-): QualityResult = getPlayUrlInternal(songMid, mediaMid, preferredTier, canRetryWithRenew = true, forceTrial = forceTrial)
+    preferMp3ForStandard: Boolean = false,
+): QualityResult =
+    getPlayUrlInternal(
+        songMid = songMid,
+        mediaMid = mediaMid,
+        preferredTier = preferredTier,
+        canRetryWithRenew = true,
+        forceTrial = forceTrial,
+        preferMp3ForStandard = preferMp3ForStandard,
+    )
 
 private suspend fun MusicApiService.getPlayUrlInternal(
     songMid: String,
@@ -316,6 +402,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
     preferredTier: AudioQualityTier = AudioQualityTier.SQ,
     canRetryWithRenew: Boolean = true,
     forceTrial: Boolean = false,
+    preferMp3ForStandard: Boolean = false,
 ): QualityResult =
     withContext(Dispatchers.IO) {
         if (!PlaybackCredentialsManager.hasCustomCredentials || PlaybackCredentialsManager.isCredentialInvalid()) {
@@ -365,7 +452,7 @@ private suspend fun MusicApiService.getPlayUrlInternal(
             return@withContext QualityResult(null, AudioQualityTier.Standard, AudioQualityTier.getBadge(AudioQualityTier.Standard))
         }
 
-        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests()
+        val (activeRequests, dolbyCandidates) = buildActiveQualityRequests(preferMp3ForStandard = preferMp3ForStandard)
 
         val sb = StringBuilder(1024)
         sb.append("""{"comm":{"uin":"$uin","format":"json","ct":28,"cv":1,"authst":"$authst"}""")
@@ -411,7 +498,12 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                 if (tier == AudioQualityTier.Dolby) continue
                 if (tier == AudioQualityTier.Premium && meta.usesGalaxyV3StereoFallback) continue
                 val entry = vkeyEntries[reqIndex] ?: continue
-                val fileSize = sizeMap[tier] ?: 0L
+                val fileSize =
+                    when {
+                        tier == AudioQualityTier.Standard && req.third.first == "O600" -> meta.standardOggSize
+                        tier == AudioQualityTier.Standard -> meta.standardMp3Size
+                        else -> sizeMap[tier] ?: 0L
+                    }
                 val isAvailable =
                     if (tier == AudioQualityTier.DtsX) {
                         (sizeMap[AudioQualityTier.DtsX] ?: 0L) > 0L
@@ -425,13 +517,13 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                         true
                     }
                 if (isAvailable) {
-                    // 彻底过滤 12 声道 Q003 Vorbis 流
+                    // 彻底过滤 12ch/16ch 私有空间 Vorbis 流（保留双声道 O600）
                     if (entry.primaryUrl.contains("Q003", ignoreCase = true) ||
-                        entry.primaryUrl.substringBefore('?').endsWith(".ogg", ignoreCase = true)
+                        entry.primaryUrl.contains("Q005", ignoreCase = true)
                     ) {
                         continue
                     }
-                    availableMap[tier] = entry
+                    availableMap.putIfAbsent(tier, entry)
                 }
             }
             if (QualityTierFilter.isTierSupported(AudioQualityTier.Premium) &&
@@ -471,26 +563,54 @@ private suspend fun MusicApiService.getPlayUrlInternal(
                         ApiLogger.i("MusicApiPlayback", "getPlayUrl: Custom credentials support refresh, attempting auto-renewal...")
                         val refreshed = loginApiService.refreshPlaybackCredentials(current)
                         if (refreshed != null) {
-                            return@withContext getPlayUrlInternal(songMid, mediaMid, preferredTier, canRetryWithRenew = false)
+                            return@withContext getPlayUrlInternal(
+                                songMid = songMid,
+                                mediaMid = mediaMid,
+                                preferredTier = preferredTier,
+                                canRetryWithRenew = false,
+                                preferMp3ForStandard = preferMp3ForStandard,
+                            )
                         }
                     }
                 }
                 ApiLogger.w("MusicApiPlayback", "getPlayUrl: Custom credentials failed to obtain VIP track URL, marking as revoked.")
                 PlaybackCredentialsManager.markCredentialsRevoked()
             }
-            if (canRetryWithRenew && UserSession.isLoggedIn && !PlaybackCredentialsManager.hasCustomCredentials && hasVipSource && !hasVipUrl) {
-                ApiLogger.i("MusicApiPlayback", "getPlayUrl: VIP tracks available but no valid VIP URL obtained, attempting token renewal...")
-                val refreshed = loginApiService.forceRefreshMusicKey()
-                if (refreshed) {
+            if (canRetryWithRenew && UserSession.isLoggedIn && !PlaybackCredentialsManager.hasCustomCredentials) {
+                val isFormalVip = UserSession.profile.vipTier.isFormalVip
+                val shouldRenew =
+                    hasVipSource && !hasVipUrl && (isFormalVip || availableMap.isEmpty())
+                if (shouldRenew) {
+                    ApiLogger.i("MusicApiPlayback", "getPlayUrl: VIP tracks available but no valid URL obtained, attempting token renewal...")
+                    val refreshed = loginApiService.forceRefreshMusicKey()
+                    if (refreshed) {
+                        CoroutineScope(Dispatchers.IO).launch {
+                            try {
+                                refreshCurrentUserProfile()
+                            } catch (e: Exception) {
+                                if (e is CancellationException) throw e
+                                ApiLogger.w("MusicApiPlayback", "Background profile refresh failed during play URL retrieval", e)
+                            }
+                        }
+                        return@withContext getPlayUrlInternal(
+                            songMid = songMid,
+                            mediaMid = mediaMid,
+                            preferredTier = preferredTier,
+                            canRetryWithRenew = false,
+                            preferMp3ForStandard = preferMp3ForStandard,
+                        )
+                    }
+                }
+                if (!isFormalVip && UserSession.profile.hasFreeListen && availableMap.isEmpty()) {
+                    // 免费听权益可能已到期，后台重探测并更新账号状态
                     CoroutineScope(Dispatchers.IO).launch {
                         try {
                             refreshCurrentUserProfile()
                         } catch (e: Exception) {
                             if (e is CancellationException) throw e
-                            ApiLogger.w("MusicApiPlayback", "Background profile refresh failed during play URL retrieval", e)
+                            ApiLogger.w("MusicApiPlayback", "Background free-listen re-check failed", e)
                         }
                     }
-                    return@withContext getPlayUrlInternal(songMid, mediaMid, preferredTier, canRetryWithRenew = false)
                 }
             }
 
@@ -621,7 +741,9 @@ private fun MusicApiService.toQualityResult(
 /**
  * 构建当前设备支持的音质探测请求列表，并将杜比档位按端侧解码偏好展开为多前缀候选
  */
-private fun buildActiveQualityRequests(): Pair<List<Triple<String, AudioQualityTier, Pair<String, String>>>, List<Pair<String, String>>> {
+private fun buildActiveQualityRequests(
+    preferMp3ForStandard: Boolean = false,
+): Pair<List<Triple<String, AudioQualityTier, Pair<String, String>>>, List<Pair<String, String>>> {
     val requests = mutableListOf<Triple<String, AudioQualityTier, Pair<String, String>>>()
     val dolbyCandidates = mutableListOf<Pair<String, String>>()
 
@@ -655,6 +777,9 @@ private fun buildActiveQualityRequests(): Pair<List<Triple<String, AudioQualityT
         requests.add(Triple("req_hq", AudioQualityTier.HQ, Pair("M800", ".mp3")))
     }
     if (QualityTierFilter.isTierSupported(AudioQualityTier.Standard)) {
+        if (!preferMp3ForStandard) {
+            requests.add(Triple("req_std_ogg", AudioQualityTier.Standard, Pair("O600", ".ogg")))
+        }
         requests.add(Triple("req_std", AudioQualityTier.Standard, Pair("M500", ".mp3")))
     }
     return requests to dolbyCandidates
@@ -840,6 +965,8 @@ internal data class TrackQualityMetadata(
     val dolbySize: Long,
     val dolbyAjoc448Size: Long,
     val dolbyAjoc1500Size: Long,
+    val standardOggSize: Long,
+    val standardMp3Size: Long,
     val galaxyV3MediaMid: String?,
     val usesGalaxyV3StereoFallback: Boolean,
 )
@@ -855,6 +982,8 @@ internal fun parseTrackQualityMetadata(trackInfo: JsonObject?): TrackQualityMeta
     var dolbySize = 0L
     var dolbyAjoc448Size = 0L
     var dolbyAjoc1500Size = 0L
+    var standardOggSize = 0L
+    var standardMp3Size = 0L
     var usesGalaxyV3StereoFallback = false
 
     val galaxyV3MediaMid =
@@ -908,7 +1037,9 @@ internal fun parseTrackQualityMetadata(trackInfo: JsonObject?): TrackQualityMeta
             }
         sizeMap[AudioQualityTier.SQ] = flacSize
         sizeMap[AudioQualityTier.HQ] = fileObj["size_320mp3"]?.jsonPrimitive?.longOrNull ?: 0L
-        sizeMap[AudioQualityTier.Standard] = fileObj["size_128mp3"]?.jsonPrimitive?.longOrNull ?: 0L
+        standardOggSize = fileObj["size_192ogg"]?.jsonPrimitive?.longOrNull ?: 0L
+        standardMp3Size = fileObj["size_128mp3"]?.jsonPrimitive?.longOrNull ?: 0L
+        sizeMap[AudioQualityTier.Standard] = if (standardOggSize > 0L) standardOggSize else standardMp3Size
     }
 
     return TrackQualityMetadata(
@@ -919,6 +1050,8 @@ internal fun parseTrackQualityMetadata(trackInfo: JsonObject?): TrackQualityMeta
         dolbySize = dolbySize,
         dolbyAjoc448Size = dolbyAjoc448Size,
         dolbyAjoc1500Size = dolbyAjoc1500Size,
+        standardOggSize = standardOggSize,
+        standardMp3Size = standardMp3Size,
         galaxyV3MediaMid = galaxyV3MediaMid,
         usesGalaxyV3StereoFallback = usesGalaxyV3StereoFallback,
     )

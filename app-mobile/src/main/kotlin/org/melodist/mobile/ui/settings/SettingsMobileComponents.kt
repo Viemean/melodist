@@ -172,5 +172,5 @@ fun getQualityTierDetailedLabel(tier: AudioQualityTier): String =
         AudioQualityTier.HiRes -> "高解析 Hi-Res (24bit/96kHz)"
         AudioQualityTier.SQ -> "无损音质 SQ (FLAC)"
         AudioQualityTier.HQ -> "高质量 HQ (320kbps)"
-        AudioQualityTier.Standard -> "标准音质 (128kbps)"
+        AudioQualityTier.Standard -> "标准音质 (OGG 192k)"
     }

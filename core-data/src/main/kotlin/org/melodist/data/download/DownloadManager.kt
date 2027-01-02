@@ -319,8 +319,9 @@ object DownloadManager {
                 targetDir.mkdirs()
             }
 
+            // 在线 Standard 优先使用 O600（OGG），下载 Standard 固定拉取 M500（MP3）以保证通用性与标签写入，不复用 Standard 缓存
             val exporter = cacheExporter
-            if (exporter != null && exporter.isTierFullyCached(song.songMid, preferredTier)) {
+            if (preferredTier != AudioQualityTier.Standard && exporter != null && exporter.isTierFullyCached(song.songMid, preferredTier)) {
                 val baseName = getStandardBaseName(song, preferredTier)
                 val exportedFile = exporter.exportCompleteCache(song.songMid, preferredTier, targetDir, baseName)
                 if (exportedFile != null && exportedFile.exists() && exportedFile.length() > 2048L) {
@@ -338,8 +339,14 @@ object DownloadManager {
 
             ensureDownloading(task.id, "before url fetch")
 
-            // 常规网络直链获取
-            val urlInfo = apiService.getPlayUrl(song.songMid, mediaMid = song.mediaMid, preferredTier = preferredTier)
+            // 常规网络直链获取（下载 Standard 固定使用 M500 MP3）
+            val urlInfo =
+                apiService.getPlayUrl(
+                    songMid = song.songMid,
+                    mediaMid = song.mediaMid,
+                    preferredTier = preferredTier,
+                    preferMp3ForStandard = true,
+                )
             val downloadUrl =
                 checkNotNull(urlInfo.url?.takeIf { it.isNotBlank() }) {
                     "获取下载直链失败 (可能需要 VIP 或版权受限)"
@@ -350,8 +357,12 @@ object DownloadManager {
 
             ensureDownloading(task.id, "after url fetch")
 
-            // 降级音质缓存复用二次检测
-            if (actualTier != preferredTier && exporter != null && exporter.isTierFullyCached(song.songMid, actualTier)) {
+            // 降级音质缓存复用二次检测（跳过 Standard，避免复用在线 OGG 缓存）
+            if (actualTier != preferredTier &&
+                actualTier != AudioQualityTier.Standard &&
+                exporter != null &&
+                exporter.isTierFullyCached(song.songMid, actualTier)
+            ) {
                 val exportedFile = exporter.exportCompleteCache(song.songMid, actualTier, targetDir, finalBaseName)
                 if (exportedFile != null && exportedFile.exists() && exportedFile.length() > 2048L) {
                     Log.i(TAG, "Reusing complete cached audio for actualTier: ${exportedFile.name} (${exportedFile.length()} bytes)")
