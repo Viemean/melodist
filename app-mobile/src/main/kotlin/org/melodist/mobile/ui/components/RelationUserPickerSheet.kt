@@ -44,6 +44,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -147,6 +148,7 @@ fun RelationUserPickerSheet(
             }
         }
     val loadingMap = remember { mutableStateMapOf<RelationPickerTab, Boolean>() }
+    val errorCodeMap = remember(currentAccount) { mutableStateMapOf<RelationPickerTab, Int>() }
 
     suspend fun loadPage(
         tab: RelationPickerTab,
@@ -171,22 +173,25 @@ fun RelationUserPickerSheet(
                         apiService.getFansList(from = currentList.size, size = 30)
                     }
                 }
+            errorCodeMap[tab] = result.errorCode
             val mergedUsers = (currentList + result.users).distinctBy { it.encryptUin }
             val hasMore = result.hasMore && result.users.isNotEmpty()
             val updatedNextPage = nextPage + 1
             usersMap[tab] = mergedUsers
             hasMoreMap[tab] = hasMore
             pageMap[tab] = updatedNextPage
-            RelationUserPickerCache.put(
-                tab = tab,
-                entry =
-                    RelationTabCacheEntry(
-                        users = mergedUsers,
-                        hasMore = hasMore,
-                        nextPage = updatedNextPage,
-                        fetchedAtMs = System.currentTimeMillis(),
-                    ),
-            )
+            if (result.errorCode == 0) {
+                RelationUserPickerCache.put(
+                    tab = tab,
+                    entry =
+                        RelationTabCacheEntry(
+                            users = mergedUsers,
+                            hasMore = hasMore,
+                            nextPage = updatedNextPage,
+                            fetchedAtMs = System.currentTimeMillis(),
+                        ),
+                )
+            }
         } finally {
             loadingMap[tab] = false
         }
@@ -289,12 +294,54 @@ fun RelationUserPickerSheet(
                     }
 
                     currentUsers.isEmpty() -> {
+                        val tabErrorCode = errorCodeMap[selectedTab] ?: 0
+                        val requiresFriendAuth =
+                            selectedTab == RelationPickerTab.FRIENDS && (tabErrorCode == 48001 || tabErrorCode == 1002)
                         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            Text(
-                                text = "暂无${selectedTab.label}",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+                            if (requiresFriendAuth) {
+                                val isWeChatLogin = UserSession.loginType == 1
+                                Column(
+                                    modifier =
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 28.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = if (isWeChatLogin) "未授权读取微信好友关系" else "未授权读取 QQ 好友关系",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    Text(
+                                        text =
+                                            if (isWeChatLogin) {
+                                                "请在微信或官方 QQ 音乐中\n开启微信好友关系授权后重试"
+                                            } else {
+                                                "请在 QQ 应用中依次打开：\n" +
+                                                    "设置 - 账号与安全 - 账号绑定与授权管理\n" +
+                                                    "移动应用与网络应用 - QQ音乐\n" +
+                                                    "开启「授权你的QQ好友关系」"
+                                            },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
+                                    )
+                                    TextButton(
+                                        onClick = { scope.launch { loadPage(selectedTab, reset = true) } },
+                                    ) {
+                                        Text("重试")
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    text = "暂无${selectedTab.label}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
                         }
                     }
 

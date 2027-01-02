@@ -1,10 +1,13 @@
 package org.melodist.mobile.ui.player
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -34,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import org.melodist.mobile.ui.components.ListenTogetherPreviewPill
 import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.player.components.PlayerControlBar
 import org.melodist.mobile.ui.player.components.PlayerCoverCarousel
@@ -43,6 +47,7 @@ import org.melodist.mobile.ui.player.components.PlayerSongInfoSection
 import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
+import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackLoopMode
@@ -87,6 +92,9 @@ internal fun FullPlayerPortraitLayout(
     onLongClickCover: (Song?) -> Unit,
     onNavigateToArtist: (String, String) -> Unit,
     onNavigateToAlbum: (String, String) -> Unit,
+    currentRoom: ListenTogetherRoomInfo? = null,
+    onOpenListenTogetherChat: () -> Unit = {},
+    onOpenListenTogetherRoom: () -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier =
@@ -125,6 +133,33 @@ internal fun FullPlayerPortraitLayout(
                                 onClick = onCollapse,
                             ),
                 )
+            }
+
+            AnimatedVisibility(
+                visible = currentRoom != null,
+                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+            ) {
+                currentRoom?.let { activeRoom ->
+                    Box(
+                        modifier =
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = if (isCompact) 2.dp else 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        ListenTogetherPreviewPill(
+                            room = activeRoom,
+                            contentPrimary = contentPrimary,
+                            contentSecondary = contentSecondary,
+                            accentColor = animatedAccentColor,
+                            onOpenChatSheet = onOpenListenTogetherChat,
+                            onOpenRoomSheet = onOpenListenTogetherRoom,
+                            compact = isCompact,
+                            maxWidth = 260.dp,
+                        )
+                    }
+                }
             }
 
             // 封面与歌词区域

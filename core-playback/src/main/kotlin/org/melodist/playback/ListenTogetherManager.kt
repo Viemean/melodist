@@ -9,8 +9,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
@@ -22,17 +25,23 @@ import org.melodist.api.fetchUserIsVip
 import org.melodist.api.getListenTogetherHistory
 import org.melodist.api.getListenTogetherSongList
 import org.melodist.api.getListenTogetherSpaceStats
+import org.melodist.api.getPrivateMessages
 import org.melodist.api.getSongBySongId
 import org.melodist.api.getSongsBySongIds
 import org.melodist.api.heartbeatListenTogetherRoom
 import org.melodist.api.joinListenTogetherRoom
 import org.melodist.api.quitListenTogetherRoom
 import org.melodist.api.resolveListenTogetherShareTarget
+import org.melodist.api.sendListenTogetherChat
 import org.melodist.api.sendListenTogetherSongOper
 import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.ListenTogetherHistoryRecord
+import org.melodist.model.ListenTogetherMember
 import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.model.ListenTogetherSpaceStats
+import org.melodist.model.MessageUser
+import org.melodist.model.PrivateMessageItem
+import org.melodist.model.PrivateMessageMetaData
 import org.melodist.model.Song
 import kotlin.math.abs
 
@@ -67,6 +76,40 @@ object ListenTogetherManager {
 
     private val _spaceStats = MutableStateFlow<ListenTogetherSpaceStats?>(null)
     val spaceStats: StateFlow<ListenTogetherSpaceStats?> = _spaceStats.asStateFlow()
+
+    private val _chatPartner = MutableStateFlow<ListenTogetherMember?>(null)
+    val chatPartner: StateFlow<ListenTogetherMember?> = _chatPartner.asStateFlow()
+
+    private val _chatSessionId = MutableStateFlow("")
+    val chatSessionId: StateFlow<String> = _chatSessionId.asStateFlow()
+
+    private val _chatMessages = MutableStateFlow<List<PrivateMessageItem>>(emptyList())
+    val chatMessages: StateFlow<List<PrivateMessageItem>> = _chatMessages.asStateFlow()
+
+    private val _chatHasMore = MutableStateFlow(false)
+    val chatHasMore: StateFlow<Boolean> = _chatHasMore.asStateFlow()
+
+    private val _isChatLoadingMore = MutableStateFlow(false)
+    val isChatLoadingMore: StateFlow<Boolean> = _isChatLoadingMore.asStateFlow()
+
+    private val _isChatSending = MutableStateFlow(false)
+    val isChatSending: StateFlow<Boolean> = _isChatSending.asStateFlow()
+
+    private val _chatUnreadCount = MutableStateFlow(0)
+    val chatUnreadCount: StateFlow<Int> = _chatUnreadCount.asStateFlow()
+
+    private val _latestPartnerMessage = MutableStateFlow<PrivateMessageItem?>(null)
+    val latestPartnerMessage: StateFlow<PrivateMessageItem?> = _latestPartnerMessage.asStateFlow()
+
+    private val chatMutex = Mutex()
+    private var chatPollJob: Job? = null
+    @Volatile
+    private var activeChatPartnerEncUin: String = ""
+    @Volatile
+    private var isChatSheetVisible: Boolean = false
+    private var hasChatBaseline: Boolean = false
+    private var lastSeenPartnerMarker: Long = 0L
+    private val seenPartnerMessageIds = mutableSetOf<String>()
 
     private const val HISTORY_CACHE_TTL_MS = 5 * 60 * 1000L
     private val _historyRecords = MutableStateFlow<List<ListenTogetherHistoryRecord>>(emptyList())
@@ -357,6 +400,7 @@ object ListenTogetherManager {
                     playMode = initialPlayMode,
                 )
             if (room != null) {
+                resetChatState()
                 selfCreatedRoomIds.add(room.showId)
                 _currentRoom.value = room
                 lastObservedSongId = currentSongId
@@ -428,6 +472,7 @@ object ListenTogetherManager {
         return try {
             val success = apiService.joinListenTogetherRoom(showId, encUin)
             if (success) {
+                resetChatState()
                 val room =
                     ListenTogetherRoomInfo(
                         showId = showId,
@@ -528,6 +573,7 @@ object ListenTogetherManager {
         isWaitingForGuestAutoPlay = false
         _currentRoom.value = null
         resetSpaceStats()
+        resetChatState()
         lastObservedSongId = 0L
         lastLocalActionTime = 0L
         expectedPlayStatus = -1
@@ -649,6 +695,13 @@ object ListenTogetherManager {
                                     ?: state.userEncUins.firstOrNull()
                                     ?: ""
                             if (partnerEnc.isNotBlank()) {
+                                val resolvedPartner =
+                                    orderedMembers.firstOrNull { it.encryptUin == partnerEnc }
+                                        ?: ListenTogetherMember(encryptUin = partnerEnc)
+                                if (_chatPartner.value != resolvedPartner) {
+                                    _chatPartner.value = resolvedPartner
+                                }
+                                ensureChatPolling(partnerEnc)
                                 val now = System.currentTimeMillis()
                                 if (_spaceStats.value == null) {
                                     fetchSpaceStats(state.showId, partnerEnc, force = true)
@@ -674,9 +727,13 @@ object ListenTogetherManager {
                                 }
                             } else {
                                 _isBothVip.value = selfIsVip
+                                stopChatPolling()
+                                _chatPartner.value = null
                             }
                         } else {
                             _isBothVip.value = selfIsVip
+                            stopChatPolling()
+                            _chatPartner.value = null
                         }
 
                         // 本地乐观更新：两人都在线且正在播放时累加听歌时长（每满60秒自增1分钟）
@@ -1027,6 +1084,336 @@ object ListenTogetherManager {
                     ApiLogger.w("ListenTogetherManager", "fetchSpaceStats failed", e)
                 }
             }
+    }
+
+    /**
+     * 通知一起听聊天弹窗的展开/收起状态。
+     * 打开时立即清零未读计数与预览消息并触发即时刷新，收起后降频轮询。
+     */
+    fun setChatSheetOpen(isOpen: Boolean) {
+        isChatSheetVisible = isOpen
+        if (isOpen) {
+            _chatUnreadCount.value = 0
+            _latestPartnerMessage.value = null
+            val partnerEnc = activeChatPartnerEncUin
+            if (partnerEnc.isNotBlank()) {
+                scope.launch(Dispatchers.IO) {
+                    refreshChatMessages(partnerEnc)
+                }
+            }
+        }
+    }
+
+    /**
+     * 消费并清空当前待展示的新消息预览，避免旋转屏幕或重建胶囊时重复播放。
+     */
+    fun consumeLatestPartnerMessage() {
+        _latestPartnerMessage.value = null
+    }
+
+    /**
+     * 向当前一起听房间发送文本聊天消息。
+     */
+    suspend fun sendChatMessage(content: String): Result<Unit> {
+        val room = _currentRoom.value ?: return Result.failure(IllegalStateException("当前未在一起听房间内"))
+        val trimmed = content.trim()
+        if (trimmed.isEmpty()) return Result.failure(IllegalArgumentException("消息不能为空"))
+        if (trimmed.codePointCount(0, trimmed.length) > 100) {
+            return Result.failure(IllegalArgumentException("单条消息最多 100 字"))
+        }
+        if (_isChatSending.value) return Result.failure(IllegalStateException("正在发送中"))
+
+        _isChatSending.value = true
+        return try {
+            val currentSongId = PlaybackManager.currentSong.value?.songId ?: room.currentSongId
+            val ok = apiService.sendListenTogetherChat(room.showId, trimmed, currentSongId)
+            if (ok) {
+                if (_currentRoom.value?.showId != room.showId) {
+                    return Result.success(Unit)
+                }
+                val profile = UserSession.profileFlow.value
+                val nowSec = System.currentTimeMillis() / 1000L
+                val optimistic =
+                    PrivateMessageItem(
+                        id = "local_${System.nanoTime()}",
+                        msgType = 0,
+                        timeSec = nowSec,
+                        fromUser =
+                            MessageUser(
+                                uin = profile.uin,
+                                encryptUin = profile.encryptedUin,
+                                nick = profile.nick,
+                                avatarUrl = profile.avatarUrl,
+                            ),
+                        metaData = PrivateMessageMetaData(content = trimmed),
+                    )
+                val partnerEnc = activeChatPartnerEncUin
+                _chatMessages.update { existing -> mergeChatMessages(existing, listOf(optimistic), partnerEnc) }
+                if (partnerEnc.isNotBlank()) {
+                    scope.launch(Dispatchers.IO) {
+                        delay(450L)
+                        refreshChatMessages(partnerEnc)
+                    }
+                }
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("发送失败"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("ListenTogetherManager", "sendChatMessage failed", e)
+            Result.failure(e)
+        } finally {
+            _isChatSending.value = false
+        }
+    }
+
+    /**
+     * 向上翻页加载更早的一起听/私信聊天记录。
+     */
+    fun loadMoreChatHistory() {
+        val partnerEnc = activeChatPartnerEncUin
+        if (partnerEnc.isBlank() || _isChatLoadingMore.value || !_chatHasMore.value) return
+        val oldestId =
+            _chatMessages.value
+                .firstOrNull { it.id.isNotBlank() && !it.id.startsWith("local_") }
+                ?.id
+                .orEmpty()
+        if (oldestId.isBlank()) return
+
+        _isChatLoadingMore.value = true
+        scope.launch(Dispatchers.IO) {
+            try {
+                val page =
+                    apiService.getPrivateMessages(
+                        sessionId = _chatSessionId.value,
+                        userId = partnerEnc,
+                        lastId = oldestId,
+                        size = 30,
+                    )
+                chatMutex.withLock {
+                    if (activeChatPartnerEncUin != partnerEnc || _currentRoom.value == null) return@withLock
+                    if (page.errorCode != 0) return@withLock
+                    if (page.sessionId.isNotBlank()) {
+                        _chatSessionId.value = page.sessionId
+                    }
+                    if (page.messages.isNotEmpty()) {
+                        _chatMessages.update { existing -> mergeChatMessages(page.messages, existing, partnerEnc) }
+                    }
+                    val newOldestId =
+                        _chatMessages.value
+                            .firstOrNull { it.id.isNotBlank() && !it.id.startsWith("local_") }
+                            ?.id
+                            .orEmpty()
+                    _chatHasMore.value = page.hasMore && page.messages.isNotEmpty() && newOldestId != oldestId
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                ApiLogger.w("ListenTogetherManager", "loadMoreChatHistory failed", e)
+            } finally {
+                if (activeChatPartnerEncUin == partnerEnc) {
+                    _isChatLoadingMore.value = false
+                }
+            }
+        }
+    }
+
+    private fun ensureChatPolling(partnerEncUin: String) {
+        if (partnerEncUin.isBlank()) return
+        if (activeChatPartnerEncUin == partnerEncUin && chatPollJob?.isActive == true) return
+        stopChatPolling()
+        activeChatPartnerEncUin = partnerEncUin
+        _chatSessionId.value = ""
+        _chatMessages.value = emptyList()
+        _chatHasMore.value = false
+        _isChatLoadingMore.value = false
+        _chatUnreadCount.value = 0
+        _latestPartnerMessage.value = null
+
+        chatPollJob =
+            scope.launch(Dispatchers.IO) {
+                chatMutex.withLock {
+                    hasChatBaseline = false
+                    lastSeenPartnerMarker = 0L
+                    seenPartnerMessageIds.clear()
+                }
+                while (isActive && activeChatPartnerEncUin == partnerEncUin && _currentRoom.value != null) {
+                    refreshChatMessages(partnerEncUin)
+                    val intervalMs = if (isChatSheetVisible) 2500L else 5500L
+                    delay(intervalMs)
+                }
+            }
+    }
+
+    private suspend fun refreshChatMessages(partnerEncUin: String) {
+        try {
+            val page =
+                apiService.getPrivateMessages(
+                    sessionId = _chatSessionId.value,
+                    userId = partnerEncUin,
+                    size = 30,
+                )
+            chatMutex.withLock {
+                if (activeChatPartnerEncUin != partnerEncUin || _currentRoom.value == null) return@withLock
+                if (page.errorCode != 0) return@withLock
+                if (page.sessionId.isNotBlank()) {
+                    _chatSessionId.value = page.sessionId
+                }
+
+                val partnerUser =
+                    page.sessionUser
+                        ?: page.messages.lastOrNull { isFromPartner(it, partnerEncUin) }?.fromUser
+                partnerUser?.let { resolvedUser ->
+                    val curr = _chatPartner.value
+                    if (curr != null && (curr.nick.isBlank() || curr.headUrl.isBlank())) {
+                        val updatedPartner =
+                            curr.copy(
+                                nick = curr.nick.ifBlank { resolvedUser.nick },
+                                headUrl = curr.headUrl.ifBlank { resolvedUser.avatarUrl },
+                            )
+                        if (updatedPartner != curr) {
+                            _chatPartner.value = updatedPartner
+                            _currentRoom.value?.let { room ->
+                                val updatedMembers =
+                                    room.members.map { member ->
+                                        if (member.encryptUin == partnerEncUin && member.headUrl.isBlank() && updatedPartner.headUrl.isNotBlank()) {
+                                            member.copy(headUrl = updatedPartner.headUrl)
+                                        } else {
+                                            member
+                                        }
+                                    }
+                                if (updatedMembers != room.members) {
+                                    _currentRoom.value = room.copy(members = updatedMembers)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val incoming = page.messages.sortedWith(compareBy<PrivateMessageItem> { it.timeSec }.thenBy { it.sequence })
+                if (!hasChatBaseline) {
+                    hasChatBaseline = true
+                    _chatHasMore.value = page.hasMore && incoming.isNotEmpty()
+                    incoming.filter { isFromPartner(it, partnerEncUin) }.forEach { msg ->
+                        val marker = messageMarker(msg)
+                        if (marker > lastSeenPartnerMarker) lastSeenPartnerMarker = marker
+                        if (msg.id.isNotBlank()) seenPartnerMessageIds.add(msg.id)
+                    }
+                    _chatMessages.update { existing -> mergeChatMessages(existing, incoming, partnerEncUin) }
+                    return@withLock
+                }
+
+                val newPartnerMsgs =
+                    incoming.filter { msg ->
+                        if (!isFromPartner(msg, partnerEncUin)) return@filter false
+                        val idKnown = msg.id.isNotBlank() && seenPartnerMessageIds.contains(msg.id)
+                        !idKnown && messageMarker(msg) > lastSeenPartnerMarker
+                    }
+
+                if (newPartnerMsgs.isNotEmpty()) {
+                    newPartnerMsgs.forEach { msg ->
+                        val marker = messageMarker(msg)
+                        if (marker > lastSeenPartnerMarker) lastSeenPartnerMarker = marker
+                        if (msg.id.isNotBlank()) seenPartnerMessageIds.add(msg.id)
+                    }
+                    if (!isChatSheetVisible) {
+                        _chatUnreadCount.value += newPartnerMsgs.size
+                        _latestPartnerMessage.value = newPartnerMsgs.last()
+                    }
+                }
+
+                if (incoming.isNotEmpty()) {
+                    _chatMessages.update { existing -> mergeChatMessages(existing, incoming, partnerEncUin) }
+                }
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("ListenTogetherManager", "refreshChatMessages failed", e)
+        }
+    }
+
+    private fun isFromPartner(
+        msg: PrivateMessageItem,
+        partnerEncUin: String,
+    ): Boolean {
+        val from = msg.fromUser ?: return false
+        val selfProfile = UserSession.profileFlow.value
+        if (selfProfile.uin.isNotBlank() && from.uin == selfProfile.uin) return false
+        if (selfProfile.encryptedUin.isNotBlank() &&
+            (from.encryptUin == selfProfile.encryptedUin || from.uin == selfProfile.encryptedUin)
+        ) {
+            return false
+        }
+        return from.encryptUin == partnerEncUin || from.uin == partnerEncUin || partnerEncUin.isNotBlank()
+    }
+
+    private fun messageMarker(msg: PrivateMessageItem): Long =
+        if (msg.sequence > 0L) msg.sequence else msg.timeSec
+
+    private fun mergeChatMessages(
+        existing: List<PrivateMessageItem>,
+        incoming: List<PrivateMessageItem>,
+        partnerEncUin: String,
+    ): List<PrivateMessageItem> {
+        val byKey = LinkedHashMap<String, PrivateMessageItem>()
+        val realSelfIncomingTexts =
+            incoming
+                .filter { !it.id.startsWith("local_") && !isFromPartner(it, partnerEncUin) }
+                .mapNotNull { msg ->
+                    val text = msg.metaData?.content?.trim().orEmpty()
+                    if (text.isBlank()) null else text to msg.timeSec
+                }
+
+        fun keyOf(msg: PrivateMessageItem): String =
+            when {
+                msg.id.isNotBlank() -> "id:${msg.id}"
+                msg.sequence > 0L -> "seq:${msg.sequence}"
+                else -> "ts:${msg.timeSec}:${msg.metaData?.content.orEmpty()}"
+            }
+
+        for (msg in existing) {
+            if (msg.id.startsWith("local_")) {
+                val localText = msg.metaData?.content?.trim().orEmpty()
+                val matchedServer =
+                    realSelfIncomingTexts.any { (serverText, serverSec) ->
+                        serverText == localText && abs(serverSec - msg.timeSec) <= 30L
+                    }
+                if (matchedServer) continue
+            }
+            byKey[keyOf(msg)] = msg
+        }
+        for (msg in incoming) {
+            byKey[keyOf(msg)] = msg
+        }
+        return byKey.values.sortedWith(compareBy<PrivateMessageItem> { it.timeSec }.thenBy { it.sequence })
+    }
+
+    private fun stopChatPolling() {
+        chatPollJob?.cancel()
+        chatPollJob = null
+        activeChatPartnerEncUin = ""
+    }
+
+    private fun resetChatState() {
+        stopChatPolling()
+        isChatSheetVisible = false
+        _chatPartner.value = null
+        _chatSessionId.value = ""
+        _chatMessages.value = emptyList()
+        _chatHasMore.value = false
+        _isChatLoadingMore.value = false
+        _isChatSending.value = false
+        _chatUnreadCount.value = 0
+        _latestPartnerMessage.value = null
+        scope.launch(Dispatchers.IO) {
+            chatMutex.withLock {
+                if (activeChatPartnerEncUin.isBlank()) {
+                    hasChatBaseline = false
+                    lastSeenPartnerMarker = 0L
+                    seenPartnerMessageIds.clear()
+                }
+            }
+        }
     }
 
     /**

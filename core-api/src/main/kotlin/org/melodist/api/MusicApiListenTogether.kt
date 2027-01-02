@@ -916,6 +916,65 @@ suspend fun MusicApiService.collectListenTogetherSong(
         }
     }
 
+/**
+ * 向一起听房间发送聊天文本消息（服务端广播房间气泡并同步至双方私信会话）。
+ *
+ * @param showId 房间唯一标识
+ * @param content 文本消息内容
+ * @param songId 当前播放曲目数字 ID
+ * @return 服务端是否接收成功
+ */
+suspend fun MusicApiService.sendListenTogetherChat(
+    showId: String,
+    content: String,
+    songId: Long = 0L,
+): Boolean =
+    withContext(Dispatchers.IO) {
+        val trimmed = content.trim()
+        if (showId.isBlank() || trimmed.isBlank()) return@withContext false
+        val commJson = MusicApiService.buildAppCommJson()
+        val payload =
+            buildJsonObject {
+                put("comm", Json.parseToJsonElement(commJson))
+                put(
+                    "req_chat",
+                    buildJsonObject {
+                        put("module", "music.lightUGCRoom.LightUGCRoomChatSvr")
+                        put("method", "SendChatMessage")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("showID", showId)
+                                put("content", trimmed)
+                                put("type", 0)
+                                put("songs", buildJsonArray {})
+                                put("songid", songId.coerceAtLeast(0L))
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postAppGateway(payload)
+            val root = Json.parseToJsonElement(responseStr).jsonObject
+            val code =
+                root["req_chat"]
+                    ?.jsonObject
+                    ?.get("code")
+                    ?.jsonPrimitive
+                    ?.intOrNull ?: -1
+            if (code != 0) {
+                ApiLogger.w("MusicApiListenTogether", "sendListenTogetherChat failed code=$code showId=$showId")
+            }
+            code == 0
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListenTogether", "sendListenTogetherChat failed: showId=$showId", e)
+            false
+        }
+    }
+
 private val DURATION_IMG_TAG_REGEX = Regex("""<img\b[^>]*>.*?</img>""", RegexOption.IGNORE_CASE)
 private val DURATION_ANY_TAG_REGEX = Regex("""<[^>]+>""")
 

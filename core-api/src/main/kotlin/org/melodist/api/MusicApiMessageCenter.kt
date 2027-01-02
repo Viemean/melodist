@@ -95,21 +95,25 @@ suspend fun MusicApiService.getPrivateMessages(
                 if (userId.isNotBlank()) put("user_id", userId)
                 if (lastId.isNotBlank()) put("last_id", lastId)
             }
-        val data =
-            executeAppCgi("music.privateMsg.PrivateMsgRead", "GetMessage", param)
-                ?: return@withContext PrivateMessageListPage()
+        val (code, data) = executeAppCgiWithCode("music.privateMsg.PrivateMsgRead", "GetMessage", param)
+        if (code != 0 || data == null) {
+            return@withContext PrivateMessageListPage(errorCode = code)
+        }
 
         val messages =
             data["messages"].asJsonArrayOrNull?.mapNotNull { elem ->
                 parsePrivateMessageItem(elem.asJsonObjectOrNull)
             } ?: emptyList()
+        val sessionObj = data["session"]?.asJsonObjectOrNull
 
         PrivateMessageListPage(
             messages = messages,
             hasMore = (data["has_more"].asJsonPrimitiveOrNull?.intOrNull ?: 0) == 1,
             unreadCount = data["NewMsgCnt"].asJsonPrimitiveOrNull?.intOrNull ?: 0,
             endMsgSeq = data["end_msg_seq"].asJsonPrimitiveOrNull?.longOrNull ?: 0L,
-            sessionUser = parseMessageUser(data["session"]?.asJsonObjectOrNull?.get("user")?.asJsonObjectOrNull),
+            sessionUser = parseMessageUser(sessionObj?.get("user")?.asJsonObjectOrNull),
+            sessionId = sessionObj?.get("session_id")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty(),
+            errorCode = 0,
         )
     }
 
@@ -375,9 +379,10 @@ suspend fun MusicApiService.getFriendList(
                 put("Page", page)
                 put("PageSize", pageSize)
             }
-        val data =
-            executeAppCgi("music.homepage.Friendship", "GetFriendList", param)
-                ?: return@withContext MessageRelationPage()
+        val (code, data) = executeAppCgiWithCode("music.homepage.Friendship", "GetFriendList", param)
+        if (code != 0 || data == null) {
+            return@withContext MessageRelationPage(errorCode = code)
+        }
 
         val users =
             data["Friends"].asJsonArrayOrNull?.mapNotNull { elem ->
@@ -501,7 +506,13 @@ private suspend fun MusicApiService.executeAppCgi(
     module: String,
     method: String,
     param: JsonObject,
-): JsonObject? {
+): JsonObject? = executeAppCgiWithCode(module, method, param).second
+
+private suspend fun MusicApiService.executeAppCgiWithCode(
+    module: String,
+    method: String,
+    param: JsonObject,
+): Pair<Int, JsonObject?> {
     val commJson = Json.parseToJsonElement(MusicApiService.buildAppCommJson()).jsonObject
     val payload =
         buildJsonObject {
@@ -518,18 +529,18 @@ private suspend fun MusicApiService.executeAppCgi(
 
     return try {
         val responseStr = postAppGateway(payload)
-        val root = Json.parseToJsonElement(responseStr).asJsonObjectOrNull ?: return null
-        val reqObj = root["req"].asJsonObjectOrNull ?: return null
+        val root = Json.parseToJsonElement(responseStr).asJsonObjectOrNull ?: return -1 to null
+        val reqObj = root["req"].asJsonObjectOrNull ?: return -1 to null
         val code = reqObj["code"].asJsonPrimitiveOrNull?.intOrNull ?: -1
         if (code != 0) {
             ApiLogger.w(TAG_MESSAGE_CENTER, "$module.$method returned code=$code")
-            return null
+            return code to null
         }
-        reqObj["data"].asJsonObjectOrNull
+        0 to reqObj["data"].asJsonObjectOrNull
     } catch (e: Exception) {
         if (e is CancellationException) throw e
         ApiLogger.w(TAG_MESSAGE_CENTER, "$module.$method failed", e)
-        null
+        -1 to null
     }
 }
 

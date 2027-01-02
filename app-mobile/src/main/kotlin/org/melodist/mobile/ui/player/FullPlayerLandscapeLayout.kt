@@ -7,11 +7,13 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -69,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import kotlinx.coroutines.delay
+import org.melodist.mobile.ui.components.ListenTogetherPreviewPill
 import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.player.components.PlayerArtistAlbumMenuBox
 import org.melodist.mobile.ui.player.components.PlayerControlBar
@@ -78,6 +81,7 @@ import org.melodist.mobile.ui.player.components.PlayerProgressSlider
 import org.melodist.mobile.ui.player.components.rememberStartedPositionMs
 import org.melodist.mobile.ui.theme.AppMotion
 import org.melodist.model.AudioQualityTier
+import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.model.LyricLine
 import org.melodist.model.Song
 import org.melodist.playback.PlaybackLoopMode
@@ -116,6 +120,9 @@ internal fun FullPlayerLandscapeLayout(
     onLongClickCover: (Song?) -> Unit,
     onNavigateToArtist: (String, String) -> Unit,
     onNavigateToAlbum: (String, String) -> Unit,
+    currentRoom: ListenTogetherRoomInfo? = null,
+    onOpenListenTogetherChat: () -> Unit = {},
+    onOpenListenTogetherRoom: () -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier =
@@ -269,6 +276,30 @@ internal fun FullPlayerLandscapeLayout(
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                 )
+                            }
+
+                            AnimatedVisibility(
+                                visible = currentRoom != null,
+                                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                            ) {
+                                currentRoom?.let { activeRoom ->
+                                    Box(
+                                        modifier = Modifier.padding(top = 8.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ListenTogetherPreviewPill(
+                                            room = activeRoom,
+                                            contentPrimary = contentPrimary,
+                                            contentSecondary = contentSecondary,
+                                            accentColor = animatedAccentColor,
+                                            onOpenChatSheet = onOpenListenTogetherChat,
+                                            onOpenRoomSheet = onOpenListenTogetherRoom,
+                                            compact = false,
+                                            maxWidth = 320.dp,
+                                        )
+                                    }
+                                }
                             }
                         }
 
@@ -437,6 +468,30 @@ internal fun FullPlayerLandscapeLayout(
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                 )
+                            }
+
+                            AnimatedVisibility(
+                                visible = currentRoom != null,
+                                enter = fadeIn() + expandVertically(expandFrom = Alignment.Top),
+                                exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top),
+                            ) {
+                                currentRoom?.let { activeRoom ->
+                                    Box(
+                                        modifier = Modifier.padding(top = 4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        ListenTogetherPreviewPill(
+                                            room = activeRoom,
+                                            contentPrimary = contentPrimary,
+                                            contentSecondary = contentSecondary,
+                                            accentColor = animatedAccentColor,
+                                            onOpenChatSheet = onOpenListenTogetherChat,
+                                            onOpenRoomSheet = onOpenListenTogetherRoom,
+                                            compact = true,
+                                            maxWidth = 240.dp,
+                                        )
+                                    }
+                                }
                             }
                         }
 

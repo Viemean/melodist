@@ -92,6 +92,8 @@ import org.melodist.api.MusicApiService
 import org.melodist.api.getSongCommentCount
 import org.melodist.mobile.ui.components.AudioQualityBottomSheet
 import org.melodist.mobile.ui.components.FullScreenCoverViewer
+import org.melodist.mobile.ui.components.ListenTogetherBottomSheet
+import org.melodist.mobile.ui.components.ListenTogetherChatSheet
 import org.melodist.mobile.ui.components.SongActionBottomSheet
 import org.melodist.mobile.ui.lyrics.LyricsMobileView
 import org.melodist.mobile.ui.navigation.LocalAppNavigation
@@ -276,6 +278,13 @@ fun FullPlayerSheet(
     val isListenTogetherTrial by PlaybackManager.isListenTogetherTrialActive.collectAsState()
     var showQualitySheet by remember { mutableStateOf(false) }
     var showQueueSheet by remember { mutableStateOf(false) }
+    var showListenTogetherChatSheet by remember { mutableStateOf(false) }
+    var showListenTogetherRoomSheet by remember { mutableStateOf(false) }
+    LaunchedEffect(currentRoom) {
+        if (currentRoom == null) {
+            showListenTogetherChatSheet = false
+        }
+    }
     val requestOpenQueue by PlaybackManager.showQueueSheetFlow.collectAsState()
     LaunchedEffect(requestOpenQueue) {
         if (requestOpenQueue) {
@@ -445,6 +454,9 @@ fun FullPlayerSheet(
                 onLongClickCover = { actionTargetSong = it },
                 onNavigateToArtist = onNavigateToArtist,
                 onNavigateToAlbum = onNavigateToAlbum,
+                currentRoom = currentRoom,
+                onOpenListenTogetherChat = { showListenTogetherChatSheet = true },
+                onOpenListenTogetherRoom = { showListenTogetherRoomSheet = true },
             )
         } else {
             FullPlayerPortraitLayout(
@@ -484,6 +496,9 @@ fun FullPlayerSheet(
                 onLongClickCover = { actionTargetSong = it },
                 onNavigateToArtist = onNavigateToArtist,
                 onNavigateToAlbum = onNavigateToAlbum,
+                currentRoom = currentRoom,
+                onOpenListenTogetherChat = { showListenTogetherChatSheet = true },
+                onOpenListenTogetherRoom = { showListenTogetherRoomSheet = true },
             )
         }
 
@@ -546,6 +561,25 @@ fun FullPlayerSheet(
                 song = targetSong,
                 onDismissRequest = { coverTargetSong = null },
             )
+        }
+
+        if (showListenTogetherChatSheet && currentRoom != null) {
+            ListenTogetherChatSheet(
+                onDismissRequest = { showListenTogetherChatSheet = false },
+                onOpenRoomSheet = {
+                    showListenTogetherChatSheet = false
+                    showListenTogetherRoomSheet = true
+                },
+            )
+        }
+
+        if (showListenTogetherRoomSheet) {
+            song?.let { currentSong ->
+                ListenTogetherBottomSheet(
+                    song = currentSong,
+                    onDismissRequest = { showListenTogetherRoomSheet = false },
+                )
+            }
         }
     }
 }

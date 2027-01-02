@@ -63,6 +63,7 @@ fun ListenTogetherBottomSheet(
     var isCreatingRoom by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
+    var showChatSheet by remember { mutableStateOf(false) }
     var showFriendPickerSheet by remember { mutableStateOf(false) }
     var pendingSendTarget by remember { mutableStateOf<MessageRelationUser?>(null) }
     var isSendingInvite by remember { mutableStateOf(false) }
@@ -215,18 +216,34 @@ fun ListenTogetherBottomSheet(
                             ),
                 ) {
                     Column(modifier = Modifier.padding(12.dp)) {
-                        Text(
-                            text = "已连接一起听房间",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "房间号: ${activeRoom.showId} · ${activeRoom.usersCount} 人在线同步",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "已连接一起听房间",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = "房间号: ${activeRoom.showId} · ${activeRoom.usersCount} 人在线同步",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            if (activeRoom.usersCount >= 2) {
+                                FilledTonalButton(
+                                    onClick = { showChatSheet = true },
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text("聊天", style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                        }
                         if (activeRoom.members.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             Row(
@@ -444,6 +461,13 @@ fun ListenTogetherBottomSheet(
                 showFriendPickerSheet = false
                 pendingSendTarget = user
             },
+        )
+    }
+
+    if (showChatSheet && currentRoom != null) {
+        ListenTogetherChatSheet(
+            onDismissRequest = { showChatSheet = false },
+            onOpenRoomSheet = { showChatSheet = false },
         )
     }
 

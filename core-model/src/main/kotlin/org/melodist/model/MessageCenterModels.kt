@@ -130,6 +130,8 @@ data class PrivateMessageListPage(
     val unreadCount: Int = 0,
     val endMsgSeq: Long = 0L,
     val sessionUser: MessageUser? = null,
+    val sessionId: String = "",
+    val errorCode: Int = 0,
 )
 
 /**
@@ -217,4 +219,5 @@ data class MessageRelationPage(
     val users: List<MessageRelationUser> = emptyList(),
     val hasMore: Boolean = false,
     val total: Int = 0,
+    val errorCode: Int = 0,
 )
