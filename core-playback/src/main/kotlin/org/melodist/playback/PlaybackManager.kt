@@ -177,11 +177,21 @@ object PlaybackManager {
                 _lyrics.value = emptyList()
                 _isPlaying.value = false
             },
+            isVipFilterEnabledProvider = { isVipPlaybackRestricted() },
         )
 
     private var pendingTrialSongMid: String? = null
     private var pendingTrialTime: Long = 0L
     private var lastNotifiedTrialSongMid: String? = null
+
+    private fun isVipPlaybackRestricted(): Boolean {
+        val selfIsVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+        return if (ListenTogetherManager.isInRoom) {
+            !selfIsVip || !ListenTogetherManager.isBothVip.value
+        } else {
+            !selfIsVip
+        }
+    }
 
     init {
         scope.launch {
@@ -208,7 +218,13 @@ object PlaybackManager {
         } else {
             pendingTrialSongMid = song.songMid
             pendingTrialTime = now
-            notifyUser("VIP音乐需要双方开通后播放，再次点击可播放1分钟试听")
+            val hint =
+                if (ListenTogetherManager.isInRoom) {
+                    "VIP 歌曲需双方开通会员，再次点击可试听"
+                } else {
+                    "VIP 歌曲需开通会员，再次点击可试听"
+                }
+            notifyUser(hint)
             false
         }
     }
@@ -218,12 +234,18 @@ object PlaybackManager {
         if (policyCoordinator.isTrialActive(target)) {
             if (lastNotifiedTrialSongMid != target.songMid) {
                 lastNotifiedTrialSongMid = target.songMid
-                val isSelfVip = UserSession.profileFlow.value.isVip
-                if (isSelfVip) {
-                    notifyUser("对方不是vip正在播放试听1分钟")
-                } else {
-                    notifyUser("您不是vip正在播放试听1分钟")
-                }
+                val hint =
+                    if (ListenTogetherManager.isInRoom) {
+                        val isSelfVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                        if (isSelfVip) {
+                            "对方不是 VIP，正在播放试听片段"
+                        } else {
+                            "您不是 VIP，正在播放试听片段"
+                        }
+                    } else {
+                        "正在播放试听片段"
+                    }
+                notifyUser(hint)
             }
         }
     }
@@ -266,12 +288,12 @@ object PlaybackManager {
             scope = scope,
             currentRoomFlow = ListenTogetherManager.currentRoom,
             isBothVipFlow = ListenTogetherManager.isBothVip,
+            effectiveVipTierFlow = PlaybackCredentialsManager.effectiveVipTierFlow,
             currentSongFlow = _currentSong,
             policies =
                 listOf(
                     ListenTogetherTrialPolicy(
-                        isInRoomProvider = { ListenTogetherManager.isInRoom },
-                        isBothVipProvider = { ListenTogetherManager.isBothVip.value },
+                        isVipRestrictedProvider = { isVipPlaybackRestricted() },
                     ),
                 ),
         )
@@ -1084,17 +1106,16 @@ object PlaybackManager {
         queueTag: String? = null,
         sourceContext: PlaybackSourceContext? = null,
     ) {
-        if (ListenTogetherManager.isInRoom) {
-            val targetSong = songs.getOrNull(startIndex) ?: songs.firstOrNull()
-            if (targetSong != null) {
-                if (isLocalOrWebDavSong(targetSong)) {
-                    notifyUser("请退出一起听后再播放哦")
+        val targetSong = songs.getOrNull(startIndex) ?: songs.firstOrNull()
+        if (targetSong != null) {
+            val isLocalOrWebDav = isLocalOrWebDavSong(targetSong)
+            if (ListenTogetherManager.isInRoom && isLocalOrWebDav) {
+                notifyUser("请退出一起听后再播放哦")
+                return
+            }
+            if (!isLocalOrWebDav && targetSong.isVip && isVipPlaybackRestricted() && !ListenTogetherManager.isSyncingRemote) {
+                if (!checkListenTogetherTrialClick(targetSong)) {
                     return
-                }
-                if (targetSong.isVip && !ListenTogetherManager.isBothVip.value && !ListenTogetherManager.isSyncingRemote) {
-                    if (!checkListenTogetherTrialClick(targetSong)) {
-                        return
-                    }
                 }
             }
         }
@@ -1161,15 +1182,14 @@ object PlaybackManager {
         song: Song,
         seekToMs: Long = 0L,
     ) {
-        if (ListenTogetherManager.isInRoom) {
-            if (isLocalOrWebDavSong(song)) {
-                notifyUser("请退出一起听后再播放哦")
+        val isLocalOrWebDav = isLocalOrWebDavSong(song)
+        if (ListenTogetherManager.isInRoom && isLocalOrWebDav) {
+            notifyUser("请退出一起听后再播放哦")
+            return
+        }
+        if (!isLocalOrWebDav && song.isVip && isVipPlaybackRestricted() && !ListenTogetherManager.isSyncingRemote) {
+            if (!checkListenTogetherTrialClick(song)) {
                 return
-            }
-            if (song.isVip && !ListenTogetherManager.isBothVip.value && !ListenTogetherManager.isSyncingRemote) {
-                if (!checkListenTogetherTrialClick(song)) {
-                    return
-                }
             }
         }
         queueManager.insertAndPlay(song, seekToMs)
@@ -1330,27 +1350,15 @@ object PlaybackManager {
             notifyUser("请退出一起听后再播放哦")
             return
         }
-        val isInTogether = ListenTogetherManager.isInRoom
-        val isBothVip = ListenTogetherManager.isBothVip.value
         val isSyncing = ListenTogetherManager.isSyncingRemote
 
-        if (!isLocalOrWebDav && song.isVip) {
-            if (isInTogether && !isBothVip) {
-                if (!isSyncing && !isQueueAdvance) {
-                    if (!checkListenTogetherTrialClick(song)) {
-                        return
-                    }
-                }
-                checkAndNotifyListenTogetherTrial(song)
-            } else if (!isInTogether) {
-                val effectiveVipTier = PlaybackCredentialsManager.getEffectiveVipTier()
-                if (effectiveVipTier == PlaybackVipTier.NONE) {
-                    notifyUser("需要开通会员后才可以播放哦")
+        if (!isLocalOrWebDav && song.isVip && isVipPlaybackRestricted()) {
+            if (!isSyncing && !isQueueAdvance) {
+                if (!checkListenTogetherTrialClick(song)) {
                     return
                 }
-            } else {
-                lastNotifiedTrialSongMid = null
             }
+            checkAndNotifyListenTogetherTrial(song)
         } else {
             lastNotifiedTrialSongMid = null
         }
@@ -1414,7 +1422,12 @@ object PlaybackManager {
         _currentSong.value = effectiveSong
         _currentPositionMs.value = seekToMs
         _bufferedPositionMs.value = seekToMs
-        val resolvedDurationMs = policyCoordinator.resolveDurationMs(effectiveSong)
+        val resolvedDurationMs =
+            if (policyCoordinator.isTrialActive(effectiveSong)) {
+                policyCoordinator.resolvePolicyDurationMs(effectiveSong) ?: 0L
+            } else {
+                policyCoordinator.resolveDurationMs(effectiveSong)
+            }
         _durationMs.value =
             if (!isSongSwitching && resolvedDurationMs <= 0L && prevDur > 0L) {
                 prevDur
@@ -2386,8 +2399,10 @@ object PlaybackManager {
     private fun resolveEffectiveDurationMs(playerDurationMs: Long): Long {
         val current = _currentSong.value ?: return playerDurationMs.coerceAtLeast(0L)
         if (policyCoordinator.isTrialActive(current)) {
-            val policyDuration = policyCoordinator.resolveDurationMs(current)
-            return if (playerDurationMs > 0L) minOf(playerDurationMs, policyDuration) else policyDuration
+            val policyDuration = policyCoordinator.resolvePolicyDurationMs(current)
+            if (policyDuration != null) {
+                return if (playerDurationMs > 0L) minOf(playerDurationMs, policyDuration) else policyDuration
+            }
         }
         return playerDurationMs.coerceAtLeast(0L)
     }

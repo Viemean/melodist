@@ -569,9 +569,21 @@ class PlaybackQueueManager(
         if (_isRadioMode.value) {
             if (_loopMode.value == PlaybackLoopMode.Shuffle) {
                 val peeked = shuffleQueue.peekPrevious()
+                if (shouldFilterVipSongs() && list.any { !it.isVip }) {
+                    val indices = shuffleQueue.shuffledIndices
+                    if (indices.isNotEmpty()) {
+                        val curPointer = shuffleQueue.pointer
+                        for (step in 1..curPointer) {
+                            val originalIdx = indices[curPointer - step]
+                            if (originalIdx in list.indices && !list[originalIdx].isVip) {
+                                return list[originalIdx]
+                            }
+                        }
+                    }
+                }
                 return if (peeked != null && peeked in list.indices) list[peeked] else null
             }
-            val prevIndex = _currentIndex.value - 1
+            val prevIndex = findPreviousNonVipIndexInBounds(_currentIndex.value - 1, list)
             return if (prevIndex in list.indices) list[prevIndex] else null
         }
         val prevIndex =
@@ -641,9 +653,21 @@ class PlaybackQueueManager(
         if (_isRadioMode.value) {
             if (_loopMode.value == PlaybackLoopMode.Shuffle) {
                 val peeked = shuffleQueue.peekNext()
+                if (shouldFilterVipSongs() && list.any { !it.isVip }) {
+                    val indices = shuffleQueue.shuffledIndices
+                    if (indices.isNotEmpty()) {
+                        val curPointer = shuffleQueue.pointer
+                        for (p in (curPointer + 1) until indices.size) {
+                            val originalIdx = indices[p]
+                            if (originalIdx in list.indices && !list[originalIdx].isVip) {
+                                return list[originalIdx]
+                            }
+                        }
+                    }
+                }
                 return if (peeked != null && peeked in list.indices) list[peeked] else null
             }
-            val nextIndex = _currentIndex.value + 1
+            val nextIndex = findNextNonVipIndexInBounds(_currentIndex.value + 1, list)
             return if (nextIndex in list.indices) list[nextIndex] else null
         }
         val nextIndex =
@@ -804,9 +828,10 @@ class PlaybackQueueManager(
         if (_isRadioMode.value) {
             checkPrefetchRadioSongs()
             if (_loopMode.value == PlaybackLoopMode.Shuffle) {
-                if (!shuffleQueue.isAtEnd) {
+                val filterVip = shouldFilterVipSongs()
+                while (!shuffleQueue.isAtEnd) {
                     val nextIndex = shuffleQueue.next(list)
-                    if (nextIndex in list.indices) {
+                    if (nextIndex in list.indices && (!filterVip || !list[nextIndex].isVip)) {
                         _currentIndex.value = nextIndex
                         onPlaySongRequest(list[nextIndex], null, 0L)
                         return
@@ -820,8 +845,14 @@ class PlaybackQueueManager(
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
                             }
-                            val nextIndex = shuffleQueue.next(_playlist.value)
                             val updated = _playlist.value
+                            val filterVipNow = shouldFilterVipSongs()
+                            var nextIndex = shuffleQueue.next(updated)
+                            var attempts = 0
+                            while (filterVipNow && nextIndex in updated.indices && updated[nextIndex].isVip && !shuffleQueue.isAtEnd && attempts < updated.size) {
+                                nextIndex = shuffleQueue.next(updated)
+                                attempts++
+                            }
                             if (nextIndex in updated.indices) {
                                 _currentIndex.value = nextIndex
                                 onPlaySongRequest(updated[nextIndex], null, 0L)
@@ -835,11 +866,12 @@ class PlaybackQueueManager(
                 return
             }
 
-            val nextIndex = _currentIndex.value + 1
+            val nextIndex = findNextNonVipIndexInBounds(_currentIndex.value + 1, list)
             if (nextIndex in list.indices) {
                 _currentIndex.value = nextIndex
                 onPlaySongRequest(list[nextIndex], null, 0L)
             } else {
+                val searchStart = list.size
                 scope.launch(Dispatchers.IO) {
                     try {
                         val moreSongs = fetchRadioRefillSongs()
@@ -848,9 +880,13 @@ class PlaybackQueueManager(
                             if (moreSongs.isNotEmpty()) {
                                 appendPlaylist(moreSongs)
                                 val updated = _playlist.value
-                                if (nextIndex in updated.indices) {
-                                    _currentIndex.value = nextIndex
-                                    onPlaySongRequest(updated[nextIndex], null, 0L)
+                                val resolvedIndex =
+                                    findNextNonVipIndexInBounds(searchStart, updated)
+                                        .takeIf { it in updated.indices }
+                                        ?: searchStart.takeIf { it in updated.indices }
+                                if (resolvedIndex != null) {
+                                    _currentIndex.value = resolvedIndex
+                                    onPlaySongRequest(updated[resolvedIndex], null, 0L)
                                 }
                             }
                         }
@@ -904,14 +940,25 @@ class PlaybackQueueManager(
 
         if (_isRadioMode.value) {
             if (_loopMode.value == PlaybackLoopMode.Shuffle) {
-                val prevIndex = shuffleQueue.previous()
+                var prevIndex = shuffleQueue.previous()
+                val filterVip = shouldFilterVipSongs()
+                var attempts = 0
+                while (filterVip && prevIndex in list.indices && list[prevIndex].isVip && attempts < list.size) {
+                    val nextPrev = shuffleQueue.previous()
+                    if (nextPrev == prevIndex) break
+                    prevIndex = nextPrev
+                    attempts++
+                }
                 if (prevIndex in list.indices) {
                     _currentIndex.value = prevIndex
                     onPlaySongRequest(list[prevIndex], null, 0L)
                 }
                 return
             }
-            val prevIndex = (_currentIndex.value - 1).coerceAtLeast(0)
+            val prevIndex =
+                findPreviousNonVipIndexInBounds(_currentIndex.value - 1, list)
+                    .takeIf { it in list.indices }
+                    ?: (_currentIndex.value - 1).coerceAtLeast(0)
             if (prevIndex in list.indices) {
                 _currentIndex.value = prevIndex
                 onPlaySongRequest(list[prevIndex], null, 0L)
@@ -978,6 +1025,30 @@ class PlaybackQueueManager(
             if (!list[idx].isVip) return idx
         }
         return startIndex
+    }
+
+    private fun findNextNonVipIndexInBounds(
+        startIndex: Int,
+        list: List<Song>,
+    ): Int {
+        if (startIndex !in list.indices) return -1
+        if (!shouldFilterVipSongs()) return startIndex
+        for (idx in startIndex until list.size) {
+            if (!list[idx].isVip) return idx
+        }
+        return -1
+    }
+
+    private fun findPreviousNonVipIndexInBounds(
+        startIndex: Int,
+        list: List<Song>,
+    ): Int {
+        if (startIndex !in list.indices) return -1
+        if (!shouldFilterVipSongs()) return startIndex
+        for (idx in startIndex downTo 0) {
+            if (!list[idx].isVip) return idx
+        }
+        return -1
     }
 
     /**

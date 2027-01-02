@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
+import org.melodist.api.PlaybackVipTier
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 
@@ -16,6 +17,7 @@ class PlaybackPolicyCoordinator(
     scope: CoroutineScope,
     currentRoomFlow: StateFlow<*>,
     isBothVipFlow: StateFlow<Boolean>,
+    effectiveVipTierFlow: StateFlow<PlaybackVipTier>,
     currentSongFlow: StateFlow<Song?>,
     private val policies: List<PlaybackStreamPolicy>,
 ) {
@@ -25,9 +27,23 @@ class PlaybackPolicyCoordinator(
         combine(
             currentRoomFlow,
             isBothVipFlow,
+            effectiveVipTierFlow,
             currentSongFlow,
-        ) { room, bothVip, song ->
-            room != null && !bothVip && song?.isVip == true
+        ) { room, bothVip, vipTier, song ->
+            val isLocalOrWebDav =
+                song != null &&
+                    (
+                        song.songMid.startsWith("webdav_") ||
+                            song.songMid.startsWith("local_") ||
+                            !song.localFilePath.isNullOrBlank()
+                    )
+            val isRestricted =
+                if (room != null) {
+                    vipTier == PlaybackVipTier.NONE || !bothVip
+                } else {
+                    vipTier == PlaybackVipTier.NONE
+                }
+            song != null && !isLocalOrWebDav && song.isVip && isRestricted
         }.stateIn(
             scope = scope,
             started = SharingStarted.Eagerly,
@@ -47,15 +63,23 @@ class PlaybackPolicyCoordinator(
     }
 
     /**
-     * 决议当前有效播放时长（毫秒）。
+     * 决议当前策略显式指定的时长（毫秒）；返回 null 表示不干预，交由播放器实际音频时长决定。
      */
-    fun resolveDurationMs(song: Song): Long {
+    fun resolvePolicyDurationMs(song: Song): Long? {
         for (policy in sortedPolicies) {
             if (policy.isActive(song)) {
                 val duration = policy.resolveDurationMs(song)
                 if (duration != null) return duration
             }
         }
+        return null
+    }
+
+    /**
+     * 决议当前有效播放时长（毫秒）。
+     */
+    fun resolveDurationMs(song: Song): Long {
+        resolvePolicyDurationMs(song)?.let { return it }
         return if (song.durationSeconds > 0) song.durationSeconds * MILLIS_PER_SECOND else 0L
     }
 

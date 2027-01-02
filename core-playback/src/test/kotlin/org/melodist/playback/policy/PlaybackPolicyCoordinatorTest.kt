@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.melodist.api.PlaybackVipTier
 import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 
@@ -17,6 +18,7 @@ class PlaybackPolicyCoordinatorTest {
         mid: String,
         isVip: Boolean,
         durationSeconds: Int = 180,
+        localFilePath: String? = null,
     ): Song =
         Song(
             songId = mid.hashCode().toLong(),
@@ -26,36 +28,32 @@ class PlaybackPolicyCoordinatorTest {
             album = "Album",
             isVip = isVip,
             durationSeconds = durationSeconds,
+            localFilePath = localFilePath,
         )
 
     @Test
     fun `test ListenTogetherTrialPolicy behavior when active and inactive`() {
-        var isInRoom = false
-        var isBothVip = true
+        var isVipRestricted = false
         val policy =
             ListenTogetherTrialPolicy(
-                isInRoomProvider = { isInRoom },
-                isBothVipProvider = { isBothVip },
+                isVipRestrictedProvider = { isVipRestricted },
             )
 
         val vipSong = createSong("vip_track", isVip = true, durationSeconds = 240)
         val freeSong = createSong("free_track", isVip = false, durationSeconds = 180)
+        val localSong = createSong("local_track", isVip = true, localFilePath = "/tmp/a.flac")
 
-        // 场景 1：未进房时，不激活
+        // 场景 1：有 VIP 权限时，不激活
         assertFalse(policy.isActive(vipSong))
 
-        // 场景 2：在房且双 VIP 时，不激活
-        isInRoom = true
-        isBothVip = true
-        assertFalse(policy.isActive(vipSong))
-
-        // 场景 3：在房但非双 VIP，播放免费歌曲时，不激活
-        isBothVip = false
+        // 场景 2：权限受限时，播放免费或本地歌曲不激活
+        isVipRestricted = true
         assertFalse(policy.isActive(freeSong))
+        assertFalse(policy.isActive(localSong))
 
-        // 场景 4：在房但非双 VIP，播放 VIP 歌曲，策略激活
+        // 场景 3：权限受限时，播放 VIP 在线歌曲，策略激活且不硬截断试听时长
         assertTrue(policy.isActive(vipSong))
-        assertEquals(60_000L, policy.resolveDurationMs(vipSong))
+        assertNull(policy.resolveDurationMs(vipSong))
         assertEquals(AudioQualityTier.Standard, policy.resolveInitialTier(vipSong, AudioQualityTier.Master))
         assertFalse(policy.isQualityProbeAllowed(vipSong))
         assertTrue(policy.shouldBypassCache(vipSong))
@@ -66,16 +64,22 @@ class PlaybackPolicyCoordinatorTest {
     }
 
     @Test
-    fun `test PlaybackPolicyCoordinator resolves fallback when no policy active`() {
+    fun `test PlaybackPolicyCoordinator unifies single non-VIP and ListenTogether trial`() {
         val scope = CoroutineScope(Dispatchers.Unconfined + SupervisorJob())
         val roomFlow = MutableStateFlow<String?>(null)
         val bothVipFlow = MutableStateFlow(true)
+        val vipTierFlow = MutableStateFlow(PlaybackVipTier.GREEN)
         val currentSongFlow = MutableStateFlow<Song?>(null)
 
         val policy =
             ListenTogetherTrialPolicy(
-                isInRoomProvider = { roomFlow.value != null },
-                isBothVipProvider = { bothVipFlow.value },
+                isVipRestrictedProvider = {
+                    if (roomFlow.value != null) {
+                        !bothVipFlow.value
+                    } else {
+                        vipTierFlow.value == PlaybackVipTier.NONE
+                    }
+                },
             )
 
         val coordinator =
@@ -83,13 +87,16 @@ class PlaybackPolicyCoordinatorTest {
                 scope = scope,
                 currentRoomFlow = roomFlow,
                 isBothVipFlow = bothVipFlow,
+                effectiveVipTierFlow = vipTierFlow,
                 currentSongFlow = currentSongFlow,
                 policies = listOf(policy),
             )
 
         val normalSong = createSong("normal_track", isVip = false, durationSeconds = 200)
+        val vipSong = createSong("vip_track", isVip = true, durationSeconds = 300)
 
         assertEquals(200_000L, coordinator.resolveDurationMs(normalSong))
+        assertNull(coordinator.resolvePolicyDurationMs(normalSong))
         assertNull(coordinator.resolveInitialTier(normalSong, AudioQualityTier.HiRes))
         assertTrue(coordinator.isQualityProbeAllowed(normalSong))
         assertFalse(coordinator.shouldBypassCache(normalSong))
@@ -100,15 +107,26 @@ class PlaybackPolicyCoordinatorTest {
         assertFalse(coordinator.isTrialActive(normalSong))
         assertFalse(coordinator.isListenTogetherTrialActive.value)
 
-        // 模拟进房且非双 VIP 播放 VIP
-        val vipSong = createSong("vip_track", isVip = true, durationSeconds = 300)
-        roomFlow.value = "room_1"
-        bothVipFlow.value = false
+        // 场景 1：单人非 VIP 播放 VIP 歌曲
+        vipTierFlow.value = PlaybackVipTier.NONE
         currentSongFlow.value = vipSong
-
         assertTrue(coordinator.isTrialActive(vipSong))
         assertTrue(coordinator.isListenTogetherTrialActive.value)
-        assertEquals(60_000L, coordinator.resolveDurationMs(vipSong))
+        assertNull(coordinator.resolvePolicyDurationMs(vipSong))
+        assertTrue(coordinator.isForceTrial(vipSong))
+        assertEquals("试听", coordinator.resolveTierBadgeText(vipSong, AudioQualityTier.Standard))
+
+        // 场景 2：单人 VIP 播放 VIP 歌曲
+        vipTierFlow.value = PlaybackVipTier.GREEN
+        assertFalse(coordinator.isTrialActive(vipSong))
+        assertFalse(coordinator.isListenTogetherTrialActive.value)
+
+        // 场景 3：一起听非双 VIP 播放 VIP 歌曲（即使自己为 VIP）
+        roomFlow.value = "room_1"
+        bothVipFlow.value = false
+        assertTrue(coordinator.isTrialActive(vipSong))
+        assertTrue(coordinator.isListenTogetherTrialActive.value)
+        assertNull(coordinator.resolvePolicyDurationMs(vipSong))
         assertEquals(AudioQualityTier.Standard, coordinator.resolveInitialTier(vipSong, AudioQualityTier.Master))
         assertFalse(coordinator.isQualityProbeAllowed(vipSong))
         assertTrue(coordinator.shouldBypassCache(vipSong))

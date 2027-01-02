@@ -1172,7 +1172,7 @@ suspend fun MusicApiService.fetchUserIsVip(encUin: String): Boolean =
               "profile": {
                 "module": "music.UnifiedHomepage.UnifiedHomepageSrv",
                 "method": "GetHomepageHeader",
-                "param": { "enc_uin": "$encUin", "IsQueryTabDetail": 1 }
+                "param": { "uin": "$encUin", "IsQueryTabDetail": 1 }
               }
             }
             """.trimIndent()
@@ -1187,6 +1187,18 @@ suspend fun MusicApiService.fetchUserIsVip(encUin: String): Boolean =
                     ?.get("Info")
                     ?.jsonObject ?: return@withContext false
 
+            val isGrayIconUrl: (String) -> Boolean = { url ->
+                url.contains("/d-") ||
+                    url.contains("gray") ||
+                    url.contains("grey") ||
+                    url.contains("unlight") ||
+                    url.contains("_g.") ||
+                    url.contains("_g_") ||
+                    url.contains("_off") ||
+                    url.contains("novip") ||
+                    url.contains("no_vip")
+            }
+
             val hasVipIcon =
                 info["Icons"]?.jsonArray?.any { iconEl ->
                     val url =
@@ -1195,7 +1207,9 @@ suspend fun MusicApiService.fetchUserIsVip(encUin: String): Boolean =
                             ?.contentOrNull
                             .orEmpty()
                             .lowercase()
-                    url.contains("/vip/") || url.contains("svip") || url.contains("/pay/")
+                    !isGrayIconUrl(url) &&
+                        !url.contains("/audio/") &&
+                        (url.contains("/vip/") || url.contains("svip") || url.contains("/pay/"))
                 } == true
 
             val hasVipNewIcon =
@@ -1208,22 +1222,32 @@ suspend fun MusicApiService.fetchUserIsVip(encUin: String): Boolean =
                             ?.contentOrNull
                             .orEmpty()
                             .lowercase()
-                    helpText.contains("绿钻") ||
-                        helpText.contains("VIP") ||
-                        helpText.contains("vip") ||
-                        helpText.contains("超级会员") ||
-                        helpText.contains("SVIP") ||
-                        srcUrl.contains("/vip") ||
-                        srcUrl.contains("svip")
+                    srcUrl.isNotBlank() &&
+                        !isGrayIconUrl(srcUrl) &&
+                        !srcUrl.contains("/audio/") &&
+                        !helpText.contains("开通") &&
+                        !helpText.contains("听书") &&
+                        (
+                            helpText.contains("绿钻") ||
+                                helpText.contains("VIP", ignoreCase = true) ||
+                                helpText.contains("超级会员") ||
+                                helpText.contains("SVIP", ignoreCase = true) ||
+                                srcUrl.contains("/vip") ||
+                                srcUrl.contains("svip")
+                        )
                 } == true
 
             val vipObj = info["VipInfo"]?.jsonObject
             val isVipLegacy =
                 (vipObj?.get("isVip")?.jsonPrimitive?.intOrNull ?: 0) > 0 ||
-                    (vipObj?.get("vipType")?.jsonPrimitive?.intOrNull ?: 0) > 0 ||
-                    (vipObj?.get("vipLevel")?.jsonPrimitive?.intOrNull ?: 0) > 0
+                    (vipObj?.get("vipType")?.jsonPrimitive?.intOrNull ?: 0) > 0
 
-            hasVipIcon || hasVipNewIcon || isVipLegacy
+            val result = hasVipIcon || hasVipNewIcon || isVipLegacy
+            ApiLogger.i(
+                "MusicApiListenTogether",
+                "fetchUserIsVip: result=$result (icon=$hasVipIcon, newIcon=$hasVipNewIcon, legacy=$isVipLegacy)",
+            )
+            result
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             false

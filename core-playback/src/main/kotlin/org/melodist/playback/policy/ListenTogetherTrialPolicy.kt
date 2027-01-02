@@ -4,23 +4,27 @@ import org.melodist.model.AudioQualityTier
 import org.melodist.model.Song
 
 /**
- * 一起听非双 VIP 房间试听流策略。
- * 当房间成员非双方均为 VIP 且播放 VIP 歌曲时，截断时长为 60 秒，强制使用标准音质，跳过探针并阻止切换音质。
+ * VIP 试听流策略。
+ * 当单人非 VIP 或一起听房间存在非 VIP 成员且播放 VIP 在线歌曲时，强制拉取试听流、使用标准音质、跳过探针并禁止切换音质。
  */
 class ListenTogetherTrialPolicy(
-    private val isInRoomProvider: () -> Boolean,
-    private val isBothVipProvider: () -> Boolean,
+    private val isVipRestrictedProvider: () -> Boolean,
 ) : PlaybackStreamPolicy {
-    override val name: String = "ListenTogetherTrial"
+    override val name: String = "VipTrial"
 
     override val priority: Int = 100
 
     override fun isActive(song: Song?): Boolean {
         if (song == null) return false
-        return isInRoomProvider() && !isBothVipProvider() && song.isVip
+        val isLocalOrWebDav =
+            song.songMid.startsWith("webdav_") ||
+                song.songMid.startsWith("local_") ||
+                !song.localFilePath.isNullOrBlank()
+        if (isLocalOrWebDav) return false
+        return isVipRestrictedProvider() && song.isVip
     }
 
-    override fun resolveDurationMs(song: Song): Long = 60_000L
+    override fun resolveDurationMs(song: Song): Long? = null
 
     override fun resolveInitialTier(
         song: Song,

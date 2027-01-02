@@ -18,6 +18,8 @@ import kotlinx.coroutines.withContext
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
 import org.melodist.api.PRIVATE_MSG_TYPE_IMAGE
+import org.melodist.api.PlaybackCredentialsManager
+import org.melodist.api.PlaybackVipTier
 import org.melodist.api.UserSession
 import org.melodist.api.collectListenTogetherSong
 import org.melodist.api.createListenTogetherRoom
@@ -418,6 +420,7 @@ object ListenTogetherManager {
             if (room != null) {
                 resetChatState()
                 selfCreatedRoomIds.add(room.showId)
+                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
                 _currentRoom.value = room
                 lastObservedSongId = currentSongId
                 lastObservedPlayMode = initialPlayMode
@@ -498,6 +501,7 @@ object ListenTogetherManager {
                         usersCount = 2,
                         isValid = true,
                     )
+                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
                 _currentRoom.value = room
                 lastObservedSongId = initialSongId
 
@@ -718,7 +722,7 @@ object ListenTogetherManager {
                         }
 
                         // 好友空间统计拉取与2分钟周期对齐
-                        val selfIsVip = UserSession.profileFlow.value.isVip
+                        val selfIsVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
                         if (state.usersCount >= 2) {
                             val myEnc = UserSession.profileFlow.value.encryptedUin
                             val partnerEnc =
@@ -751,7 +755,9 @@ object ListenTogetherManager {
                                         try {
                                             val vipStatus = apiService.fetchUserIsVip(partnerEnc)
                                             partnerVipCache[partnerEnc] = vipStatus
-                                            _isBothVip.value = UserSession.profileFlow.value.isVip && vipStatus
+                                            val latestSelfVip =
+                                                PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                                            _isBothVip.value = latestSelfVip && vipStatus
                                         } finally {
                                             pendingPartnerVipFetches.remove(partnerEnc)
                                         }
