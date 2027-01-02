@@ -78,7 +78,7 @@ fun PlayerControlBar(
     val playPauseSize by animateDpAsState(
         targetValue =
             when {
-                showSkipButtons -> 54.dp
+                showSkipButtons -> 64.dp
                 isLandscape -> 46.dp
                 else -> 68.dp
             },
@@ -88,7 +88,7 @@ fun PlayerControlBar(
     val playPauseCorner by animateDpAsState(
         targetValue =
             when {
-                showSkipButtons -> 16.dp
+                showSkipButtons -> 20.dp
                 isLandscape -> 23.dp
                 else -> 24.dp
             },
@@ -98,7 +98,7 @@ fun PlayerControlBar(
     val playPauseIconSize by animateDpAsState(
         targetValue =
             when {
-                showSkipButtons -> 30.dp
+                showSkipButtons -> 34.dp
                 isLandscape -> 26.dp
                 else -> 38.dp
             },
@@ -109,7 +109,7 @@ fun PlayerControlBar(
     val auxBtnSize by animateDpAsState(
         targetValue =
             when {
-                showSkipButtons -> 36.dp
+                showSkipButtons -> 44.dp
                 isLandscape -> 38.dp
                 else -> 48.dp
             },
@@ -120,7 +120,7 @@ fun PlayerControlBar(
     val auxIconSize by animateDpAsState(
         targetValue =
             when {
-                showSkipButtons -> 20.dp
+                showSkipButtons -> 23.dp
                 isLandscape -> 20.dp
                 else -> 24.dp
             },
@@ -320,7 +320,7 @@ fun PlayerControlBar(
                 interactionSource = prevInteractionSource,
                 modifier =
                     Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .graphicsLayer {
                             scaleX = prevScale
                             scaleY = prevScale
@@ -330,7 +330,7 @@ fun PlayerControlBar(
                     imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_previous),
                     contentDescription = "上一曲",
                     tint = contentPrimary,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }
@@ -410,7 +410,7 @@ fun PlayerControlBar(
                 interactionSource = nextInteractionSource,
                 modifier =
                     Modifier
-                        .size(42.dp)
+                        .size(48.dp)
                         .graphicsLayer {
                             scaleX = nextScale
                             scaleY = nextScale
@@ -420,7 +420,7 @@ fun PlayerControlBar(
                     imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_skip_next),
                     contentDescription = "下一曲",
                     tint = contentPrimary,
-                    modifier = Modifier.size(26.dp),
+                    modifier = Modifier.size(28.dp),
                 )
             }
         }

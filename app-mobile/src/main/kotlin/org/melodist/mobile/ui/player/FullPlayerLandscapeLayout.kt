@@ -15,6 +15,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -141,15 +142,20 @@ internal fun FullPlayerLandscapeLayout(
 
         if (isLargeLandscape) {
             val effectiveWidth = minOf(maxWidth, 1440.dp)
-            val horizontalPadding = (effectiveWidth * 0.04f).coerceIn(28.dp, 56.dp)
-            val verticalPadding = (maxHeight * 0.03f).coerceIn(12.dp, 28.dp)
-            val columnGap = (effectiveWidth * 0.04f).coerceIn(28.dp, 56.dp)
+            val horizontalPadding = (effectiveWidth * 0.05f).coerceIn(32.dp, 64.dp)
+            val verticalPadding = (maxHeight * 0.04f).coerceIn(16.dp, 32.dp)
+            val columnGap = (effectiveWidth * 0.045f).coerceIn(28.dp, 60.dp)
             val availableHeight = maxHeight - verticalPadding * 2
-            val maxCoverSize = (availableHeight - 135.dp).coerceAtLeast(220.dp)
-            val coverBoxSize = minOf(effectiveWidth * 0.42f, maxCoverSize).coerceIn(220.dp, 620.dp)
-            val contentWidth = coverBoxSize * 0.92f
+            val maxCoverSize = (availableHeight - 216.dp).coerceAtLeast(220.dp)
+            val coverBoxSize = minOf(effectiveWidth * 0.34f, maxCoverSize).coerceIn(220.dp, 396.dp)
+            val contentWidth = maxOf(coverBoxSize * 0.92f, 268.dp)
+            val leftColumnWidth = maxOf(coverBoxSize, contentWidth)
+            val isLocalOrWebDav =
+                song?.songMid?.startsWith("webdav_") == true ||
+                    song?.songMid?.startsWith("local_") == true ||
+                    !song?.localFilePath.isNullOrBlank()
 
-            // 大屏横屏两栏布局：超宽屏限宽居中，左侧大封面 + 进度/5键控制，右侧歌名 + 歌词
+            // 大屏横屏两栏布局：超宽屏限宽居中，左侧封面 + 音质/收藏 + 进度/5键控制，右侧歌名 + 歌词
             Box(
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
@@ -163,7 +169,7 @@ internal fun FullPlayerLandscapeLayout(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(
-                        modifier = Modifier.width(coverBoxSize).fillMaxHeight(),
+                        modifier = Modifier.width(leftColumnWidth).fillMaxHeight(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
                     ) {
@@ -185,27 +191,31 @@ internal fun FullPlayerLandscapeLayout(
                                 onLongClick = { onLongClickCover(song) },
                                 shadowTint = monetColors.shadowTint,
                                 isDark = isDark,
-                                bottomOverlay = {
-                                    CoverCornerOverlay(
-                                        badgeText = badgeText,
-                                        isFavorite = isFavorite,
-                                        isFavSupported = isFavSupported,
-                                        animatedAccentColor = animatedAccentColor,
-                                        onOpenQualitySheet = onOpenQualitySheet,
-                                        onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
-                                        modifier = Modifier.align(Alignment.BottomCenter),
-                                    )
-                                },
                                 modifier = Modifier.fillMaxSize(),
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(14.dp))
 
                         Column(
                             modifier = Modifier.width(contentWidth),
                             horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
+                            LargeLandscapeActionRow(
+                                badgeText = badgeText,
+                                isLocalOrWebDav = isLocalOrWebDav,
+                                isListenTogetherTrial = isListenTogetherTrial,
+                                isFavorite = isFavorite,
+                                isFavSupported = isFavSupported,
+                                animatedAccentColor = animatedAccentColor,
+                                contentPrimary = contentPrimary,
+                                isDark = isDark,
+                                onOpenQualitySheet = onOpenQualitySheet,
+                                onToggleFavorite = { PlaybackManager.toggleCurrentSongFavorite() },
+                            )
+
+                            Spacer(modifier = Modifier.height(6.dp))
+
                             PlayerProgressSlider(
                                 durationMs = durationMs,
                                 accentColor = animatedAccentColor,
@@ -213,7 +223,7 @@ internal fun FullPlayerLandscapeLayout(
                                 textColor = contentSecondary,
                             )
 
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
 
                             PlayerControlBar(
                                 isPlaying = isPlaying,
@@ -735,6 +745,99 @@ internal fun FullPlayerLandscapeLayout(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LargeLandscapeActionRow(
+    badgeText: String,
+    isLocalOrWebDav: Boolean,
+    isListenTogetherTrial: Boolean,
+    isFavorite: Boolean,
+    isFavSupported: Boolean,
+    animatedAccentColor: Color,
+    contentPrimary: Color,
+    isDark: Boolean,
+    onOpenQualitySheet: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val favContainerColor =
+        if (isDark) {
+            Color.White.copy(alpha = 0.08f)
+        } else {
+            Color.Black.copy(alpha = 0.05f)
+        }
+    val favTint = if (isFavorite) MaterialTheme.colorScheme.error else contentPrimary.copy(alpha = 0.85f)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val badgeColor = animatedAccentColor.copy(alpha = 0.12f)
+        val badgeBorder = BorderStroke(1.dp, animatedAccentColor.copy(alpha = 0.32f))
+
+        if (isLocalOrWebDav) {
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = badgeColor,
+                border = badgeBorder,
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = animatedAccentColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        } else {
+            Surface(
+                onClick = {
+                    if (isListenTogetherTrial) {
+                        PlaybackManager.notifyUser("试听音乐不支持切换音质哦")
+                    } else {
+                        onOpenQualitySheet()
+                    }
+                },
+                shape = RoundedCornerShape(8.dp),
+                color = badgeColor,
+                border = badgeBorder,
+            ) {
+                Text(
+                    text = badgeText,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = animatedAccentColor,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        if (isFavSupported) {
+            FilledTonalIconButton(
+                onClick = onToggleFavorite,
+                modifier = Modifier.size(36.dp),
+                colors =
+                    IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = favContainerColor,
+                        contentColor = favTint,
+                    ),
+            ) {
+                Icon(
+                    imageVector =
+                        if (isFavorite) {
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite)
+                        } else {
+                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_favorite_border)
+                        },
+                    contentDescription = "收藏",
+                    tint = favTint,
+                    modifier = Modifier.size(20.dp),
+                )
             }
         }
     }
