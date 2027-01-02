@@ -18,6 +18,7 @@ import android.graphics.PorterDuffXfermode
 import android.graphics.Rect
 import android.os.Build
 import android.util.Log
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.Person
@@ -43,6 +44,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
+import org.melodist.api.PRIVATE_MSG_TYPE_IMAGE
 import org.melodist.api.UserProfile
 import org.melodist.api.UserSession
 import org.melodist.data.AppLifecycleManager
@@ -50,6 +52,7 @@ import org.melodist.data.AppSettingsManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.mobile.MainActivity
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
+import org.melodist.model.ListenTogetherMember
 import org.melodist.model.MessageSession
 import org.melodist.model.MessageUser
 import org.melodist.model.PrivateMessageItem
@@ -96,10 +99,10 @@ object DirectMessageNotifier {
     const val EXTRA_NOTIFICATION_ID = "extra_notification_id"
     const val EXTRA_LISTEN_TOGETHER_URL = "extra_listen_together_url"
 
-    private const val REPLY_BOOST_POLL_INTERVAL_MS = 15_000L
-    private const val REPLY_BOOST_EMPTY_LIMIT = 2
+    private const val REPLY_BOOST_POLL_INTERVAL_MS = 10_000L
+    private const val REPLY_BOOST_EMPTY_LIMIT = 3
     private const val FOREGROUND_POLL_INTERVAL_MS = 20_000L
-    private const val PLAYING_BACKGROUND_POLL_INTERVAL_MS = 45_000L
+    private const val PLAYING_BACKGROUND_POLL_INTERVAL_MS = 20_000L
     private const val BACKGROUND_JOB_PERIOD_MS = 15 * 60 * 1000L
     private const val BACKGROUND_JOB_ID = 41901
     private const val PREFS_NAME = "direct_message_notifier_state"
@@ -111,6 +114,7 @@ object DirectMessageNotifier {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val apiService = MusicApiService()
     private val knownMarkers = ConcurrentHashMap<String, Long>()
+    private val markerClaimLock = Any()
 
     @Volatile
     private var appContext: Context? = null
@@ -143,6 +147,17 @@ object DirectMessageNotifier {
         val app = context.applicationContext
         appContext = app
         ensureNotificationChannel(app)
+
+        ListenTogetherManager.onBackgroundPartnerMessage = { partner, sessionId, message ->
+            scope.launch {
+                notifyListenTogetherPartnerMessage(app, partner, sessionId, message)
+            }
+        }
+        ListenTogetherManager.onBackgroundRoomEvent = { text ->
+            scope.launch(Dispatchers.Main) {
+                Toast.makeText(app, text, Toast.LENGTH_SHORT).show()
+            }
+        }
 
         scope.launch {
             combine(
@@ -366,14 +381,19 @@ object DirectMessageNotifier {
             val marker = messageMarker(latest)
             if (marker <= 0L) continue
 
-            val previousMarker = knownMarkers[key]
-            if (previousMarker == null || marker > previousMarker) {
-                knownMarkers[key] = marker
-                updatedMarkers[key] = marker
+            val markerKeys =
+                buildList {
+                    add(key)
+                    val encUin = session.user?.encryptUin.orEmpty()
+                    if (encUin.isNotBlank() && encUin != key) add(encUin)
+                }
+            val claimedNew = tryClaimNotificationMarker(markerKeys, marker)
+            if (claimedNew) {
+                markerKeys.forEach { k -> updatedMarkers[k] = marker }
             }
 
             if (isFirstBaseline) continue
-            if (previousMarker != null && marker <= previousMarker) continue
+            if (!claimedNew) continue
             if (isFromSelf(latest, session.user, selfProfile)) continue
             hasNewIncoming = true
             if (isCurrentlyViewingSession(session)) continue
@@ -510,35 +530,69 @@ object DirectMessageNotifier {
         } else {
             val avatarUrl = latest.fromUser?.avatarUrl?.takeIf { it.isNotBlank() } ?: peerUser?.avatarUrl.orEmpty()
             val avatarBitmap = loadBitmap(context, avatarUrl, sizePx = 192, circleCrop = true)
+            val isImageMsg = latest.msgType == PRIVATE_MSG_TYPE_IMAGE
+            val imageUrl =
+                if (isImageMsg) {
+                    md?.picUrl?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        ?: md?.url?.takeIf { it.startsWith("http", ignoreCase = true) }
+                        ?: ""
+                } else {
+                    ""
+                }
+            val imageBitmap =
+                if (imageUrl.isNotBlank()) {
+                    loadBitmap(context, imageUrl, sizePx = 512, circleCrop = false)
+                } else {
+                    null
+                }
             val bodyText =
-                md?.content?.takeIf { it.isNotBlank() }
-                    ?: md?.title?.takeIf { it.isNotBlank() }
-                    ?: latest.tips.ifBlank { "发来一条新消息" }
+                if (isImageMsg) {
+                    "[图片]"
+                } else {
+                    md?.content?.takeIf { it.isNotBlank() }
+                        ?: md?.title?.takeIf { it.isNotBlank() }
+                        ?: latest.tips.ifBlank { "发来一条新消息" }
+                }
 
-            val senderPerson =
-                Person
-                    .Builder()
-                    .setName(peerNick)
-                    .setKey(sessionKey)
-                    .apply {
-                        if (avatarBitmap != null) {
-                            setIcon(IconCompat.createWithBitmap(avatarBitmap))
-                        }
-                    }.build()
-            val mePerson = Person.Builder().setName(UserSession.profile.nick.ifBlank { "我" }).build()
-            val timestampMs = normalizeEpochMillis(latest.timeSec)
-            val messagingStyle =
-                NotificationCompat
-                    .MessagingStyle(mePerson)
-                    .addMessage(bodyText, timestampMs, senderPerson)
+            if (imageBitmap != null) {
+                builder
+                    .setContentTitle(peerNick)
+                    .setContentText(bodyText)
+                    .setLargeIcon(avatarBitmap ?: imageBitmap)
+                    .setStyle(
+                        NotificationCompat
+                            .BigPictureStyle()
+                            .bigPicture(imageBitmap)
+                            .bigLargeIcon(avatarBitmap)
+                            .setBigContentTitle(peerNick)
+                            .setSummaryText(bodyText),
+                    ).addAction(replyAction)
+            } else {
+                val senderPerson =
+                    Person
+                        .Builder()
+                        .setName(peerNick)
+                        .setKey(sessionKey)
+                        .apply {
+                            if (avatarBitmap != null) {
+                                setIcon(IconCompat.createWithBitmap(avatarBitmap))
+                            }
+                        }.build()
+                val mePerson = Person.Builder().setName(UserSession.profile.nick.ifBlank { "我" }).build()
+                val timestampMs = normalizeEpochMillis(latest.timeSec)
+                val messagingStyle =
+                    NotificationCompat
+                        .MessagingStyle(mePerson)
+                        .addMessage(bodyText, timestampMs, senderPerson)
 
-            builder
-                .setContentTitle(peerNick)
-                .setContentText(bodyText)
-                .setStyle(messagingStyle)
-                .addAction(replyAction)
-            if (avatarBitmap != null) {
-                builder.setLargeIcon(avatarBitmap)
+                builder
+                    .setContentTitle(peerNick)
+                    .setContentText(bodyText)
+                    .setStyle(messagingStyle)
+                    .addAction(replyAction)
+                if (avatarBitmap != null) {
+                    builder.setLargeIcon(avatarBitmap)
+                }
             }
         }
 
@@ -546,7 +600,65 @@ object DirectMessageNotifier {
             NotificationManagerCompat.from(context).notify(notificationId, builder.build())
         } catch (e: SecurityException) {
             Log.w(TAG, "Missing notification permission", e)
+        } catch (e: RuntimeException) {
+            Log.w(TAG, "Failed to post direct message notification", e)
         }
+    }
+
+    private fun tryClaimNotificationMarker(
+        keys: List<String>,
+        marker: Long,
+    ): Boolean {
+        val validKeys = keys.filter { it.isNotBlank() }.distinct()
+        if (validKeys.isEmpty() || marker <= 0L) return false
+        synchronized(markerClaimLock) {
+            val maxPrev = validKeys.maxOfOrNull { knownMarkers[it] ?: 0L } ?: 0L
+            if (marker <= maxPrev) return false
+            validKeys.forEach { k -> knownMarkers[k] = marker }
+            return true
+        }
+    }
+
+    private suspend fun notifyListenTogetherPartnerMessage(
+        context: Context,
+        partner: ListenTogetherMember,
+        sessionId: String,
+        latest: PrivateMessageItem,
+    ) {
+        if (AppLifecycleManager.isForeground.value) return
+        if (!AppSettingsManager.settings.value.enableBackgroundMessageNotification) return
+        if (!UserSession.isLoggedIn) return
+        val marker = messageMarker(latest)
+        val primaryKey = sessionId.ifBlank { partner.encryptUin }
+        if (primaryKey.isBlank() || marker <= 0L) return
+        val markerKeys =
+            buildList {
+                add(primaryKey)
+                if (partner.encryptUin.isNotBlank() && partner.encryptUin != primaryKey) {
+                    add(partner.encryptUin)
+                }
+            }
+        if (!tryClaimNotificationMarker(markerKeys, marker)) return
+
+        appContext?.let { ctx ->
+            val editor = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit()
+            markerKeys.forEach { k -> editor.putLong("$PREF_MARKER_PREFIX$k", marker) }
+            editor.apply()
+        }
+
+        val session =
+            MessageSession(
+                sessionId = sessionId,
+                user =
+                    MessageUser(
+                        uin = partner.encryptUin,
+                        encryptUin = partner.encryptUin,
+                        nick = partner.nick,
+                        avatarUrl = partner.headUrl,
+                    ),
+                latestMessage = latest,
+            )
+        showDirectMessageNotification(context, session, latest)
     }
 
     private fun buildDirectReplyAction(
@@ -665,7 +777,20 @@ object DirectMessageNotifier {
             return true
         }
         val peer = session.user ?: return false
-        return activeUid != null && (activeUid == peer.uin || activeUid == peer.encryptUin)
+        if (activeUid != null && (activeUid == peer.uin || activeUid == peer.encryptUin)) {
+            return true
+        }
+        if (ListenTogetherManager.isInRoom) {
+            val partnerEnc = ListenTogetherManager.chatPartner.value?.encryptUin.orEmpty()
+            if (partnerEnc.isNotBlank() && (partnerEnc == peer.encryptUin || partnerEnc == peer.uin)) {
+                return true
+            }
+            val roomSessionId = ListenTogetherManager.chatSessionId.value.orEmpty()
+            if (roomSessionId.isNotBlank() && roomSessionId == session.sessionId) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun isFromSelf(

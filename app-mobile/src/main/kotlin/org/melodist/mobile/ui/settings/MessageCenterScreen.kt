@@ -4,6 +4,7 @@ import android.app.Activity
 import android.widget.Toast
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
@@ -108,13 +109,20 @@ import org.melodist.api.UserProfile
 import org.melodist.api.UserSession
 import org.melodist.api.getFansList
 import org.melodist.api.getPrivateMessages
+import org.melodist.api.sendPrivateImageMessage
 import org.melodist.api.sendPrivateMessage
 import org.melodist.data.AppLifecycleManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.data.MessageInteractCategory
 import org.melodist.mobile.notification.DirectMessageNotifier
 import org.melodist.mobile.ui.components.InAppWebViewActivity
+import org.melodist.mobile.ui.components.ChatImageBubble
+import org.melodist.mobile.ui.components.FullScreenImageViewer
+import org.melodist.mobile.ui.components.NewMessagesScrollPill
 import org.melodist.mobile.ui.components.RelationUserPickerSheet
+import org.melodist.mobile.ui.components.isImagePrivateMessage
+import org.melodist.mobile.ui.components.prepareChatImageForUpload
+import org.melodist.mobile.ui.components.resolveImagePreviewCandidates
 import org.melodist.mobile.ui.navigation.QqMusicLinkCallbacks
 import org.melodist.mobile.ui.navigation.QqMusicLinkNavigator
 import org.melodist.mobile.ui.theme.AppMotion
@@ -1389,6 +1397,86 @@ private fun PrivateSessionDetailScreen(
     val targetUin = session.user?.let { it.uin.ifBlank { it.encryptUin } }.orEmpty()
     var resolvedUser by remember(session.sessionId, targetUin) { mutableStateOf(session.user) }
     var isMutualFollow by remember(session.sessionId, targetUin) { mutableStateOf(false) }
+    var previewImageCandidates by remember { mutableStateOf<List<String>?>(null) }
+    var lastNewestKey by remember(session.sessionId, targetUin) { mutableStateOf<String?>(null) }
+    var hasPendingNewMessages by remember(session.sessionId, targetUin) { mutableStateOf(false) }
+
+    val newestMessageKey =
+        reversedMessages.firstOrNull()?.let { newest ->
+            newest.id.ifBlank { "${newest.sequence}_${newest.timeSec}" }
+        }
+    val isNearBottom by remember {
+        derivedStateOf { listState.firstVisibleItemIndex <= 1 }
+    }
+
+    LaunchedEffect(isNearBottom) {
+        if (isNearBottom) {
+            hasPendingNewMessages = false
+        }
+    }
+
+    LaunchedEffect(newestMessageKey) {
+        if (newestMessageKey == null) {
+            lastNewestKey = null
+            hasPendingNewMessages = false
+            return@LaunchedEffect
+        }
+        val prev = lastNewestKey
+        lastNewestKey = newestMessageKey
+        if (prev != null && prev != newestMessageKey) {
+            if (listState.firstVisibleItemIndex <= 1) {
+                listState.animateScrollToItem(0)
+                hasPendingNewMessages = false
+            } else {
+                hasPendingNewMessages = true
+            }
+        }
+    }
+
+    val imagePickerLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null || isSending || targetUin.isBlank()) return@rememberLauncherForActivityResult
+            isSending = true
+            scope.launch {
+                try {
+                    val prepared = prepareChatImageForUpload(context, uri)
+                    if (prepared == null) {
+                        Toast.makeText(context, "图片读取失败或超出大小限制", Toast.LENGTH_SHORT).show()
+                        return@launch
+                    }
+                    val lastMsg = messages.lastOrNull()
+                    val uploadedUrl =
+                        apiService.sendPrivateImageMessage(
+                            userId = targetUin,
+                            bytes = prepared.bytes,
+                            fileName = prepared.fileName,
+                            contentType = prepared.contentType,
+                            width = prepared.width,
+                            height = prepared.height,
+                            sessionId = session.sessionId,
+                            lastId = lastMsg?.id.orEmpty(),
+                            lastMsgSeq = lastMsg?.sequence ?: 0L,
+                        )
+                    if (!uploadedUrl.isNullOrBlank()) {
+                        onMessageSent()
+                        DirectMessageNotifier.onUserReplied()
+                        hasPendingNewMessages = false
+                        messages =
+                            apiService
+                                .getPrivateMessages(sessionId = session.sessionId, userId = targetUin)
+                                .messages
+                                .sortedBy { it.timeSec }
+                        if (messages.isNotEmpty()) {
+                            listState.animateScrollToItem(0)
+                        }
+                    } else {
+                        Toast.makeText(context, "图片发送失败", Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    isSending = false
+                }
+            }
+        }
 
     DisposableEffect(session.sessionId, targetUin) {
         DirectMessageNotifier.setActiveChat(sessionId = session.sessionId, userId = targetUin)
@@ -1557,6 +1645,11 @@ private fun PrivateSessionDetailScreen(
                                     isFromSelf = isFromSelf,
                                     avatarUrl = avatarUrl,
                                     showTimeDivider = showTimeDivider,
+                                    onImageClick = { candidates ->
+                                        if (candidates.isNotEmpty()) {
+                                            previewImageCandidates = candidates
+                                        }
+                                    },
                                     onActionClick = { actionTarget ->
                                         val md = msg.metaData
                                         scope.launch {
@@ -1578,6 +1671,19 @@ private fun PrivateSessionDetailScreen(
                             }
                         }
                     }
+                }
+
+                if (hasPendingNewMessages) {
+                    NewMessagesScrollPill(
+                        onClick = {
+                            hasPendingNewMessages = false
+                            scope.launch { listState.animateScrollToItem(0) }
+                        },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 10.dp),
+                    )
                 }
             }
 
@@ -1618,10 +1724,24 @@ private fun PrivateSessionDetailScreen(
                 ChatInputBar(
                     inputState = inputState,
                     isSending = isSending,
+                    onPickImage = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
                     onSend = submitMessage,
                 )
             }
         }
+    }
+
+    previewImageCandidates?.let { candidates ->
+        FullScreenImageViewer(
+            imageUrl = candidates.first(),
+            candidates = candidates,
+            filePrefix = "melodist_dm",
+            onDismissRequest = { previewImageCandidates = null },
+        )
     }
 }
 
@@ -1634,8 +1754,10 @@ private fun ChatMessageBubbleItem(
     isFromSelf: Boolean,
     avatarUrl: String,
     showTimeDivider: Boolean,
+    onImageClick: (List<String>) -> Unit,
     onActionClick: (String?) -> Unit,
 ) {
+    val isImageMsg = isImagePrivateMessage(msg)
     val md = msg.metaData
     val actionTarget =
         remember(msg) {
@@ -1657,7 +1779,8 @@ private fun ChatMessageBubbleItem(
     val bodyText =
         md?.content?.takeIf { it.isNotBlank() }
             ?: msg.tips.ifBlank { "[暂不支持的消息类型: ${msg.msgType}]" }
-    val isRichCard = !md?.title.isNullOrBlank() || !md?.picUrl.isNullOrBlank() || actionLabel != null
+    val hasDistinctTitle = !md?.title.isNullOrBlank() && md.title.trim() != bodyText.trim()
+    val isRichCard = hasDistinctTitle || !md?.picUrl.isNullOrBlank() || actionLabel != null
 
     val bubbleShape =
         if (isFromSelf) {
@@ -1709,78 +1832,86 @@ private fun ChatMessageBubbleItem(
                 Spacer(modifier = Modifier.width(8.dp))
             }
 
-            Surface(
-                shape = bubbleShape,
-                color = bubbleColor,
-                contentColor = bubbleContentColor,
-                modifier =
-                    Modifier
-                        .then(
-                            if (isRichCard) {
-                                Modifier.widthIn(min = 200.dp, max = 272.dp)
-                            } else {
-                                Modifier.widthIn(max = 264.dp)
-                            },
-                        ).clip(bubbleShape)
-                        .then(
-                            if (actionLabel != null) {
-                                Modifier.clickable { onActionClick(actionTarget) }
-                            } else {
-                                Modifier
-                            },
-                        ),
-            ) {
-                if (isRichCard) {
-                    Column(modifier = Modifier.padding(12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                if (!md?.title.isNullOrBlank()) {
+            if (isImageMsg) {
+                ChatImageBubble(
+                    msg = msg,
+                    maxWidth = 220.dp,
+                    onClick = { onImageClick(resolveImagePreviewCandidates(msg)) },
+                )
+            } else {
+                Surface(
+                    shape = bubbleShape,
+                    color = bubbleColor,
+                    contentColor = bubbleContentColor,
+                    modifier =
+                        Modifier
+                            .then(
+                                if (isRichCard) {
+                                    Modifier.widthIn(min = 200.dp, max = 272.dp)
+                                } else {
+                                    Modifier.widthIn(max = 264.dp)
+                                },
+                            ).clip(bubbleShape)
+                            .then(
+                                if (actionLabel != null) {
+                                    Modifier.clickable { onActionClick(actionTarget) }
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                ) {
+                    if (isRichCard) {
+                        Column(modifier = Modifier.padding(12.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    if (hasDistinctTitle) {
+                                        Text(
+                                            text = md.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                    }
                                     Text(
-                                        text = md.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 2,
+                                        text = bodyText,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 3,
                                         overflow = TextOverflow.Ellipsis,
                                     )
-                                    Spacer(modifier = Modifier.height(4.dp))
                                 }
+                                if (!md?.picUrl.isNullOrBlank()) {
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    AsyncImage(
+                                        model = md.picUrl,
+                                        contentDescription = null,
+                                        contentScale = ContentScale.Crop,
+                                        modifier =
+                                            Modifier
+                                                .size(48.dp)
+                                                .clip(RoundedCornerShape(10.dp)),
+                                    )
+                                }
+                            }
+                            if (actionLabel != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Text(
-                                    text = bodyText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 3,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (!md?.picUrl.isNullOrBlank()) {
-                                Spacer(modifier = Modifier.width(10.dp))
-                                AsyncImage(
-                                    model = md.picUrl,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier =
-                                        Modifier
-                                            .size(48.dp)
-                                            .clip(RoundedCornerShape(10.dp)),
+                                    text = actionLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.primary,
                                 )
                             }
                         }
-                        if (actionLabel != null) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = actionLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
+                    } else {
+                        Text(
+                            text = bodyText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
-                } else {
-                    Text(
-                        text = bodyText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
                 }
             }
 
@@ -1800,6 +1931,7 @@ private fun ChatMessageBubbleItem(
 private fun ChatInputBar(
     inputState: TextFieldState,
     isSending: Boolean,
+    onPickImage: () -> Unit,
     onSend: () -> Unit,
 ) {
     val canSend = inputState.text.isNotBlank() && !isSending
@@ -1808,9 +1940,22 @@ private fun ChatInputBar(
             Modifier
                 .fillMaxWidth()
                 .background(MaterialTheme.colorScheme.surface)
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        IconButton(
+            enabled = !isSending,
+            onClick = onPickImage,
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add_photo_alternate),
+                contentDescription = "发送图片",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(4.dp))
         Surface(
             shape = RoundedCornerShape(24.dp),
             color = MaterialTheme.colorScheme.surfaceContainerHigh,

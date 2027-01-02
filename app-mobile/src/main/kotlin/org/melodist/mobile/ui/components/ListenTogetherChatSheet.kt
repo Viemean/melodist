@@ -2,6 +2,9 @@ package org.melodist.mobile.ui.components
 
 import android.content.res.Configuration
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -48,8 +51,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -108,6 +113,38 @@ fun ListenTogetherChatSheet(
         )
     val inputState = rememberTextFieldState()
     val listState = rememberLazyListState()
+    var previewImageCandidates by remember { mutableStateOf<List<String>?>(null) }
+    var lastNewestKey by remember { mutableStateOf<String?>(null) }
+    var hasPendingNewMessages by remember { mutableStateOf(false) }
+
+    val imagePickerLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+            if (uri == null || isSending) return@rememberLauncherForActivityResult
+            coroutineScope.launch {
+                val prepared = prepareChatImageForUpload(context, uri)
+                if (prepared == null) {
+                    Toast.makeText(context, "图片读取失败或超出大小限制", Toast.LENGTH_SHORT).show()
+                    return@launch
+                }
+                val result =
+                    ListenTogetherManager.sendChatImage(
+                        bytes = prepared.bytes,
+                        fileName = prepared.fileName,
+                        contentType = prepared.contentType,
+                        width = prepared.width,
+                        height = prepared.height,
+                    )
+                result
+                    .onSuccess {
+                        hasPendingNewMessages = false
+                        if (ListenTogetherManager.chatMessages.value.isNotEmpty()) {
+                            listState.animateScrollToItem(0)
+                        }
+                    }.onFailure { err ->
+                        Toast.makeText(context, err.message ?: "图片发送失败", Toast.LENGTH_SHORT).show()
+                    }
+            }
+        }
 
     DisposableEffect(Unit) {
         ListenTogetherManager.setChatSheetOpen(true)
@@ -140,6 +177,38 @@ fun ListenTogetherChatSheet(
     }
 
     val reversedMessages = remember(messages) { messages.asReversed() }
+    val newestMessageKey =
+        reversedMessages.firstOrNull()?.let { newest ->
+            newest.id.ifBlank { "${newest.sequence}_${newest.timeSec}" }
+        }
+    val isNearBottom by remember {
+        derivedStateOf { listState.firstVisibleItemIndex <= 1 }
+    }
+
+    LaunchedEffect(isNearBottom) {
+        if (isNearBottom) {
+            hasPendingNewMessages = false
+        }
+    }
+
+    LaunchedEffect(newestMessageKey) {
+        if (newestMessageKey == null) {
+            lastNewestKey = null
+            hasPendingNewMessages = false
+            return@LaunchedEffect
+        }
+        val prev = lastNewestKey
+        lastNewestKey = newestMessageKey
+        if (prev != null && prev != newestMessageKey) {
+            if (listState.firstVisibleItemIndex <= 1) {
+                listState.animateScrollToItem(0)
+                hasPendingNewMessages = false
+            } else {
+                hasPendingNewMessages = true
+            }
+        }
+    }
+
     val shouldLoadMore by remember(hasMore, isLoadingMore, reversedMessages.size) {
         derivedStateOf {
             if (!hasMore || isLoadingMore || reversedMessages.isEmpty()) return@derivedStateOf false
@@ -289,6 +358,11 @@ fun ListenTogetherChatSheet(
                                 avatarUrl = avatarUrl,
                                 showTimeDivider = showTimeDivider,
                                 maxBubbleWidth = maxBubbleWidth,
+                                onImageClick = { candidates ->
+                                    if (candidates.isNotEmpty()) {
+                                        previewImageCandidates = candidates
+                                    }
+                                },
                             )
                         }
 
@@ -310,6 +384,19 @@ fun ListenTogetherChatSheet(
                         }
                     }
                 }
+
+                if (hasPendingNewMessages) {
+                    NewMessagesScrollPill(
+                        onClick = {
+                            hasPendingNewMessages = false
+                            coroutineScope.launch { listState.animateScrollToItem(0) }
+                        },
+                        modifier =
+                            Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 16.dp, bottom = 10.dp),
+                    )
+                }
             }
 
             // 底部单行输入栏
@@ -319,9 +406,26 @@ fun ListenTogetherChatSheet(
                     Modifier
                         .fillMaxWidth()
                         .background(MaterialTheme.colorScheme.surface)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 10.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                IconButton(
+                    enabled = !isSending,
+                    onClick = {
+                        imagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
+                        )
+                    },
+                    modifier = Modifier.size(40.dp),
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add_photo_alternate),
+                        contentDescription = "发送图片",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.width(4.dp))
                 Surface(
                     shape = RoundedCornerShape(24.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -385,6 +489,15 @@ fun ListenTogetherChatSheet(
             }
         }
     }
+
+    previewImageCandidates?.let { candidates ->
+        FullScreenImageViewer(
+            imageUrl = candidates.first(),
+            candidates = candidates,
+            filePrefix = "melodist_chat",
+            onDismissRequest = { previewImageCandidates = null },
+        )
+    }
 }
 
 @Composable
@@ -394,7 +507,9 @@ private fun RoomChatBubbleItem(
     avatarUrl: String,
     showTimeDivider: Boolean,
     maxBubbleWidth: Dp,
+    onImageClick: (List<String>) -> Unit,
 ) {
+    val isImageMsg = isImagePrivateMessage(msg)
     val md = msg.metaData
     val bodyText =
         md?.content?.takeIf { it.isNotBlank() }
@@ -448,59 +563,67 @@ private fun RoomChatBubbleItem(
                 Spacer(modifier = Modifier.width(8.dp))
             }
 
-            Surface(
-                shape = bubbleShape,
-                color = bubbleColor,
-                contentColor = bubbleContentColor,
-                modifier =
-                    Modifier.widthIn(
-                        min = if (isRichCard) 180.dp else 0.dp,
-                        max = maxBubbleWidth,
-                    ),
-            ) {
-                if (isRichCard) {
-                    Row(
-                        modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            if (md.title.isNotBlank()) {
+            if (isImageMsg) {
+                ChatImageBubble(
+                    msg = msg,
+                    maxWidth = maxBubbleWidth,
+                    onClick = { onImageClick(resolveImagePreviewCandidates(msg)) },
+                )
+            } else {
+                Surface(
+                    shape = bubbleShape,
+                    color = bubbleColor,
+                    contentColor = bubbleContentColor,
+                    modifier =
+                        Modifier.widthIn(
+                            min = if (isRichCard) 180.dp else 0.dp,
+                            max = maxBubbleWidth,
+                        ),
+                ) {
+                    if (isRichCard) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                if (md.title.isNotBlank()) {
+                                    Text(
+                                        text = md.title,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
                                 Text(
-                                    text = md.title,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 2,
+                                    text = bodyText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 3,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Spacer(modifier = Modifier.height(4.dp))
                             }
-                            Text(
-                                text = bodyText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                            if (md.picUrl.isNotBlank()) {
+                                Spacer(modifier = Modifier.width(10.dp))
+                                AsyncImage(
+                                    model = md.picUrl,
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Crop,
+                                    modifier =
+                                        Modifier
+                                            .size(44.dp)
+                                            .clip(RoundedCornerShape(8.dp)),
+                                )
+                            }
                         }
-                        if (md.picUrl.isNotBlank()) {
-                            Spacer(modifier = Modifier.width(10.dp))
-                            AsyncImage(
-                                model = md.picUrl,
-                                contentDescription = null,
-                                contentScale = ContentScale.Crop,
-                                modifier =
-                                    Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
-                            )
-                        }
+                    } else {
+                        Text(
+                            text = bodyText,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        )
                     }
-                } else {
-                    Text(
-                        text = bodyText,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                    )
                 }
             }
 

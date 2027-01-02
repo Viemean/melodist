@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
+import org.melodist.api.PRIVATE_MSG_TYPE_IMAGE
 import org.melodist.api.UserSession
 import org.melodist.model.ListenTogetherRoomInfo
 import org.melodist.playback.ListenTogetherManager
@@ -90,9 +91,13 @@ fun ListenTogetherPreviewPill(
             return@LaunchedEffect
         }
         val text =
-            msg.metaData?.content?.takeIf { it.isNotBlank() }
-                ?: msg.tips.takeIf { it.isNotBlank() }
-                ?: return@LaunchedEffect
+            if (msg.msgType == PRIVATE_MSG_TYPE_IMAGE) {
+                "[图片]"
+            } else {
+                msg.metaData?.content?.takeIf { it.isNotBlank() }
+                    ?: msg.tips.takeIf { it.isNotBlank() }
+                    ?: return@LaunchedEffect
+            }
         previewText = text
         delay(5000L)
         previewText = null

@@ -17,6 +17,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.melodist.api.ApiLogger
 import org.melodist.api.MusicApiService
+import org.melodist.api.PRIVATE_MSG_TYPE_IMAGE
 import org.melodist.api.UserSession
 import org.melodist.api.collectListenTogetherSong
 import org.melodist.api.createListenTogetherRoom
@@ -34,6 +35,8 @@ import org.melodist.api.quitListenTogetherRoom
 import org.melodist.api.resolveListenTogetherShareTarget
 import org.melodist.api.sendListenTogetherChat
 import org.melodist.api.sendListenTogetherSongOper
+import org.melodist.api.sendPrivateImageMessage
+import org.melodist.data.AppLifecycleManager
 import org.melodist.data.cache.MemoryCacheRegistry
 import org.melodist.model.ListenTogetherHistoryRecord
 import org.melodist.model.ListenTogetherMember
@@ -103,6 +106,7 @@ object ListenTogetherManager {
 
     private val chatMutex = Mutex()
     private var chatPollJob: Job? = null
+    private var backgroundSongToastJob: Job? = null
     @Volatile
     private var activeChatPartnerEncUin: String = ""
     @Volatile
@@ -110,6 +114,18 @@ object ListenTogetherManager {
     private var hasChatBaseline: Boolean = false
     private var lastSeenPartnerMarker: Long = 0L
     private val seenPartnerMessageIds = mutableSetOf<String>()
+
+    /**
+     * 后台收到一起听对端新消息时的回调。
+     */
+    @Volatile
+    var onBackgroundPartnerMessage: ((partner: ListenTogetherMember, sessionId: String, message: PrivateMessageItem) -> Unit)? = null
+
+    /**
+     * 后台一起听房间动态提示回调。
+     */
+    @Volatile
+    var onBackgroundRoomEvent: ((message: String) -> Unit)? = null
 
     private const val HISTORY_CACHE_TTL_MS = 5 * 60 * 1000L
     private val _historyRecords = MutableStateFlow<List<ListenTogetherHistoryRecord>>(emptyList())
@@ -635,6 +651,10 @@ object ListenTogetherManager {
                         // 房间已解散或关闭
                         if (!state.isRoomValid) {
                             ApiLogger.i("ListenTogetherManager", "Room $showId has been closed by host/server")
+                            val partnerNick = _chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
+                            if (!AppLifecycleManager.isForeground.value) {
+                                onBackgroundRoomEvent?.invoke("$partnerNick 已退出一起听")
+                            }
                             resetRoomRuntimeState()
                             break
                         }
@@ -661,6 +681,18 @@ object ListenTogetherManager {
                                         durationText = state.durationText,
                                         playMode = state.playMode,
                                     )
+                            }
+                            if (oldUsersCount < 2 && state.usersCount >= 2 && !AppLifecycleManager.isForeground.value) {
+                                val joinedPartnerNick =
+                                    orderedMembers
+                                        .firstOrNull { myEncForOrder.isBlank() || it.encryptUin != myEncForOrder }
+                                        ?.nick
+                                        ?.ifBlank { "好友" }
+                                        ?: "好友"
+                                onBackgroundRoomEvent?.invoke("$joinedPartnerNick 加入了一起听")
+                            } else if (oldUsersCount >= 2 && state.usersCount < 2 && !AppLifecycleManager.isForeground.value) {
+                                val leftPartnerNick = _chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
+                                onBackgroundRoomEvent?.invoke("$leftPartnerNick 退出了一起听")
                             }
                             if (isWaitingForGuestAutoPlay && oldUsersCount < 2 && state.usersCount >= 2) {
                                 isWaitingForGuestAutoPlay = false
@@ -804,6 +836,9 @@ object ListenTogetherManager {
 
                                     if (existingSong != null && !isMediaVersionChanged) {
                                         if (state.currentSongId != PlaybackManager.currentSong.value?.songId) {
+                                            if (isSongChanged && state.usersCount >= 2) {
+                                                scheduleBackgroundSongSwitchEvent(existingSong.name)
+                                            }
                                             withContext(Dispatchers.Main) {
                                                 isSyncingFromRemote = true
                                                 try {
@@ -828,12 +863,15 @@ object ListenTogetherManager {
                                                     if (songIds.isNotEmpty()) {
                                                         val fullSongs = apiService.getSongsBySongIds(songIds)
                                                         if (fullSongs.isNotEmpty()) {
+                                                            val targetIdx = fullSongs.indexOfFirst { it.songId == state.currentSongId }.coerceAtLeast(0)
+                                                            if (isSongChanged && state.usersCount >= 2) {
+                                                                scheduleBackgroundSongSwitchEvent(fullSongs[targetIdx].name)
+                                                            }
                                                             withContext(Dispatchers.Main) {
                                                                 if (_currentRoom.value?.showId != showId) return@withContext
                                                                 isSyncingFromRemote = true
                                                                 try {
                                                                     lastSyncedPlaylistSongIds = fullSongs.map { it.songId }
-                                                                    val targetIdx = fullSongs.indexOfFirst { it.songId == state.currentSongId }.coerceAtLeast(0)
                                                                     PlaybackManager.setPlaylist(
                                                                         songs = fullSongs,
                                                                         startIndex = targetIdx,
@@ -1169,6 +1207,82 @@ object ListenTogetherManager {
     }
 
     /**
+     * 向当前一起听对端发送图片消息。
+     */
+    suspend fun sendChatImage(
+        bytes: ByteArray,
+        fileName: String,
+        contentType: String,
+        width: Int,
+        height: Int,
+    ): Result<Unit> {
+        val room = _currentRoom.value ?: return Result.failure(IllegalStateException("当前未在一起听房间内"))
+        val partnerEnc = activeChatPartnerEncUin.ifBlank { _chatPartner.value?.encryptUin.orEmpty() }
+        if (partnerEnc.isBlank()) return Result.failure(IllegalStateException("当前没有在线的好友"))
+        if (bytes.isEmpty()) return Result.failure(IllegalArgumentException("图片内容为空"))
+        if (_isChatSending.value) return Result.failure(IllegalStateException("正在发送中"))
+
+        _isChatSending.value = true
+        return try {
+            val latest = _chatMessages.value.lastOrNull { !it.id.startsWith("local_") }
+            val uploadedUrl =
+                apiService.sendPrivateImageMessage(
+                    userId = partnerEnc,
+                    bytes = bytes,
+                    fileName = fileName,
+                    contentType = contentType,
+                    width = width,
+                    height = height,
+                    sessionId = _chatSessionId.value,
+                    lastId = latest?.id.orEmpty(),
+                    lastMsgSeq = latest?.sequence ?: 0L,
+                )
+            if (!uploadedUrl.isNullOrBlank()) {
+                if (_currentRoom.value?.showId != room.showId) {
+                    return Result.success(Unit)
+                }
+                val profile = UserSession.profileFlow.value
+                val nowSec = System.currentTimeMillis() / 1000L
+                val optimistic =
+                    PrivateMessageItem(
+                        id = "local_${System.nanoTime()}",
+                        msgType = PRIVATE_MSG_TYPE_IMAGE,
+                        timeSec = nowSec,
+                        fromUser =
+                            MessageUser(
+                                uin = profile.uin,
+                                encryptUin = profile.encryptedUin,
+                                nick = profile.nick,
+                                avatarUrl = profile.avatarUrl,
+                            ),
+                        metaData =
+                            PrivateMessageMetaData(
+                                content = "[图片]",
+                                picUrl = uploadedUrl,
+                                url = uploadedUrl,
+                                width = width,
+                                height = height,
+                            ),
+                    )
+                _chatMessages.update { existing -> mergeChatMessages(existing, listOf(optimistic), partnerEnc) }
+                scope.launch(Dispatchers.IO) {
+                    delay(450L)
+                    refreshChatMessages(partnerEnc)
+                }
+                Result.success(Unit)
+            } else {
+                Result.failure(IllegalStateException("图片发送失败"))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("ListenTogetherManager", "sendChatImage failed", e)
+            Result.failure(e)
+        } finally {
+            _isChatSending.value = false
+        }
+    }
+
+    /**
      * 向上翻页加载更早的一起听/私信聊天记录。
      */
     fun loadMoreChatHistory() {
@@ -1239,7 +1353,12 @@ object ListenTogetherManager {
                 }
                 while (isActive && activeChatPartnerEncUin == partnerEncUin && _currentRoom.value != null) {
                     refreshChatMessages(partnerEncUin)
-                    val intervalMs = if (isChatSheetVisible) 2500L else 5500L
+                    val intervalMs =
+                        when {
+                            isChatSheetVisible -> 1500L
+                            AppLifecycleManager.isForeground.value -> 3500L
+                            else -> 5000L
+                        }
                     delay(intervalMs)
                 }
             }
@@ -1316,9 +1435,16 @@ object ListenTogetherManager {
                         if (marker > lastSeenPartnerMarker) lastSeenPartnerMarker = marker
                         if (msg.id.isNotBlank()) seenPartnerMessageIds.add(msg.id)
                     }
+                    val latestMsg = newPartnerMsgs.last()
                     if (!isChatSheetVisible) {
                         _chatUnreadCount.value += newPartnerMsgs.size
-                        _latestPartnerMessage.value = newPartnerMsgs.last()
+                        _latestPartnerMessage.value = latestMsg
+                    }
+                    if (!AppLifecycleManager.isForeground.value) {
+                        val partnerSnapshot = _chatPartner.value
+                        if (partnerSnapshot != null) {
+                            onBackgroundPartnerMessage?.invoke(partnerSnapshot, _chatSessionId.value, latestMsg)
+                        }
                     }
                 }
 
@@ -1356,13 +1482,21 @@ object ListenTogetherManager {
         partnerEncUin: String,
     ): List<PrivateMessageItem> {
         val byKey = LinkedHashMap<String, PrivateMessageItem>()
+        val existingRealIds =
+            existing
+                .asSequence()
+                .filter { it.id.isNotBlank() && !it.id.startsWith("local_") }
+                .map { it.id }
+                .toHashSet()
+        val realSelfIncoming =
+            incoming.filter { !it.id.startsWith("local_") && !isFromPartner(it, partnerEncUin) }
         val realSelfIncomingTexts =
-            incoming
-                .filter { !it.id.startsWith("local_") && !isFromPartner(it, partnerEncUin) }
-                .mapNotNull { msg ->
-                    val text = msg.metaData?.content?.trim().orEmpty()
-                    if (text.isBlank()) null else text to msg.timeSec
-                }
+            realSelfIncoming.mapNotNull { msg ->
+                val text = msg.metaData?.content?.trim().orEmpty()
+                if (text.isBlank()) null else text to msg.timeSec
+            }
+        val realSelfIncomingImages =
+            realSelfIncoming.filter { it.msgType == PRIVATE_MSG_TYPE_IMAGE }
 
         fun keyOf(msg: PrivateMessageItem): String =
             when {
@@ -1373,10 +1507,21 @@ object ListenTogetherManager {
 
         for (msg in existing) {
             if (msg.id.startsWith("local_")) {
-                val localText = msg.metaData?.content?.trim().orEmpty()
                 val matchedServer =
-                    realSelfIncomingTexts.any { (serverText, serverSec) ->
-                        serverText == localText && abs(serverSec - msg.timeSec) <= 30L
+                    if (msg.msgType == PRIVATE_MSG_TYPE_IMAGE) {
+                        val localUrl = msg.metaData?.url.orEmpty()
+                        realSelfIncomingImages.any { serverImg ->
+                            val sameUrl =
+                                localUrl.isNotBlank() &&
+                                    (serverImg.metaData?.url == localUrl || serverImg.metaData?.picUrl == localUrl)
+                            val isNewlyConfirmed = serverImg.id.isBlank() || serverImg.id !in existingRealIds
+                            sameUrl || (isNewlyConfirmed && abs(serverImg.timeSec - msg.timeSec) <= 30L)
+                        }
+                    } else {
+                        val localText = msg.metaData?.content?.trim().orEmpty()
+                        realSelfIncomingTexts.any { (serverText, serverSec) ->
+                            serverText == localText && abs(serverSec - msg.timeSec) <= 30L
+                        }
                     }
                 if (matchedServer) continue
             }
@@ -1388,9 +1533,24 @@ object ListenTogetherManager {
         return byKey.values.sortedWith(compareBy<PrivateMessageItem> { it.timeSec }.thenBy { it.sequence })
     }
 
+    private fun scheduleBackgroundSongSwitchEvent(songName: String) {
+        val cleanName = songName.trim()
+        if (cleanName.isBlank() || AppLifecycleManager.isForeground.value) return
+        backgroundSongToastJob?.cancel()
+        backgroundSongToastJob =
+            scope.launch(Dispatchers.IO) {
+                delay(5000L)
+                if (!AppLifecycleManager.isForeground.value && _currentRoom.value != null) {
+                    onBackgroundRoomEvent?.invoke("一起听已切歌：$cleanName")
+                }
+            }
+    }
+
     private fun stopChatPolling() {
         chatPollJob?.cancel()
         chatPollJob = null
+        backgroundSongToastJob?.cancel()
+        backgroundSongToastJob = null
         activeChatPartnerEncUin = ""
     }
 

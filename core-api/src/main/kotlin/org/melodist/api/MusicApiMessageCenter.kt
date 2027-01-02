@@ -4,8 +4,15 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.melodist.model.*
+import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.UUID
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
 
 private const val TAG_MESSAGE_CENTER = "MusicApiMessageCenter"
 
@@ -140,10 +147,13 @@ suspend fun MusicApiService.sendPrivateMessage(
     url: String = "",
     bizId: String = "",
     bizType: Int = 0,
+    width: Int = 0,
+    height: Int = 0,
     isStarSuperMsg: Boolean = false,
 ): Boolean =
     withContext(Dispatchers.IO) {
-        if (userId.isBlank() || (content.isBlank() && title.isBlank())) return@withContext false
+        val hasPayload = content.isNotBlank() || title.isNotBlank() || (msgType == PRIVATE_MSG_TYPE_IMAGE && url.isNotBlank())
+        if (userId.isBlank() || !hasPayload) return@withContext false
         val clientKey = UUID.randomUUID().toString().replace("-", "")
         val param =
             buildJsonObject {
@@ -153,7 +163,7 @@ suspend fun MusicApiService.sendPrivateMessage(
                 put("client_key", clientKey)
                 put("msg_type", msgType)
                 put("super_msg_flag", 0)
-                if (url.isBlank()) {
+                if (url.isBlank() && msgType != PRIVATE_MSG_TYPE_IMAGE) {
                     put("user_input", content)
                 }
                 if (sessionId.isNotBlank()) put("session_id", sessionId)
@@ -167,8 +177,8 @@ suspend fun MusicApiService.sendPrivateMessage(
                         put("biz_id", bizId)
                         put("biz_type", bizType)
                         put("url", url)
-                        put("width", 0)
-                        put("height", 0)
+                        put("width", width)
+                        put("height", height)
                         put("Duration", 0)
                         put("Size", 0)
                     },
@@ -177,6 +187,303 @@ suspend fun MusicApiService.sendPrivateMessage(
         val method = if (isStarSuperMsg) "StarSendSuperMsg" else "SendMessageAsync"
         executeAppCgi("music.privateMsg.PrivateMsgWrite", method, param) != null
     }
+
+const val PRIVATE_MSG_TYPE_IMAGE = 3
+
+/**
+ * 上传私信图片至 QQ 音乐 COS 存储。
+ *
+ * @return 上传成功后的访问 URL；失败返回 `null`
+ */
+suspend fun MusicApiService.uploadPrivateMessageImage(
+    bytes: ByteArray,
+    fileName: String,
+    contentType: String = "image/jpeg",
+): String? =
+    withContext(Dispatchers.IO) {
+        if (bytes.isEmpty()) return@withContext null
+        val safeFileName =
+            fileName
+                .trim()
+                .ifBlank { "pm_${System.currentTimeMillis()}.jpg" }
+                .let { if (it.contains('.')) it else "$it.jpg" }
+        val fileSha1 = sha1Hex(bytes)
+
+        val initParam =
+            buildJsonObject {
+                put("BusID", "pmpic")
+                put(
+                    "Files",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put("FileSha1", fileSha1)
+                                put("FileName", safeFileName)
+                                put("FileSize", bytes.size.toLong())
+                            },
+                        )
+                    },
+                )
+            }
+        val initData =
+            executeAppCgi("music.filesys.FileSystem", "InitUpload", initParam)
+        if (initData == null) {
+            ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: InitUpload returned null")
+            return@withContext null
+        }
+
+        val authObj = initData["AuthInfo"].asJsonObjectOrNull
+        val secretId = authObj?.get("SecretID")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+        val secretKey = authObj?.get("SecretKey")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+        val token = authObj?.get("Token")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+        val nowSec = System.currentTimeMillis() / 1000L
+        val startTime = authObj?.get("StartTime")?.asJsonPrimitiveOrNull?.longOrNull?.takeIf { it > 0L } ?: (nowSec - 60L)
+        val expiredTime = authObj?.get("ExpiredTime")?.asJsonPrimitiveOrNull?.longOrNull?.takeIf { it > startTime } ?: (nowSec + 1800L)
+
+        val firstFile =
+            initData["Files"]
+                .asJsonArrayOrNull
+                ?.firstOrNull()
+                ?.asJsonObjectOrNull
+        if (firstFile == null) {
+            ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: InitUpload missing Files, keys=${initData.keys}")
+            return@withContext null
+        }
+        val objectKey = firstFile["ObjectKey"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+        val buckets = firstFile["Buckets"].asJsonArrayOrNull.orEmpty().mapNotNull { it.asJsonObjectOrNull }
+        if (objectKey.isBlank() || buckets.isEmpty()) {
+            ApiLogger.w(
+                TAG_MESSAGE_CENTER,
+                "uploadImage: InitUpload invalid file entry, objectKeyBlank=${objectKey.isBlank()}, buckets=${buckets.size}, keys=${firstFile.keys}",
+            )
+            return@withContext null
+        }
+
+        var uploadedBucketName = ""
+        var uploadedRegion = ""
+        var uploadResult = -1
+
+        val instantBucket =
+            buckets.firstOrNull { (it["UploadStatus"].asJsonPrimitiveOrNull?.intOrNull ?: 0) == 1 }
+        if (instantBucket != null) {
+            val bObj = instantBucket["Bucket"].asJsonObjectOrNull
+            uploadedBucketName = bObj?.get("Name")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+            uploadedRegion = bObj?.get("Region")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+            if (uploadedBucketName.isNotBlank() && uploadedRegion.isNotBlank()) {
+                uploadResult = 1
+            }
+        }
+
+        if (uploadResult < 0) {
+            if (secretId.isBlank() || secretKey.isBlank()) {
+                ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: missing AuthInfo credentials, authKeys=${authObj?.keys}")
+                return@withContext null
+            }
+            val keyTime = "$startTime;$expiredTime"
+            val normalizedKey = objectKey.trimStart('/')
+            val canonicalUri = "/$normalizedKey"
+
+            for (entry in buckets) {
+                val bObj = entry["Bucket"].asJsonObjectOrNull ?: continue
+                val bucketName = bObj["Name"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                val region = bObj["Region"].asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+                if (bucketName.isBlank() || region.isBlank()) continue
+
+                val host = "$bucketName.cos.$region.myqcloud.com"
+                val authorization =
+                    buildCosV5Authorization(
+                        secretId = secretId,
+                        secretKey = secretKey,
+                        keyTime = keyTime,
+                        method = "put",
+                        canonicalUri = canonicalUri,
+                        host = host,
+                        securityToken = token,
+                    )
+                val url = "https://$host/$normalizedKey"
+                val reqBuilder =
+                    Request
+                        .Builder()
+                        .url(url)
+                        .put(bytes.toRequestBody(contentType.toMediaType()))
+                        .header("Host", host)
+                        .header("Authorization", authorization)
+                if (token.isNotBlank()) {
+                    reqBuilder.header("x-cos-security-token", token)
+                }
+
+                val ok =
+                    try {
+                        client.newCall(reqBuilder.build()).execute().use { resp ->
+                            if (!resp.isSuccessful) {
+                                ApiLogger.w(TAG_MESSAGE_CENTER, "COS PUT failed: code=${resp.code}, host=$host")
+                            }
+                            resp.isSuccessful
+                        }
+                    } catch (e: Exception) {
+                        if (e is CancellationException) throw e
+                        ApiLogger.w(TAG_MESSAGE_CENTER, "COS PUT error: host=$host", e)
+                        false
+                    }
+
+                if (ok) {
+                    uploadedBucketName = bucketName
+                    uploadedRegion = region
+                    uploadResult = 0
+                    break
+                }
+            }
+        }
+
+        if (uploadResult < 0 || uploadedBucketName.isBlank() || uploadedRegion.isBlank()) {
+            return@withContext null
+        }
+
+        val finishParam =
+            buildJsonObject {
+                put("BusID", "pmpic")
+                put(
+                    "Results",
+                    buildJsonArray {
+                        add(
+                            buildJsonObject {
+                                put(
+                                    "Storage",
+                                    buildJsonObject {
+                                        put(
+                                            "Bucket",
+                                            buildJsonObject {
+                                                put("Name", uploadedBucketName)
+                                                put("Region", uploadedRegion)
+                                            },
+                                        )
+                                        put("ObjectKey", objectKey)
+                                    },
+                                )
+                                put("UploadResult", uploadResult)
+                            },
+                        )
+                    },
+                )
+            }
+        val finishData =
+            executeAppCgi("music.filesys.FileSystem", "FinishUpload", finishParam)
+        if (finishData == null) {
+            ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: FinishUpload returned null (uploadResult=$uploadResult)")
+            return@withContext null
+        }
+
+        val firstObj =
+            finishData["Objects"]
+                .asJsonArrayOrNull
+                ?.firstOrNull()
+                ?.asJsonObjectOrNull
+        if (firstObj == null) {
+            ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: FinishUpload missing Objects, keys=${finishData.keys}")
+            return@withContext null
+        }
+        val urlObj = firstObj["Url"].asJsonObjectOrNull ?: firstObj
+        val finalUrl =
+            urlObj["CDNURL"].asJsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: urlObj["URL"].asJsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: urlObj["PresignedURL"].asJsonPrimitiveOrNull?.contentOrNull?.takeIf { it.isNotBlank() }
+        if (finalUrl == null) {
+            ApiLogger.w(TAG_MESSAGE_CENTER, "uploadImage: FinishUpload object has no URL, keys=${urlObj.keys}")
+        }
+        finalUrl
+    }
+
+/**
+ * 上传并发送私信图片消息。
+ *
+ * @return 上传并发送成功返回图片 URL，失败返回 `null`
+ */
+suspend fun MusicApiService.sendPrivateImageMessage(
+    userId: String,
+    bytes: ByteArray,
+    fileName: String,
+    contentType: String = "image/jpeg",
+    width: Int = 0,
+    height: Int = 0,
+    sessionId: String = "",
+    lastId: String = "",
+    lastMsgSeq: Long = 0L,
+    isStarSuperMsg: Boolean = false,
+): String? =
+    withContext(Dispatchers.IO) {
+        if (userId.isBlank() || bytes.isEmpty()) return@withContext null
+        val cosUrl = uploadPrivateMessageImage(bytes, fileName, contentType) ?: return@withContext null
+        val sent =
+            sendPrivateMessage(
+                userId = userId,
+                content = "",
+                sessionId = sessionId,
+                lastId = lastId,
+                lastMsgSeq = lastMsgSeq,
+                msgType = PRIVATE_MSG_TYPE_IMAGE,
+                picUrl = "",
+                url = cosUrl,
+                width = width,
+                height = height,
+                isStarSuperMsg = isStarSuperMsg,
+            )
+        if (sent) cosUrl else null
+    }
+
+private fun buildCosV5Authorization(
+    secretId: String,
+    secretKey: String,
+    keyTime: String,
+    method: String,
+    canonicalUri: String,
+    host: String,
+    securityToken: String,
+): String {
+    val signKey = hmacSha1Hex(secretKey, keyTime)
+    val headers =
+        buildList {
+            add("host" to cosUrlEncode(host))
+            if (securityToken.isNotBlank()) {
+                add("x-cos-security-token" to cosUrlEncode(securityToken))
+            }
+        }.sortedBy { it.first }
+    val headerList = headers.joinToString(";") { it.first }
+    val httpHeaders = headers.joinToString("&") { "${it.first}=${it.second}" }
+    val httpString = "${method.lowercase()}\n$canonicalUri\n\n$httpHeaders\n"
+    val stringToSign = "sha1\n$keyTime\n${sha1Hex(httpString.toByteArray(Charsets.UTF_8))}\n"
+    val signature = hmacSha1Hex(signKey, stringToSign)
+    return "q-sign-algorithm=sha1" +
+        "&q-ak=$secretId" +
+        "&q-sign-time=$keyTime" +
+        "&q-key-time=$keyTime" +
+        "&q-header-list=$headerList" +
+        "&q-url-param-list=" +
+        "&q-signature=$signature"
+}
+
+private fun cosUrlEncode(value: String): String =
+    URLEncoder
+        .encode(value, "UTF-8")
+        .replace("+", "%20")
+        .replace("*", "%2A")
+        .replace("%7E", "~")
+
+private fun sha1Hex(data: ByteArray): String =
+    MessageDigest
+        .getInstance("SHA-1")
+        .digest(data)
+        .joinToString("") { "%02x".format(it) }
+
+private fun hmacSha1Hex(
+    key: String,
+    data: String,
+): String {
+    val mac = Mac.getInstance("HmacSHA1")
+    mac.init(SecretKeySpec(key.toByteArray(Charsets.UTF_8), "HmacSHA1"))
+    return mac
+        .doFinal(data.toByteArray(Charsets.UTF_8))
+        .joinToString("") { "%02x".format(it) }
+}
 
 /**
  * 一键已读全部私信与通知消息。
