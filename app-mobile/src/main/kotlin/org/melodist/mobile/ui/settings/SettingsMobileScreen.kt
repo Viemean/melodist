@@ -164,242 +164,244 @@ fun SettingsMobileScreen(
         }
     }
 
-    Surface(
-        modifier =
-            modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val progress = messageCenterBackAnimatable.value
-                    if (showMessageCenter && progress > 0f) {
-                        translationX = -size.width * 0.28f * (1f - progress)
-                    }
-                },
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurface,
-    ) {
-        Column(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding(),
-        ) {
-            // 顶部导航栏
-            Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
-                        contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "设置",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-
-            // 设置列表流
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
-                // 账号资料卡片
-                item {
-                    SettingsAccountCard(
-                        userProfile = userProfile,
-                        isLoggedIn = isLoggedIn,
-                        onOpenLogin = onOpenLogin,
-                    )
-                }
-
-                // 消息中心入口
-                item {
-                    val messageSubtitle =
-                        when {
-                            !isLoggedIn -> "未登录"
-                            unreadMessageCount > 0 -> "$unreadMessageCount 条未读消息"
-                            else -> null
-                        }
-                    SettingsGroupCard {
-                        SettingsClickableRow(
-                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications),
-                            title = "消息中心",
-                            subtitle = messageSubtitle,
-                            onClick = { onShowMessageCenterChange(true) },
-                        )
-                        SettingsClickableRow(
-                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_workspace_premium),
-                            title = "乐迷勋章",
-                            subtitle = if (isLoggedIn) null else "未登录",
-                            onClick = ::openAllMedalsSheet,
-                        )
-                        SettingsSwitchRow(
-                            icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications_active),
-                            title = "后台通知",
-                            subtitle = "关闭后后台不再拉取通知",
-                            checked = settings.enableBackgroundMessageNotification,
-                            onCheckedChange = {
-                                AppSettingsManager.setEnableBackgroundMessageNotification(it)
-                            },
-                        )
-                    }
-                }
-
-                // 外观与主题
-                item {
-                    SettingsAppearanceSection(settings = settings)
-                }
-
-                // 播放、音质与歌词显示
-                item {
-                    SettingsPlaybackSection(settings = settings)
-                }
-
-                // 听歌记录与 ListenBrainz 同步
-                item {
-                    SettingsScrobbleSection()
-                }
-
-                // 下载与存储缓存
-                item {
-                    SettingsStorageSection(
-                        settings = settings,
-                        cacheUsage = cacheUsage,
-                    )
-                }
-
-                // 局域网 AI 联动 (MCP 服务)
-                item {
-                    SettingsMcpSection(settings = settings)
-                }
-
-                // 关于应用
-                item {
-                    SettingsAboutSection(
-                        playbackCreds = playbackCreds,
-                        onTriggerCredsDialog = { showPlaybackCredsDialog = true },
-                    )
-                }
-            }
-        }
-    }
-
-    // 凭证管理系列弹窗
-    SettingsCredentialsDialogs(
-        showPlaybackCredsDialog = showPlaybackCredsDialog,
-        onDismissCredsDialog = { showPlaybackCredsDialog = false },
-        userProfile = userProfile,
-        playbackCreds = playbackCreds,
-        isLoggedIn = isLoggedIn,
-    )
-
-    if (showMedalSheet) {
-        ArtistMedalBottomSheet(
-            artistName = medalInfo?.name.orEmpty(),
-            medalInfo = medalInfo,
-            isLoading = isLoadingMedal,
-            isClaiming = isClaimingMedal,
-            showingAllMedals = showingAllMedals,
-            allMedals = allMedals,
-            isLoadingAllMedals = isLoadingAllMedals,
-            onClaimMedal = { targetMedalId ->
-                if (!isClaimingMedal) {
-                    isClaimingMedal = true
-                    scope.launch {
-                        val success = withContext(Dispatchers.IO) { apiService.receiveArtistMedal(targetMedalId) }
-                        if (success) {
-                            Toast.makeText(context, "领取成功", Toast.LENGTH_SHORT).show()
-                            medalInfo = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(targetMedalId) }
-                        } else {
-                            Toast.makeText(context, "领取失败，请稍后重试", Toast.LENGTH_SHORT).show()
-                        }
-                        isClaimingMedal = false
-                    }
-                }
-            },
-            onOpenAllMedals = ::loadAllMedals,
-            onBackToDetail = null,
-            onSelectMedal = { summary ->
-                if (!isLoadingMedal) {
-                    isLoadingMedal = true
-                    scope.launch {
-                        val info = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(summary.medalId) }
-                        if (info != null) {
-                            medalInfo = info
-                            showingAllMedals = false
-                        } else {
-                            Toast.makeText(context, "获取勋章详情失败", Toast.LENGTH_SHORT).show()
-                        }
-                        isLoadingMedal = false
-                    }
-                }
-            },
-            onDismissRequest = {
-                showMedalSheet = false
-                showingAllMedals = true
-            },
-        )
-    }
-
-    if (showMessageCenter && isMessageCenterBackDragging) {
-        Box(
+    Box(modifier = modifier.fillMaxSize()) {
+        Surface(
             modifier =
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = 0.22f * (1f - messageCenterBackAnimatable.value)
-                    }.background(Color.Black),
-        )
-    }
+                        val progress = messageCenterBackAnimatable.value
+                        if (showMessageCenter && progress > 0f) {
+                            translationX = -size.width * 0.28f * (1f - progress)
+                        }
+                    },
+            color = MaterialTheme.colorScheme.surface,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding(),
+            ) {
+                // 顶部导航栏
+                Row(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_arrow_back),
+                            contentDescription = "返回",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(24.dp),
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "设置",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
 
-    AnimatedVisibility(
-        visible = showMessageCenter,
-        enter =
-            slideInHorizontally(
-                initialOffsetX = { it },
-                animationSpec = AppMotion.pageSlideSpec(),
-            ),
-        exit =
-            if (isMessageCenterPredictiveBackCommit) {
-                ExitTransition.None
-            } else {
-                slideOutHorizontally(
-                    targetOffsetX = { it },
-                    animationSpec = AppMotion.pageSlideSpec(),
-                )
-            },
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val progress = messageCenterBackAnimatable.value
-                    if (progress > 0f) {
-                        translationX = size.width * progress
-                        val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
-                        shape = RoundedCornerShape((cornerFactor * 24).dp)
-                        clip = true
-                        shadowElevation = (cornerFactor * 16).dp.toPx()
+                // 设置列表流
+                LazyColumn(
+                    modifier =
+                        Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                ) {
+                    // 账号资料卡片
+                    item {
+                        SettingsAccountCard(
+                            userProfile = userProfile,
+                            isLoggedIn = isLoggedIn,
+                            onOpenLogin = onOpenLogin,
+                        )
+                    }
+
+                    // 消息中心入口
+                    item {
+                        val messageSubtitle =
+                            when {
+                                !isLoggedIn -> "未登录"
+                                unreadMessageCount > 0 -> "$unreadMessageCount 条未读消息"
+                                else -> null
+                            }
+                        SettingsGroupCard {
+                            SettingsClickableRow(
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications),
+                                title = "消息中心",
+                                subtitle = messageSubtitle,
+                                onClick = { onShowMessageCenterChange(true) },
+                            )
+                            SettingsClickableRow(
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_workspace_premium),
+                                title = "乐迷勋章",
+                                subtitle = if (isLoggedIn) null else "未登录",
+                                onClick = ::openAllMedalsSheet,
+                            )
+                            SettingsSwitchRow(
+                                icon = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_notifications_active),
+                                title = "后台通知",
+                                subtitle = "关闭后后台不再拉取通知",
+                                checked = settings.enableBackgroundMessageNotification,
+                                onCheckedChange = {
+                                    AppSettingsManager.setEnableBackgroundMessageNotification(it)
+                                },
+                            )
+                        }
+                    }
+
+                    // 外观与主题
+                    item {
+                        SettingsAppearanceSection(settings = settings)
+                    }
+
+                    // 播放、音质与歌词显示
+                    item {
+                        SettingsPlaybackSection(settings = settings)
+                    }
+
+                    // 听歌记录与 ListenBrainz 同步
+                    item {
+                        SettingsScrobbleSection()
+                    }
+
+                    // 下载与存储缓存
+                    item {
+                        SettingsStorageSection(
+                            settings = settings,
+                            cacheUsage = cacheUsage,
+                        )
+                    }
+
+                    // 局域网 AI 联动 (MCP 服务)
+                    item {
+                        SettingsMcpSection(settings = settings)
+                    }
+
+                    // 关于应用
+                    item {
+                        SettingsAboutSection(
+                            playbackCreds = playbackCreds,
+                            onTriggerCredsDialog = { showPlaybackCredsDialog = true },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 凭证管理系列弹窗
+        SettingsCredentialsDialogs(
+            showPlaybackCredsDialog = showPlaybackCredsDialog,
+            onDismissCredsDialog = { showPlaybackCredsDialog = false },
+            userProfile = userProfile,
+            playbackCreds = playbackCreds,
+            isLoggedIn = isLoggedIn,
+        )
+
+        if (showMedalSheet) {
+            ArtistMedalBottomSheet(
+                artistName = medalInfo?.name.orEmpty(),
+                medalInfo = medalInfo,
+                isLoading = isLoadingMedal,
+                isClaiming = isClaimingMedal,
+                showingAllMedals = showingAllMedals,
+                allMedals = allMedals,
+                isLoadingAllMedals = isLoadingAllMedals,
+                onClaimMedal = { targetMedalId ->
+                    if (!isClaimingMedal) {
+                        isClaimingMedal = true
+                        scope.launch {
+                            val success = withContext(Dispatchers.IO) { apiService.receiveArtistMedal(targetMedalId) }
+                            if (success) {
+                                Toast.makeText(context, "领取成功", Toast.LENGTH_SHORT).show()
+                                medalInfo = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(targetMedalId) }
+                            } else {
+                                Toast.makeText(context, "领取失败，请稍后重试", Toast.LENGTH_SHORT).show()
+                            }
+                            isClaimingMedal = false
+                        }
                     }
                 },
-    ) {
-        MessageCenterScreen(
-            onBack = { onShowMessageCenterChange(false) },
-            isBackHandlerEnabled = isBackHandlerEnabled,
-            linkCallbacks = linkCallbacks,
-        )
+                onOpenAllMedals = ::loadAllMedals,
+                onBackToDetail = null,
+                onSelectMedal = { summary ->
+                    if (!isLoadingMedal) {
+                        isLoadingMedal = true
+                        scope.launch {
+                            val info = withContext(Dispatchers.IO) { apiService.getArtistMedalInfoByMedalId(summary.medalId) }
+                            if (info != null) {
+                                medalInfo = info
+                                showingAllMedals = false
+                            } else {
+                                Toast.makeText(context, "获取勋章详情失败", Toast.LENGTH_SHORT).show()
+                            }
+                            isLoadingMedal = false
+                        }
+                    }
+                },
+                onDismissRequest = {
+                    showMedalSheet = false
+                    showingAllMedals = true
+                },
+            )
+        }
+
+        if (showMessageCenter && isMessageCenterBackDragging) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            alpha = 0.22f * (1f - messageCenterBackAnimatable.value)
+                        }.background(Color.Black),
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showMessageCenter,
+            enter =
+                slideInHorizontally(
+                    initialOffsetX = { it },
+                    animationSpec = AppMotion.pageSlideSpec(),
+                ),
+            exit =
+                if (isMessageCenterPredictiveBackCommit) {
+                    ExitTransition.None
+                } else {
+                    slideOutHorizontally(
+                        targetOffsetX = { it },
+                        animationSpec = AppMotion.pageSlideSpec(),
+                    )
+                },
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val progress = messageCenterBackAnimatable.value
+                        if (progress > 0f) {
+                            translationX = size.width * progress
+                            val cornerFactor = (progress / 0.60f).coerceIn(0f, 1f)
+                            shape = RoundedCornerShape((cornerFactor * 24).dp)
+                            clip = true
+                            shadowElevation = (cornerFactor * 16).dp.toPx()
+                        }
+                    },
+        ) {
+            MessageCenterScreen(
+                onBack = { onShowMessageCenterChange(false) },
+                isBackHandlerEnabled = isBackHandlerEnabled,
+                linkCallbacks = linkCallbacks,
+            )
+        }
     }
 }

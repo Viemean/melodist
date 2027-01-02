@@ -212,7 +212,10 @@ fun ListenTogetherChatSheet(
     val shouldLoadMore by remember(hasMore, isLoadingMore, reversedMessages.size) {
         derivedStateOf {
             if (!hasMore || isLoadingMore || reversedMessages.isEmpty()) return@derivedStateOf false
-            val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+            val lastVisible =
+                listState.layoutInfo.visibleItemsInfo
+                    .lastOrNull()
+                    ?.index ?: 0
             lastVisible >= reversedMessages.size - 3
         }
     }
@@ -686,8 +689,7 @@ private fun isChatMessageFromSelf(
     return selfProfile.nick.isNotBlank() && from.nick == selfProfile.nick && from.nick != partner?.nick
 }
 
-private fun normalizeEpochMillis(rawTimestamp: Long): Long =
-    if (rawTimestamp in 1L..9_999_999_999L) rawTimestamp * 1000L else rawTimestamp
+private fun normalizeEpochMillis(rawTimestamp: Long): Long = if (rawTimestamp in 1L..9_999_999_999L) rawTimestamp * 1000L else rawTimestamp
 
 private fun formatChatTime(timeRaw: Long): String {
     if (timeRaw <= 0L) return ""

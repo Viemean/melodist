@@ -420,9 +420,11 @@ private fun queryDisplayName(
     uri: Uri,
 ): String =
     try {
-        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
-        }.orEmpty()
+        context.contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+            }.orEmpty()
     } catch (_: Exception) {
         ""
     }

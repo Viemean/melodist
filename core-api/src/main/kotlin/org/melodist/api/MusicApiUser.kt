@@ -414,10 +414,20 @@ internal fun parseFreeListenStatus(
                 ?.jsonObject
                 ?.get("track_info")
                 ?.jsonObject ?: continue
-        val payPlay = track["pay"]?.jsonObject?.get("pay_play")?.jsonPrimitive?.intOrNull ?: 0
+        val payPlay =
+            track["pay"]
+                ?.jsonObject
+                ?.get("pay_play")
+                ?.jsonPrimitive
+                ?.intOrNull ?: 0
         if (payPlay != 1) continue
         validPaidProbeCount++
-        val actionSwitch = track["action"]?.jsonObject?.get("switch")?.jsonPrimitive?.longOrNull ?: 0L
+        val actionSwitch =
+            track["action"]
+                ?.jsonObject
+                ?.get("switch")
+                ?.jsonPrimitive
+                ?.longOrNull ?: 0L
         if (((actionSwitch ushr 1) and 1L) == 1L) {
             playablePaidProbeCount++
         }

@@ -70,10 +70,12 @@ class MelodistMobileApp :
                 "enableMcpServer" to s.enableMcpServer.toString(),
             )
         }
-        org.melodist.data.diag.MainThreadStallWatchdog.start()
+        org.melodist.data.diag.MainThreadStallWatchdog
+            .start()
         appScope.launch {
             org.melodist.data.AppLifecycleManager.isForeground.collect { isForeground ->
-                org.melodist.data.diag.MainThreadStallWatchdog.setForeground(isForeground)
+                org.melodist.data.diag.MainThreadStallWatchdog
+                    .setForeground(isForeground)
             }
         }
         org.melodist.data.AppLifecycleManager.onTrimMemoryAction = { level ->

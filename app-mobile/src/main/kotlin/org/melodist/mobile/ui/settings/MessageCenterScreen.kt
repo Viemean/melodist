@@ -115,9 +115,9 @@ import org.melodist.data.AppLifecycleManager
 import org.melodist.data.MessageCenterCacheManager
 import org.melodist.data.MessageInteractCategory
 import org.melodist.mobile.notification.DirectMessageNotifier
-import org.melodist.mobile.ui.components.InAppWebViewActivity
 import org.melodist.mobile.ui.components.ChatImageBubble
 import org.melodist.mobile.ui.components.FullScreenImageViewer
+import org.melodist.mobile.ui.components.InAppWebViewActivity
 import org.melodist.mobile.ui.components.NewMessagesScrollPill
 import org.melodist.mobile.ui.components.RelationUserPickerSheet
 import org.melodist.mobile.ui.components.isImagePrivateMessage

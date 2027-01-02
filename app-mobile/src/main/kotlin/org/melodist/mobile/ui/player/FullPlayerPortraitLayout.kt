@@ -80,7 +80,6 @@ internal fun FullPlayerPortraitLayout(
     contentSecondary: Color,
     contentTertiary: Color,
     menuContainerColor: Color,
-    lyricsDismissModifier: Modifier,
     onCollapse: () -> Unit,
     onPlayNext: () -> Unit,
     onPlayPrevious: () -> Unit,
@@ -92,13 +91,15 @@ internal fun FullPlayerPortraitLayout(
     onLongClickCover: (Song?) -> Unit,
     onNavigateToArtist: (String, String) -> Unit,
     onNavigateToAlbum: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+    lyricsDismissModifier: Modifier = Modifier,
     currentRoom: ListenTogetherRoomInfo? = null,
     onOpenListenTogetherChat: () -> Unit = {},
     onOpenListenTogetherRoom: () -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier =
-            Modifier
+            modifier
                 .fillMaxSize()
                 .displayCutoutPadding()
                 .systemBarsPadding(),

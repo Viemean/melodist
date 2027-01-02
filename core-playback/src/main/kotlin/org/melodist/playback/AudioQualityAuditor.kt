@@ -130,11 +130,12 @@ object AudioQualityAuditor {
      */
     fun cleanOrphanProbeFiles(context: Context) {
         try {
-            context.cacheDir.listFiles { _, name ->
-                name.startsWith("audit_probe_") || name.startsWith("audit_cache_")
-            }?.forEach {
-                it.delete()
-            }
+            context.cacheDir
+                .listFiles { _, name ->
+                    name.startsWith("audit_probe_") || name.startsWith("audit_cache_")
+                }?.forEach {
+                    it.delete()
+                }
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Log.w("AudioQualityVerdict", "Operation failed", e)
@@ -772,7 +773,11 @@ object AudioQualityAuditor {
                     for (c in 0 until ch) {
                         val s = floatBuf.get(i + c)
                         sum += s
-                        if (c == 0) l = s else if (c == 1) r = s
+                        if (c == 0) {
+                            l = s
+                        } else if (c == 1) {
+                            r = s
+                        }
                     }
                     monoList.add((sum / ch).coerceIn(-1.0f, 1.0f))
                     if (captureStereo) {
@@ -794,7 +799,11 @@ object AudioQualityAuditor {
                     for (c in 0 until ch) {
                         val s = intBuf.get(i + c) / 2147483648.0
                         sum += s
-                        if (c == 0) l = s else if (c == 1) r = s
+                        if (c == 0) {
+                            l = s
+                        } else if (c == 1) {
+                            r = s
+                        }
                     }
                     monoList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
                     if (captureStereo) {
@@ -825,7 +834,11 @@ object AudioQualityAuditor {
                         }
                         val s = sample24 / 8388608.0
                         sum += s
-                        if (c == 0) l = s else if (c == 1) r = s
+                        if (c == 0) {
+                            l = s
+                        } else if (c == 1) {
+                            r = s
+                        }
                     }
                     monoList.add((sum / ch).toFloat().coerceIn(-1.0f, 1.0f))
                     if (captureStereo) {
@@ -848,7 +861,11 @@ object AudioQualityAuditor {
                     for (c in 0 until ch) {
                         val s = shortBuf.get(i + c) / 32768.0f
                         sum += s
-                        if (c == 0) l = s else if (c == 1) r = s
+                        if (c == 0) {
+                            l = s
+                        } else if (c == 1) {
+                            r = s
+                        }
                     }
                     monoList.add((sum / ch).coerceIn(-1.0f, 1.0f))
                     if (captureStereo) {

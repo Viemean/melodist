@@ -849,7 +849,9 @@ class PlaybackQueueManager(
                             val filterVipNow = shouldFilterVipSongs()
                             var nextIndex = shuffleQueue.next(updated)
                             var attempts = 0
-                            while (filterVipNow && nextIndex in updated.indices && updated[nextIndex].isVip && !shuffleQueue.isAtEnd && attempts < updated.size) {
+                            while (filterVipNow && nextIndex in updated.indices && updated[nextIndex].isVip && !shuffleQueue.isAtEnd &&
+                                attempts < updated.size
+                            ) {
                                 nextIndex = shuffleQueue.next(updated)
                                 attempts++
                             }

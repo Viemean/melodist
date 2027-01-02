@@ -119,7 +119,12 @@ suspend fun MusicApiService.getPrivateMessages(
             unreadCount = data["NewMsgCnt"].asJsonPrimitiveOrNull?.intOrNull ?: 0,
             endMsgSeq = data["end_msg_seq"].asJsonPrimitiveOrNull?.longOrNull ?: 0L,
             sessionUser = parseMessageUser(sessionObj?.get("user")?.asJsonObjectOrNull),
-            sessionId = sessionObj?.get("session_id")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty(),
+            sessionId =
+                sessionObj
+                    ?.get("session_id")
+                    ?.asJsonPrimitiveOrNull
+                    ?.contentOrNull
+                    .orEmpty(),
             errorCode = 0,
         )
     }
@@ -233,12 +238,37 @@ suspend fun MusicApiService.uploadPrivateMessageImage(
         }
 
         val authObj = initData["AuthInfo"].asJsonObjectOrNull
-        val secretId = authObj?.get("SecretID")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
-        val secretKey = authObj?.get("SecretKey")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
-        val token = authObj?.get("Token")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+        val secretId =
+            authObj
+                ?.get("SecretID")
+                ?.asJsonPrimitiveOrNull
+                ?.contentOrNull
+                .orEmpty()
+        val secretKey =
+            authObj
+                ?.get("SecretKey")
+                ?.asJsonPrimitiveOrNull
+                ?.contentOrNull
+                .orEmpty()
+        val token =
+            authObj
+                ?.get("Token")
+                ?.asJsonPrimitiveOrNull
+                ?.contentOrNull
+                .orEmpty()
         val nowSec = System.currentTimeMillis() / 1000L
-        val startTime = authObj?.get("StartTime")?.asJsonPrimitiveOrNull?.longOrNull?.takeIf { it > 0L } ?: (nowSec - 60L)
-        val expiredTime = authObj?.get("ExpiredTime")?.asJsonPrimitiveOrNull?.longOrNull?.takeIf { it > startTime } ?: (nowSec + 1800L)
+        val startTime =
+            authObj
+                ?.get("StartTime")
+                ?.asJsonPrimitiveOrNull
+                ?.longOrNull
+                ?.takeIf { it > 0L } ?: (nowSec - 60L)
+        val expiredTime =
+            authObj
+                ?.get("ExpiredTime")
+                ?.asJsonPrimitiveOrNull
+                ?.longOrNull
+                ?.takeIf { it > startTime } ?: (nowSec + 1800L)
 
         val firstFile =
             initData["Files"]
@@ -267,8 +297,18 @@ suspend fun MusicApiService.uploadPrivateMessageImage(
             buckets.firstOrNull { (it["UploadStatus"].asJsonPrimitiveOrNull?.intOrNull ?: 0) == 1 }
         if (instantBucket != null) {
             val bObj = instantBucket["Bucket"].asJsonObjectOrNull
-            uploadedBucketName = bObj?.get("Name")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
-            uploadedRegion = bObj?.get("Region")?.asJsonPrimitiveOrNull?.contentOrNull.orEmpty()
+            uploadedBucketName =
+                bObj
+                    ?.get("Name")
+                    ?.asJsonPrimitiveOrNull
+                    ?.contentOrNull
+                    .orEmpty()
+            uploadedRegion =
+                bObj
+                    ?.get("Region")
+                    ?.asJsonPrimitiveOrNull
+                    ?.contentOrNull
+                    .orEmpty()
             if (uploadedBucketName.isNotBlank() && uploadedRegion.isNotBlank()) {
                 uploadResult = 1
             }

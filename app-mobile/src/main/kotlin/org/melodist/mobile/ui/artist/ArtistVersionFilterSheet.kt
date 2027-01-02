@@ -19,10 +19,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.vectorResource
@@ -48,7 +46,10 @@ internal fun ArtistVersionFilterSheet(
     onApply: (Set<Int>) -> Unit,
     onDismissRequest: () -> Unit,
 ) {
-    var pendingIds by remember(versions, excludedVersionIds) { mutableStateOf(excludedVersionIds) }
+    val pendingIds =
+        remember(versions, excludedVersionIds) {
+            mutableStateListOf<Int>().apply { addAll(excludedVersionIds) }
+        }
 
     ModalBottomSheet(onDismissRequest = onDismissRequest) {
         Column(
@@ -87,12 +88,11 @@ internal fun ArtistVersionFilterSheet(
                     FilterChip(
                         selected = isExcluded,
                         onClick = {
-                            pendingIds =
-                                if (isExcluded) {
-                                    pendingIds - item.version
-                                } else {
-                                    pendingIds + item.version
-                                }
+                            if (isExcluded) {
+                                pendingIds.remove(item.version)
+                            } else {
+                                pendingIds.add(item.version)
+                            }
                         },
                         label = { Text(formatTrackVersionLabel(item.name)) },
                         leadingIcon =
@@ -117,7 +117,7 @@ internal fun ArtistVersionFilterSheet(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedButton(
-                    onClick = { pendingIds = emptySet() },
+                    onClick = { pendingIds.clear() },
                     enabled = pendingIds.isNotEmpty(),
                     modifier = Modifier.weight(1f),
                 ) {
@@ -125,7 +125,7 @@ internal fun ArtistVersionFilterSheet(
                 }
                 Button(
                     onClick = {
-                        onApply(pendingIds)
+                        onApply(pendingIds.toSet())
                         onDismissRequest()
                     },
                     modifier = Modifier.weight(1f),

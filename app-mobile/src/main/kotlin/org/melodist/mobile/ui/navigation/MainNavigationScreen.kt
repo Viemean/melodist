@@ -145,7 +145,10 @@ data class MobileAcrSuccessData(
 private const val MAX_BACK_DEPTH = 3
 
 @Composable
-fun MainNavigationScreen(modifier: Modifier = Modifier) {
+fun MainNavigationScreen(
+    modifier: Modifier = Modifier,
+    acrViewModel: AcrMobileViewModel = viewModel(),
+) {
     val saveableStateHolder = rememberSaveableStateHolder()
     val screenStack = remember { mutableStateListOf<ScreenDestination>() }
     var isSearching by remember { mutableStateOf(false) }
@@ -333,7 +336,6 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
         }
     }
 
-    val acrViewModel: AcrMobileViewModel = viewModel()
     val acrUiState by acrViewModel.uiState.collectAsState()
     // 搜索状态持有者（跨详情页导航保留搜索关键词与滚动位置）
     val searchScreenState = remember { SearchScreenState() }
@@ -1051,7 +1053,13 @@ fun MainNavigationScreen(modifier: Modifier = Modifier) {
             // 识曲控制器
             if (isAcrControllerActive) {
                 AcrRecognitionController(
-                    viewModel = acrViewModel,
+                    onStartRecognition = { acrViewModel.startRecognition() },
+                    onPermissionDenied = { acrViewModel.setPermissionRequired() },
+                    onDisposeCleanup = {
+                        if (acrViewModel.uiState.value is AcrMobileUiState.Listening) {
+                            acrViewModel.reset()
+                        }
+                    },
                     onDismiss = { isAcrControllerActive = false },
                 )
             }

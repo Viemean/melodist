@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -25,6 +26,9 @@ fun AdaptiveHeroCardRow(
     secondCard: @Composable (Modifier) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val movableFirstCard = remember(firstCard) { movableContentOf<Modifier> { firstCard(it) } }
+    val movableSecondCard = remember(secondCard) { movableContentOf<Modifier> { secondCard(it) } }
+
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         if (maxWidth >= 600.dp) {
             Row(
@@ -34,8 +38,8 @@ fun AdaptiveHeroCardRow(
                         .padding(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                firstCard(Modifier.weight(1f))
-                secondCard(Modifier.weight(1f))
+                movableFirstCard(Modifier.weight(1f))
+                movableSecondCard(Modifier.weight(1f))
             }
         } else {
             val cardWidth = (maxWidth - 44.dp).coerceIn(280.dp, 360.dp)
@@ -48,10 +52,10 @@ fun AdaptiveHeroCardRow(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 item(key = firstKey) {
-                    firstCard(Modifier.width(cardWidth))
+                    movableFirstCard(Modifier.width(cardWidth))
                 }
                 item(key = secondKey) {
-                    secondCard(Modifier.width(cardWidth))
+                    movableSecondCard(Modifier.width(cardWidth))
                 }
             }
         }

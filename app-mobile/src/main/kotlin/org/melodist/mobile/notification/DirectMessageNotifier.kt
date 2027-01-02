@@ -781,7 +781,10 @@ object DirectMessageNotifier {
             return true
         }
         if (ListenTogetherManager.isInRoom) {
-            val partnerEnc = ListenTogetherManager.chatPartner.value?.encryptUin.orEmpty()
+            val partnerEnc =
+                ListenTogetherManager.chatPartner.value
+                    ?.encryptUin
+                    .orEmpty()
             if (partnerEnc.isNotBlank() && (partnerEnc == peer.encryptUin || partnerEnc == peer.uin)) {
                 return true
             }

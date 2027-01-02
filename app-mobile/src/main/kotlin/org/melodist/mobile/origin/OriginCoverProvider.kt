@@ -29,16 +29,16 @@ class OriginCoverProvider : ContentProvider() {
         if (!mode.contains("r")) {
             throw SecurityException("Read-only provider")
         }
-        val ctx = context ?: throw FileNotFoundException("Context is null")
-        val file =
-            resolveFileFromUri(ctx, uri)
-                ?: throw FileNotFoundException("Cannot resolve target file for URI: $uri")
-
-        if (!file.exists() || !file.isFile || file.length() == 0L) {
-            throw FileNotFoundException("File does not exist or empty: ${file.absolutePath}")
-        }
-
+        val file = resolveReadableFile(uri)
         return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+    }
+
+    private fun resolveReadableFile(uri: Uri): File {
+        val file = context?.let { resolveFileFromUri(it, uri) }
+        if (file == null || !file.exists() || !file.isFile || file.length() == 0L) {
+            throw FileNotFoundException("Cover file unavailable for URI: $uri")
+        }
+        return file
     }
 
     override fun getType(uri: Uri): String? {

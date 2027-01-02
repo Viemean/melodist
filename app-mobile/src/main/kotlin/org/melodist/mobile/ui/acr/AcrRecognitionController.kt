@@ -7,25 +7,30 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 
 /**
  * 无 UI 的识曲控制器。挂载到 Composition 后，检查麦克风权限并自动触发识别。
- * 识别结果通过 ViewModel 的 uiState Flow 传递，调用方监听状态变化。
  */
 @Composable
 fun AcrRecognitionController(
-    viewModel: AcrMobileViewModel,
+    onStartRecognition: () -> Unit,
+    onPermissionDenied: () -> Unit,
+    onDisposeCleanup: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val currentOnStartRecognition by rememberUpdatedState(onStartRecognition)
+    val currentOnPermissionDenied by rememberUpdatedState(onPermissionDenied)
+    val currentOnDisposeCleanup by rememberUpdatedState(onDisposeCleanup)
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
 
     DisposableEffect(Unit) {
         onDispose {
-            if (viewModel.uiState.value is AcrMobileUiState.Listening) {
-                viewModel.reset()
-            }
+            currentOnDisposeCleanup()
         }
     }
 
@@ -34,10 +39,10 @@ fun AcrRecognitionController(
             contract = ActivityResultContracts.RequestPermission(),
         ) { isGranted ->
             if (isGranted) {
-                viewModel.startRecognition()
+                currentOnStartRecognition()
             } else {
-                viewModel.setPermissionRequired()
-                onDismiss()
+                currentOnPermissionDenied()
+                currentOnDismiss()
             }
         }
 
@@ -49,7 +54,7 @@ fun AcrRecognitionController(
             ) == PackageManager.PERMISSION_GRANTED
 
         if (hasPermission) {
-            viewModel.startRecognition()
+            currentOnStartRecognition()
         } else {
             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
         }
