@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -74,6 +75,7 @@ fun ListenTogetherPreviewPill(
     val partner by ListenTogetherManager.chatPartner.collectAsState()
     val unreadCount by ListenTogetherManager.chatUnreadCount.collectAsState()
     val latestPartnerMessage by ListenTogetherManager.latestPartnerMessage.collectAsState()
+    val isMatchingStranger by ListenTogetherManager.isMatchingStranger.collectAsState()
     val selfProfile by UserSession.profileFlow.collectAsState()
 
     var previewText by remember(room.showId) { mutableStateOf<String?>(null) }
@@ -109,7 +111,7 @@ fun ListenTogetherPreviewPill(
     val avatarSize = if (compact) 18.dp else 20.dp
     val labelText =
         when {
-            !isPartnerJoined -> "等待加入"
+            !isPartnerJoined -> if (isMatchingStranger) "匹配中" else "等待加入"
             !previewText.isNullOrBlank() -> previewText!!
             else -> partner?.nick?.ifBlank { "一起听" } ?: "一起听"
         }
@@ -161,6 +163,12 @@ fun ListenTogetherPreviewPill(
                         )
                     }
                 }
+            } else if (isMatchingStranger) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(if (compact) 12.dp else 13.dp),
+                    strokeWidth = 1.6.dp,
+                    color = accentColor,
+                )
             } else {
                 Icon(
                     imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_headphones),

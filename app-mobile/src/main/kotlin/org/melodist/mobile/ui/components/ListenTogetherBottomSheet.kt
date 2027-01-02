@@ -58,9 +58,12 @@ fun ListenTogetherBottomSheet(
     val currentPlayingSong by PlaybackManager.currentSong.collectAsState()
     val displaySong = if (currentRoom != null) (currentPlayingSong ?: song) else song
     val isJoining by ListenTogetherManager.isJoining.collectAsState()
+    val isMatchingStranger by ListenTogetherManager.isMatchingStranger.collectAsState()
     val spaceStats by ListenTogetherManager.spaceStats.collectAsState()
 
     var isCreatingRoom by remember { mutableStateOf(false) }
+    var isStartingMatch by remember { mutableStateOf(false) }
+    var showMatchConfirmDialog by remember { mutableStateOf(false) }
     var showJoinDialog by remember { mutableStateOf(false) }
     var showHistorySheet by remember { mutableStateOf(false) }
     var showChatSheet by remember { mutableStateOf(false) }
@@ -122,7 +125,7 @@ fun ListenTogetherBottomSheet(
                         Text("历史记录", style = MaterialTheme.typography.labelMedium)
                     }
 
-                    if (currentRoom != null) {
+                    if (currentRoom != null || isMatchingStranger) {
                         FilledTonalButton(
                             onClick = {
                                 ListenTogetherManager.leaveRoom()
@@ -222,15 +225,33 @@ fun ListenTogetherBottomSheet(
                             horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "已连接一起听房间",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    fontWeight = FontWeight.Bold,
-                                )
+                                val isWaitingStranger = isMatchingStranger && activeRoom.usersCount < 2
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    if (isWaitingStranger) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(13.dp),
+                                            strokeWidth = 2.dp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (isWaitingStranger) "正在随缘匹配..." else "已连接一起听房间",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "房间号: ${activeRoom.showId} · ${activeRoom.usersCount} 人在线同步",
+                                    text =
+                                        if (isWaitingStranger) {
+                                            "房间号: ${activeRoom.showId} · 等待陌生人加入本房间"
+                                        } else {
+                                            "房间号: ${activeRoom.showId} · ${activeRoom.usersCount} 人在线同步"
+                                        },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -370,7 +391,7 @@ fun ListenTogetherBottomSheet(
                         }
                     },
                     enabled = !isCreatingRoom,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     if (isCreatingRoom) {
@@ -393,7 +414,7 @@ fun ListenTogetherBottomSheet(
                         Icon(
                             imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_add),
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp),
+                            modifier = Modifier.size(20.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text("创建房间")
@@ -401,11 +422,11 @@ fun ListenTogetherBottomSheet(
                 }
 
                 // 输入链接按钮
-                Button(
+                FilledTonalButton(
                     onClick = {
                         showJoinDialog = true
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier.weight(1f).height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                 ) {
                     Icon(
@@ -420,21 +441,89 @@ fun ListenTogetherBottomSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            FilledTonalButton(
-                onClick = { showFriendPickerSheet = true },
-                enabled = !isCreatingRoom && !isSendingInvite,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_send),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("发送给好友")
+                FilledTonalButton(
+                    onClick = { showFriendPickerSheet = true },
+                    enabled = !isCreatingRoom && !isSendingInvite && !isStartingMatch,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Icon(
+                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_send),
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("发送给好友")
+                }
+
+                val isMatchBusy = isStartingMatch || (isMatchingStranger && (currentRoom?.usersCount ?: 0) < 2)
+                FilledTonalButton(
+                    onClick = { showMatchConfirmDialog = true },
+                    enabled = !isCreatingRoom && !isSendingInvite && !isMatchBusy && (currentRoom?.usersCount ?: 0) < 2,
+                    modifier = Modifier.weight(1f).height(46.dp),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    if (isMatchBusy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("匹配中...")
+                    } else {
+                        Icon(
+                            imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_auto_awesome),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("随缘匹配")
+                    }
+                }
             }
         }
+    }
+
+    if (showMatchConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showMatchConfirmDialog = false },
+            title = { Text("随缘匹配") },
+            text = {
+                Text(
+                    "仅作为房主等待陌生人加入，不会跳转至他人房间。等待时间可能较长；若任一方非正式会员，VIP 歌曲将按试听或自动跳过处理。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showMatchConfirmDialog = false
+                        coroutineScope.launch {
+                            isStartingMatch = true
+                            val result = ListenTogetherManager.startStrangerMatch(displaySong)
+                            isStartingMatch = false
+                            result
+                                .onSuccess {
+                                    Toast.makeText(context, "已开始随缘匹配，正在等待加入", Toast.LENGTH_SHORT).show()
+                                }.onFailure { err ->
+                                    Toast.makeText(context, "随缘匹配失败: ${err.message}", Toast.LENGTH_SHORT).show()
+                                }
+                        }
+                    },
+                ) {
+                    Text("开始匹配")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMatchConfirmDialog = false }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 
     if (showHistorySheet) {

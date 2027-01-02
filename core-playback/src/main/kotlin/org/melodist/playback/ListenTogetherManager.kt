@@ -33,6 +33,7 @@ import org.melodist.api.getSongBySongId
 import org.melodist.api.getSongsBySongIds
 import org.melodist.api.heartbeatListenTogetherRoom
 import org.melodist.api.joinListenTogetherRoom
+import org.melodist.api.joinMatchStranger
 import org.melodist.api.quitListenTogetherRoom
 import org.melodist.api.resolveListenTogetherShareTarget
 import org.melodist.api.sendListenTogetherChat
@@ -79,6 +80,17 @@ object ListenTogetherManager {
     private val _isJoining = MutableStateFlow(false)
     val isJoining: StateFlow<Boolean> = _isJoining.asStateFlow()
 
+    private val _isMatchingStranger = MutableStateFlow(false)
+    val isMatchingStranger: StateFlow<Boolean> = _isMatchingStranger.asStateFlow()
+
+    @Volatile
+    private var isStrangerMatchSession: Boolean = false
+
+    @Volatile
+    private var lastStrangerMatchJoinMs: Long = 0L
+
+    private var autoRematchJob: Job? = null
+
     private val _spaceStats = MutableStateFlow<ListenTogetherSpaceStats?>(null)
     val spaceStats: StateFlow<ListenTogetherSpaceStats?> = _spaceStats.asStateFlow()
 
@@ -109,8 +121,10 @@ object ListenTogetherManager {
     private val chatMutex = Mutex()
     private var chatPollJob: Job? = null
     private var backgroundSongToastJob: Job? = null
+
     @Volatile
     private var activeChatPartnerEncUin: String = ""
+
     @Volatile
     private var isChatSheetVisible: Boolean = false
     private var hasChatBaseline: Boolean = false
@@ -394,28 +408,123 @@ object ListenTogetherManager {
      * @param song 当前播放曲目
      * @return 创建结果，包含房间元数据与分享链接
      */
-    suspend fun startRoom(song: Song): Result<ListenTogetherRoomInfo> =
+    suspend fun startRoom(song: Song): Result<ListenTogetherRoomInfo> {
+        isStrangerMatchSession = false
+        autoRematchJob?.cancel()
+        autoRematchJob = null
+        _isMatchingStranger.value = false
+        return startRoomInternal(song, isMatchStranger = false)
+    }
+
+    /**
+     * 以房主身份发起随缘匹配：创建陌生人匹配房间并提交至服务端匹配池，
+     * 后续通过心跳轮询等待陌生人加入本房间，不会被动跳转至他人房间。
+     *
+     * @param song 当前播放曲目
+     * @return 建房并入池的结果
+     */
+    suspend fun startStrangerMatch(song: Song): Result<ListenTogetherRoomInfo> {
+        autoRematchJob?.cancel()
+        autoRematchJob = null
+        if (_currentRoom.value != null) {
+            leaveRoom()
+        }
+        isStrangerMatchSession = true
+        val roomResult = startRoomInternal(song, isMatchStranger = true)
+        val room =
+            roomResult.getOrElse {
+                isStrangerMatchSession = false
+                return Result.failure(it)
+            }
+        val matchResult = apiService.joinMatchStranger(room.showId)
+        return if (matchResult.isSuccess) {
+            _isMatchingStranger.value = true
+            lastStrangerMatchJoinMs = System.currentTimeMillis()
+            Result.success(room)
+        } else {
+            leaveRoom()
+            Result.failure(matchResult.exceptionOrNull() ?: IllegalStateException("随缘匹配失败"))
+        }
+    }
+
+    private fun scheduleAutoRematch() {
+        if (!isStrangerMatchSession) return
+        autoRematchJob?.cancel()
+        autoRematchJob =
+            scope.launch(Dispatchers.IO) {
+                var attempts = 0
+                while (isActive && isStrangerMatchSession && attempts < 3) {
+                    attempts++
+                    delay(if (attempts == 1) 800L else 2500L)
+                    if (!isStrangerMatchSession) return@launch
+                    val currentSong = PlaybackManager.currentSong.value
+                    if (currentSong == null) {
+                        isStrangerMatchSession = false
+                        _isMatchingStranger.value = false
+                        return@launch
+                    }
+                    ApiLogger.i("ListenTogetherManager", "Auto rematch stranger attempt #$attempts")
+                    val roomResult = startRoomInternal(currentSong, isMatchStranger = true)
+                    val room = roomResult.getOrNull()
+                    if (room != null) {
+                        val matchResult = apiService.joinMatchStranger(room.showId)
+                        if (matchResult.isSuccess) {
+                            _isMatchingStranger.value = true
+                            lastStrangerMatchJoinMs = System.currentTimeMillis()
+                            return@launch
+                        }
+                        stopHeartbeatSync()
+                        resetRoomRuntimeState(keepStrangerMatchSession = true)
+                        try {
+                            apiService.quitListenTogetherRoom(room.showId)
+                        } catch (e: Exception) {
+                            if (e is CancellationException) throw e
+                            ApiLogger.w("ListenTogetherManager", "Auto rematch quit failed room error", e)
+                        }
+                    }
+                }
+                if (isStrangerMatchSession) {
+                    ApiLogger.w("ListenTogetherManager", "Auto rematch failed after $attempts attempts, stopping")
+                    isStrangerMatchSession = false
+                    _isMatchingStranger.value = false
+                }
+            }
+    }
+
+    private suspend fun startRoomInternal(
+        song: Song,
+        isMatchStranger: Boolean,
+    ): Result<ListenTogetherRoomInfo> =
         try {
             val currentPlaylist = PlaybackManager.playlist.value
             val currentOffsetMs = PlaybackManager.currentPositionMs.value
             val currentSongId = song.songId
+            val isCurrentlyPlaying = PlaybackManager.isPlaying.value
 
-            withContext(Dispatchers.Main) {
-                PlaybackManager.pause()
+            if (!isMatchStranger) {
+                withContext(Dispatchers.Main) {
+                    PlaybackManager.pause()
+                }
+                isWaitingForGuestAutoPlay = true
+                expectedPlayStatus = 0
+            } else {
+                // 随缘匹配期间保持本机播放状态不中断
+                isWaitingForGuestAutoPlay = false
+                expectedPlayStatus = if (isCurrentlyPlaying) 1 else 0
             }
-            isWaitingForGuestAutoPlay = true
             lastLocalActionTime = System.currentTimeMillis()
-            expectedPlayStatus = 0
             expectedSongId = currentSongId
 
             val initialPlayMode = PlaybackManager.loopMode.value.toRoomPlayMode()
+            val roomPlayStatus = if (isMatchStranger && isCurrentlyPlaying) 1 else 2
             val room =
                 apiService.createListenTogetherRoom(
                     song = song,
                     playlist = currentPlaylist,
                     offsetMs = currentOffsetMs,
-                    playStatus = 2,
+                    playStatus = roomPlayStatus,
                     playMode = initialPlayMode,
+                    isMatchStranger = isMatchStranger,
                 )
             if (room != null) {
                 resetChatState()
@@ -427,6 +536,7 @@ object ListenTogetherManager {
                 lastSyncedPlaylistSongIds = currentPlaylist.map { it.songId }
 
                 val targetIndex = currentPlaylist.indexOfFirst { it.songId == currentSongId }.coerceAtLeast(0)
+                val syncStatusCmd = if (isMatchStranger && isCurrentlyPlaying) 2 else 3
                 scope.launch(Dispatchers.IO) {
                     try {
                         if (currentOffsetMs > 0L) {
@@ -442,7 +552,7 @@ object ListenTogetherManager {
                         }
                         apiService.sendListenTogetherSongOper(
                             showId = room.showId,
-                            cmd = 3,
+                            cmd = syncStatusCmd,
                             songId = currentSongId,
                             songTitle = song.name,
                             songIndex = targetIndex,
@@ -487,6 +597,10 @@ object ListenTogetherManager {
         if (isSelfCreatedRoom(trimmedShowId, encUin)) {
             return Result.failure(IllegalArgumentException("请不要输入自己创建的房间"))
         }
+        isStrangerMatchSession = false
+        autoRematchJob?.cancel()
+        autoRematchJob = null
+        _isMatchingStranger.value = false
         _isJoining.value = true
         return try {
             val success = apiService.joinListenTogetherRoom(showId, encUin)
@@ -585,12 +699,19 @@ object ListenTogetherManager {
         }
     }
 
-    private fun resetRoomRuntimeState() {
+    private fun resetRoomRuntimeState(keepStrangerMatchSession: Boolean = false) {
         roomSyncJob?.cancel()
         roomSyncJob = null
         spaceStatsJob?.cancel()
         spaceStatsJob = null
         isWaitingForGuestAutoPlay = false
+        if (!keepStrangerMatchSession) {
+            isStrangerMatchSession = false
+            autoRematchJob?.cancel()
+            autoRematchJob = null
+            _isMatchingStranger.value = false
+        }
+        lastStrangerMatchJoinMs = 0L
         _currentRoom.value = null
         resetSpaceStats()
         resetChatState()
@@ -610,9 +731,13 @@ object ListenTogetherManager {
      * 主动退出当前一起听房间并停止心跳。
      */
     fun leaveRoom() {
-        val room = _currentRoom.value ?: return
+        val room = _currentRoom.value
+        isStrangerMatchSession = false
+        autoRematchJob?.cancel()
+        autoRematchJob = null
         stopHeartbeatSync()
         resetRoomRuntimeState()
+        if (room == null) return
 
         scope.launch(Dispatchers.IO) {
             try {
@@ -656,10 +781,16 @@ object ListenTogetherManager {
                         if (!state.isRoomValid) {
                             ApiLogger.i("ListenTogetherManager", "Room $showId has been closed by host/server")
                             val partnerNick = _chatPartner.value?.nick?.ifBlank { "对方" } ?: "对方"
+                            val shouldAutoRematch = isStrangerMatchSession
                             if (!AppLifecycleManager.isForeground.value) {
-                                onBackgroundRoomEvent?.invoke("$partnerNick 已退出一起听")
+                                val tip = if (shouldAutoRematch) "$partnerNick 已退出，正在重新匹配" else "$partnerNick 已退出一起听"
+                                onBackgroundRoomEvent?.invoke(tip)
                             }
-                            resetRoomRuntimeState()
+                            resetRoomRuntimeState(keepStrangerMatchSession = shouldAutoRematch)
+                            if (shouldAutoRematch) {
+                                _isMatchingStranger.value = true
+                                scheduleAutoRematch()
+                            }
                             break
                         }
 
@@ -685,6 +816,15 @@ object ListenTogetherManager {
                                         durationText = state.durationText,
                                         playMode = state.playMode,
                                     )
+                            }
+                            if (state.usersCount >= 2 && _isMatchingStranger.value) {
+                                _isMatchingStranger.value = false
+                            } else if (state.usersCount < 2 && _isMatchingStranger.value) {
+                                val nowMs = System.currentTimeMillis()
+                                if (nowMs - lastStrangerMatchJoinMs >= 30_000L) {
+                                    lastStrangerMatchJoinMs = nowMs
+                                    apiService.joinMatchStranger(showId)
+                                }
                             }
                             if (oldUsersCount < 2 && state.usersCount >= 2 && !AppLifecycleManager.isForeground.value) {
                                 val joinedPartnerNick =
@@ -931,6 +1071,8 @@ object ListenTogetherManager {
                                     }
                                 }
                             }
+                        } else if (state.usersCount < 2 && isStrangerMatchSession) {
+                            // 随缘匹配单人等待期间保持本机播放状态，不因房间初始状态被动暂停
                         } else if (isWithinActionWindow && expectedPlayStatus != -1) {
                             val matchesExpected =
                                 (expectedPlayStatus == 1 && state.playStatus == 1) ||
@@ -1479,8 +1621,7 @@ object ListenTogetherManager {
         return from.encryptUin == partnerEncUin || from.uin == partnerEncUin || partnerEncUin.isNotBlank()
     }
 
-    private fun messageMarker(msg: PrivateMessageItem): Long =
-        if (msg.sequence > 0L) msg.sequence else msg.timeSec
+    private fun messageMarker(msg: PrivateMessageItem): Long = if (msg.sequence > 0L) msg.sequence else msg.timeSec
 
     private fun mergeChatMessages(
         existing: List<PrivateMessageItem>,
@@ -1498,7 +1639,11 @@ object ListenTogetherManager {
             incoming.filter { !it.id.startsWith("local_") && !isFromPartner(it, partnerEncUin) }
         val realSelfIncomingTexts =
             realSelfIncoming.mapNotNull { msg ->
-                val text = msg.metaData?.content?.trim().orEmpty()
+                val text =
+                    msg.metaData
+                        ?.content
+                        ?.trim()
+                        .orEmpty()
                 if (text.isBlank()) null else text to msg.timeSec
             }
         val realSelfIncomingImages =
@@ -1524,7 +1669,11 @@ object ListenTogetherManager {
                             sameUrl || (isNewlyConfirmed && abs(serverImg.timeSec - msg.timeSec) <= 30L)
                         }
                     } else {
-                        val localText = msg.metaData?.content?.trim().orEmpty()
+                        val localText =
+                            msg.metaData
+                                ?.content
+                                ?.trim()
+                                .orEmpty()
                         realSelfIncomingTexts.any { (serverText, serverSec) ->
                             serverText == localText && abs(serverSec - msg.timeSec) <= 30L
                         }

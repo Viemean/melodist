@@ -42,6 +42,7 @@ suspend fun MusicApiService.createListenTogetherRoom(
     offsetMs: Long = 0L,
     playStatus: Int = 2,
     playMode: Int = 0,
+    isMatchStranger: Boolean = false,
 ): ListenTogetherRoomInfo? =
     withContext(Dispatchers.IO) {
         val commJson = MusicApiService.buildAppCommJson()
@@ -76,7 +77,7 @@ suspend fun MusicApiService.createListenTogetherRoom(
                                 put("avatarValid", 0)
                                 put("musicWorldValid", 0)
                                 put("isAITogether", 0)
-                                put("isMatchStranger", 0)
+                                put("isMatchStranger", if (isMatchStranger) 1 else 0)
                                 put(
                                     "songPlaying",
                                     buildJsonObject {
@@ -139,6 +140,62 @@ suspend fun MusicApiService.createListenTogetherRoom(
             if (e is CancellationException) throw e
             ApiLogger.w("MusicApiListenTogether", "createListenTogetherRoom failed", e)
             null
+        }
+    }
+
+/**
+ * 将已创建的随缘匹配房间提交至服务端陌生人匹配池。
+ *
+ * @param showId 房间唯一标识
+ * @return 入池结果，失败时携带服务端错误提示
+ */
+suspend fun MusicApiService.joinMatchStranger(showId: String): Result<Unit> =
+    withContext(Dispatchers.IO) {
+        if (showId.isBlank()) return@withContext Result.failure(IllegalArgumentException("房间 ID 不能为空"))
+        val commJson = MusicApiService.buildAppCommJson()
+
+        val payload =
+            buildJsonObject {
+                put("comm", Json.parseToJsonElement(commJson))
+                put(
+                    "req_match",
+                    buildJsonObject {
+                        put("module", "music.lightUGCRoom.LightUGCRoomMatchSvr")
+                        put("method", "JoinMatchStranger")
+                        put(
+                            "param",
+                            buildJsonObject {
+                                put("showID", showId)
+                            },
+                        )
+                    },
+                )
+            }.toString()
+
+        try {
+            val responseStr = postAppGateway(payload)
+            val root = Json.parseToJsonElement(responseStr).jsonObject
+            val reqMatch =
+                root["req_match"]?.jsonObject
+                    ?: return@withContext Result.failure(IllegalStateException("随缘匹配响应异常"))
+            val code = reqMatch["code"]?.jsonPrimitive?.intOrNull ?: -1
+            if (code == 0) {
+                Result.success(Unit)
+            } else {
+                val msg =
+                    reqMatch["data"]
+                        ?.jsonObject
+                        ?.get("msg")
+                        ?.jsonPrimitive
+                        ?.contentOrNull
+                        .orEmpty()
+                ApiLogger.w("MusicApiListenTogether", "JoinMatchStranger failed code=$code msg=$msg")
+                Result.failure(IllegalStateException(msg.ifBlank { "随缘匹配失败 (code=$code)" }))
+            }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            ApiLogger.w("MusicApiListenTogether", "JoinMatchStranger error", e)
+            Result.failure(e)
         }
     }
 
