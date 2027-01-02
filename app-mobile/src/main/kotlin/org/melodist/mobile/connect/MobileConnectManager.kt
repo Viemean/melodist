@@ -1797,182 +1797,32 @@ object MobileConnectManager {
             }
     }
 
-    private fun prepareSongForTv(song: Song): Song {
-        val server = streamServer ?: return resolveWebDavCoverLocally(song)
-        var updated = resolveWebDavCoverLocally(song)
-        val isOfflineMode = tvOfflineProxy.value
-        val coverUrl = updated.coverUrl
-        if (coverUrl.isNotBlank()) {
-            if (coverUrl.startsWith("file://") || coverUrl.startsWith("/")) {
-                updated = updated.copy(coverUrl = server.buildLocalCoverUrl(coverUrl))
-            } else if (isOfflineMode && (coverUrl.startsWith("http://") || coverUrl.startsWith("https://"))) {
-                updated = updated.copy(coverUrl = server.buildProxyStreamUrl(coverUrl))
-            }
-        }
-        val isTrueLocal = updated.isLocal || updated.songMid.startsWith("local_")
-        val isWebDavSong = updated.isWebDav || updated.songMid.startsWith("webdav_")
-        if (isTrueLocal) {
-            if (updated.mediaMid.startsWith("http://") || updated.mediaMid.startsWith("https://")) {
-                return updated
-            }
-            val localPath =
-                updated.localFilePath.takeIf { !it.isNullOrBlank() }
-                    ?: org.melodist.data.LocalMusicManager
-                        .getScannedSongs()
-                        .find { it.songMid == song.songMid }
-                        ?.localFilePath
-            if (!localPath.isNullOrBlank()) {
-                val streamUrl = server.buildLocalAudioStreamUrl(localPath)
-                updated =
-                    updated.copy(
-                        localFilePath = localPath,
-                        mediaMid = streamUrl,
-                    )
-            }
-        } else if (isWebDavSong) {
-            if (!updated.mediaMid.startsWith("http://") && !updated.mediaMid.startsWith("https://")) {
-                val serverId = updated.songMid.removePrefix("webdav_").substringBeforeLast('_')
-                val href = updated.mediaMid.ifBlank { updated.localFilePath.orEmpty() }
-                if (serverId.isNotBlank() && href.isNotBlank()) {
-                    val streamUrl = server.buildWebDavStreamUrl(serverId, href)
-                    updated = updated.copy(mediaMid = streamUrl)
-                }
-            }
-        } else {
-            if (updated.localFilePath != null) {
-                updated = updated.copy(localFilePath = null)
-            }
-        }
-        return updated
-    }
+    private fun prepareSongForTv(song: Song): Song =
+        RemoteMediaSourceResolver.prepareSongForTv(
+            song = song,
+            streamServer = streamServer,
+            isOfflineMode = tvOfflineProxy.value,
+        )
 
-    private fun resolveWebDavCoverLocally(song: Song): Song {
-        if (!song.isWebDav) return song
-        val coverUrl = song.coverUrl
-        if (coverUrl.startsWith("http://") || coverUrl.startsWith("https://")) {
-            return song
-        }
-        if (coverUrl.startsWith("file://")) {
-            val f = java.io.File(coverUrl.removePrefix("file://"))
-            if (f.exists() && f.length() > 0L) return song
-        }
-        val serverId = song.songMid.removePrefix("webdav_").substringBeforeLast('_')
-        val href = song.mediaMid.ifBlank { song.localFilePath.orEmpty() }
-        val servers =
-            org.melodist.data.WebDavManager
-                .getServers()
-        val server =
-            servers.find { it.id == serverId }
-                ?: org.melodist.data.WebDavManager
-                    .getActiveServer()
-                ?: servers.firstOrNull()
-                ?: return song
-        if (href.isNotBlank()) {
-            val cachedCover =
-                org.melodist.data.WebDavManager
-                    .getSongCoverPath(server.id, href)
-            if (!cachedCover.isNullOrBlank()) {
-                return song.copy(coverUrl = cachedCover)
-            }
-        }
-        return song
-    }
+    private fun resolveWebDavCoverLocally(song: Song): Song = RemoteMediaSourceResolver.resolveWebDavCoverLocally(song)
 
     private suspend fun resolveAudioSource(
         song: Song,
         qualityTier: AudioQualityTier? = null,
-    ): AudioSourceDescriptor {
-        if (song.mediaMid.startsWith("http://") || song.mediaMid.startsWith("https://")) {
-            return AudioSourceDescriptor(
-                sourceType = AudioSourceType.STREAM_PROXY,
-                streamUrl = song.mediaMid,
-            )
-        }
-        val isOfflineMode = tvOfflineProxy.value
-        val server = streamServer
-
-        val isTrueLocal = song.isLocal || song.songMid.startsWith("local_")
-        val filePath =
-            song.localFilePath
-                ?: if (isTrueLocal) {
-                    org.melodist.data.LocalMusicManager
-                        .getScannedSongs()
-                        .find { it.songMid == song.songMid }
-                        ?.localFilePath
-                } else {
-                    null
-                }
-
-        if (isTrueLocal && !filePath.isNullOrBlank() && server != null) {
-            return AudioSourceDescriptor(
-                sourceType = AudioSourceType.STREAM_PROXY,
-                streamUrl = server.buildLocalAudioStreamUrl(filePath),
-            )
-        }
-
-        if (song.isWebDav && server != null) {
-            val serverId = song.songMid.removePrefix("webdav_").substringBeforeLast('_')
-            val href = song.mediaMid.ifBlank { song.localFilePath.orEmpty() }
-            if (serverId.isNotBlank() && href.isNotBlank()) {
-                return AudioSourceDescriptor(
-                    sourceType = AudioSourceType.STREAM_PROXY,
-                    streamUrl = server.buildWebDavStreamUrl(serverId, href),
-                )
-            }
-        }
-
-        if (isOfflineMode && server != null) {
-            val cachedPath = song.localFilePath?.takeIf { java.io.File(it).exists() }
-            if (!cachedPath.isNullOrBlank()) {
-                return AudioSourceDescriptor(
-                    sourceType = AudioSourceType.STREAM_PROXY,
-                    streamUrl = server.buildLocalAudioStreamUrl(cachedPath),
-                )
-            }
-            try {
-                val targetTier = qualityTier ?: AudioQualityTier.SQ
-                val res = apiService.getPlayUrl(song.songMid, mediaMid = song.mediaMid, preferredTier = targetTier)
-                val targetUrl = res.url
-                if (!targetUrl.isNullOrBlank()) {
-                    return AudioSourceDescriptor(
-                        sourceType = AudioSourceType.STREAM_PROXY,
-                        streamUrl = server.buildProxyStreamUrl(targetUrl),
-                    )
-                }
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                Log.w("MobileConnectManager", "Failed to resolve online stream proxy for TV", e)
-            }
-        }
-
-        return AudioSourceDescriptor(sourceType = AudioSourceType.DIRECT_API)
-    }
+    ): AudioSourceDescriptor =
+        RemoteMediaSourceResolver.resolveAudioSource(
+            song = song,
+            streamServer = streamServer,
+            isOfflineMode = tvOfflineProxy.value,
+            apiService = apiService,
+            qualityTier = qualityTier,
+        )
 
     private fun syncLyricsForOfflineMode(song: Song) {
         scope.launch(Dispatchers.IO) {
             try {
-                val cached = LyricCacheManager.getLyrics(song.songMid)
-                val lyrics =
-                    if (!cached.isNullOrEmpty()) {
-                        cached
-                    } else if (!song.isLocal && !song.songMid.startsWith("local_") && !song.isWebDav) {
-                        val fetched = apiService.getLyrics(song.songMid, song.songId, songName = song.name, singer = song.singer)
-                        if (fetched.isNotEmpty()) {
-                            LyricCacheManager.saveLyrics(song.songMid, fetched)
-                        }
-                        fetched
-                    } else {
-                        emptyList()
-                    }
-                if (lyrics.isNotEmpty()) {
-                    connectClient?.sendLyricsSync(
-                        LyricsSyncPayload(
-                            songMid = song.songMid,
-                            title = song.name,
-                            singer = song.singer,
-                            lyrics = lyrics,
-                        ),
-                    )
+                RemoteMediaSourceResolver.loadLyricsSyncPayload(song, apiService)?.let { payload ->
+                    connectClient?.sendLyricsSync(payload)
                 }
             } catch (e: Exception) {
                 if (e is CancellationException) throw e

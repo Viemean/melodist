@@ -1,23 +1,14 @@
 package org.melodist.mobile.ui.settings.sections
 
-import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.Matrix
-import android.media.ExifInterface
-import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -29,7 +20,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -56,7 +46,6 @@ import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,31 +54,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import org.melodist.api.EditableUserProfile
 import org.melodist.api.MusicApiService
 import org.melodist.api.USER_GENDER_FEMALE
@@ -97,7 +71,6 @@ import org.melodist.api.USER_GENDER_MALE
 import org.melodist.api.USER_GENDER_UNKNOWN
 import org.melodist.api.USER_NICKNAME_MAX_LENGTH
 import org.melodist.api.UserProfile
-import org.melodist.api.UserSession
 import org.melodist.api.alterUserAvatar
 import org.melodist.api.alterUserBirthday
 import org.melodist.api.alterUserGender
@@ -106,21 +79,10 @@ import org.melodist.api.fetchEditableUserProfile
 import org.melodist.api.uploadUserAvatar
 import org.melodist.api.validateUserNickname
 import org.melodist.data.UserSessionManager
-import java.io.ByteArrayOutputStream
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.roundToInt
 import org.melodist.core.ui.R as CoreUiR
-
-private const val MAX_AVATAR_BYTES = 3_000_000
-private const val MAX_AVATAR_DECODE_SIDE = 2048
-private const val MAX_AVATAR_OUTPUT_SIDE = 1080
-private const val MAX_AVATAR_CROP_ZOOM = 5f
 
 /**
  * 个人资料编辑底部抽屉，支持修改头像、昵称、性别与生日。
@@ -750,180 +712,6 @@ fun EditUserProfileSheet(
     }
 }
 
-/**
- * 全屏圆形头像裁剪弹窗，支持单指拖动与双指缩放。
- */
-@Composable
-private fun AvatarCropDialog(
-    bitmap: Bitmap,
-    onDismiss: () -> Unit,
-    onConfirm: (ByteArray) -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val imageBitmap = remember(bitmap) { bitmap.asImageBitmap() }
-    var isProcessing by remember { mutableStateOf(false) }
-
-    Dialog(
-        onDismissRequest = { if (!isProcessing) onDismiss() },
-        properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false),
-    ) {
-        BoxWithConstraints(
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black),
-        ) {
-            val density = LocalDensity.current
-            val containerW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
-            val containerH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-            val cropMarginPx = with(density) { 28.dp.toPx() }
-            val cropDiameter = (min(containerW, containerH) - cropMarginPx * 2f).coerceAtLeast(120f)
-
-            val bitmapW = bitmap.width.toFloat().coerceAtLeast(1f)
-            val bitmapH = bitmap.height.toFloat().coerceAtLeast(1f)
-            // ContentScale.Fit 在容器中的基础显示尺寸
-            val fitScale = min(containerW / bitmapW, containerH / bitmapH)
-            val baseDisplayW = bitmapW * fitScale
-            val baseDisplayH = bitmapH * fitScale
-            // 保证图片短边至少覆盖裁剪圆直径
-            val minZoom = max(cropDiameter / baseDisplayW, cropDiameter / baseDisplayH).coerceAtLeast(1f)
-            val maxZoom = max(minZoom * MAX_AVATAR_CROP_ZOOM, minZoom + 1f)
-
-            var zoom by remember(bitmap, minZoom) { mutableFloatStateOf(minZoom) }
-            var offsetX by remember(bitmap, minZoom) { mutableFloatStateOf(0f) }
-            var offsetY by remember(bitmap, minZoom) { mutableFloatStateOf(0f) }
-
-            fun clampOffset(
-                x: Float,
-                y: Float,
-                currentZoom: Float,
-            ): Pair<Float, Float> {
-                val maxX = ((baseDisplayW * currentZoom - cropDiameter) / 2f).coerceAtLeast(0f)
-                val maxY = ((baseDisplayH * currentZoom - cropDiameter) / 2f).coerceAtLeast(0f)
-                return x.coerceIn(-maxX, maxX) to y.coerceIn(-maxY, maxY)
-            }
-
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxSize()
-                        .pointerInput(bitmap, minZoom, maxZoom, cropDiameter) {
-                            detectTransformGestures { _, pan, gestureZoom, _ ->
-                                if (isProcessing) return@detectTransformGestures
-                                val newZoom = (zoom * gestureZoom).coerceIn(minZoom, maxZoom)
-                                val zoomRatio = if (zoom > 0f) newZoom / zoom else 1f
-                                val (clampedX, clampedY) =
-                                    clampOffset(
-                                        x = offsetX * zoomRatio + pan.x,
-                                        y = offsetY * zoomRatio + pan.y,
-                                        currentZoom = newZoom,
-                                    )
-                                zoom = newZoom
-                                offsetX = clampedX
-                                offsetY = clampedY
-                            }
-                        },
-                contentAlignment = Alignment.Center,
-            ) {
-                Image(
-                    bitmap = imageBitmap,
-                    contentDescription = "待裁剪头像",
-                    contentScale = ContentScale.Fit,
-                    modifier =
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                scaleX = zoom
-                                scaleY = zoom
-                                translationX = offsetX
-                                translationY = offsetY
-                            },
-                )
-
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    val radius = cropDiameter / 2f
-                    val center = Offset(size.width / 2f, size.height / 2f)
-                    val circlePath =
-                        Path().apply {
-                            addOval(
-                                Rect(
-                                    left = center.x - radius,
-                                    top = center.y - radius,
-                                    right = center.x + radius,
-                                    bottom = center.y + radius,
-                                ),
-                            )
-                        }
-                    clipPath(circlePath, clipOp = ClipOp.Difference) {
-                        drawRect(Color.Black.copy(alpha = 0.62f))
-                    }
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.9f),
-                        radius = radius,
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx()),
-                    )
-                }
-            }
-
-            Row(
-                modifier =
-                    Modifier
-                        .align(Alignment.TopCenter)
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                TextButton(
-                    enabled = !isProcessing,
-                    onClick = onDismiss,
-                ) {
-                    Text("取消", color = Color.White)
-                }
-                Text(
-                    text = "移动和缩放",
-                    color = Color.White,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Medium,
-                )
-                FilledTonalButton(
-                    enabled = !isProcessing,
-                    onClick = {
-                        scope.launch {
-                            isProcessing = true
-                            val bytes =
-                                cropAndCompressAvatar(
-                                    source = bitmap,
-                                    fitScale = fitScale,
-                                    zoom = zoom,
-                                    offsetX = offsetX,
-                                    offsetY = offsetY,
-                                    cropDiameter = cropDiameter,
-                                )
-                            isProcessing = false
-                            if (bytes != null) {
-                                onConfirm(bytes)
-                            } else {
-                                Toast.makeText(context, "头像裁剪失败", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                ) {
-                    if (isProcessing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                    } else {
-                        Text("确定")
-                    }
-                }
-            }
-        }
-    }
-}
-
 private fun formatBirthdayDisplay(birthdayYyyyMmDd: Int): String {
     if (birthdayYyyyMmDd < 19000101) return "未设置"
     val year = birthdayYyyyMmDd / 10000
@@ -954,172 +742,3 @@ private fun utcMillisToBirthdayInt(utcMillis: Long): Int {
     val day = cal.get(Calendar.DAY_OF_MONTH)
     return year * 10000 + month * 100 + day
 }
-
-private fun resolveQqNumberForAvatar(userProfile: UserProfile): String? {
-    if (UserSession.loginType != 2) return null
-    val candidates =
-        listOf(
-            userProfile.cookies["pt2gguin"],
-            userProfile.cookies["uin"],
-            userProfile.cookies["qqmusic_uin"],
-            userProfile.uin,
-        )
-    for (raw in candidates) {
-        val cleaned = raw?.trim()?.trimStart('o').orEmpty()
-        if (cleaned.length in 5..12 && cleaned.all { it.isDigit() }) {
-            return cleaned
-        }
-    }
-    return null
-}
-
-/**
- * 拉取 640×640 QQ 头像并转为标准 JPEG 字节数组。
- */
-private suspend fun downloadQqAvatarJpeg(qqNumber: String): ByteArray? =
-    withContext(Dispatchers.IO) {
-        var conn: HttpURLConnection? = null
-        try {
-            val url = URL("https://q1.qlogo.cn/g?b=qq&nk=$qqNumber&s=640")
-            conn =
-                (url.openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10_000
-                    readTimeout = 10_000
-                    requestMethod = "GET"
-                }
-            if (conn.responseCode !in 200..299) return@withContext null
-            val rawBytes = conn.inputStream.use { it.readBytes() }
-            if (rawBytes.isEmpty()) return@withContext null
-            val bitmap = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return@withContext null
-            try {
-                val out = ByteArrayOutputStream()
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                out.toByteArray().takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES }
-            } finally {
-                bitmap.recycle()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        } finally {
-            conn?.disconnect()
-        }
-    }
-
-/**
- * 解码选中图片并按 EXIF 校正方向，控制解码尺寸在 2048px 以内。
- */
-private suspend fun decodeOrientedAvatarBitmap(
-    context: Context,
-    uri: Uri,
-): Bitmap? =
-    withContext(Dispatchers.IO) {
-        try {
-            val resolver = context.contentResolver
-            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            val opened =
-                resolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(it, null, bounds)
-                    true
-                } ?: false
-            if (!opened || bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
-
-            var sampleSize = 1
-            while (
-                bounds.outWidth / sampleSize > MAX_AVATAR_DECODE_SIDE ||
-                bounds.outHeight / sampleSize > MAX_AVATAR_DECODE_SIDE
-            ) {
-                sampleSize *= 2
-            }
-
-            val decoded =
-                resolver.openInputStream(uri)?.use {
-                    BitmapFactory.decodeStream(
-                        it,
-                        null,
-                        BitmapFactory.Options().apply {
-                            inSampleSize = sampleSize
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                        },
-                    )
-                } ?: return@withContext null
-
-            val rotation =
-                try {
-                    resolver.openInputStream(uri)?.use { stream ->
-                        when (ExifInterface(stream).getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL)) {
-                            ExifInterface.ORIENTATION_ROTATE_90 -> 90f
-                            ExifInterface.ORIENTATION_ROTATE_180 -> 180f
-                            ExifInterface.ORIENTATION_ROTATE_270 -> 270f
-                            else -> 0f
-                        }
-                    } ?: 0f
-                } catch (_: Exception) {
-                    0f
-                }
-
-            if (rotation != 0f) {
-                val matrix = Matrix().apply { postRotate(rotation) }
-                Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, matrix, true).also {
-                    if (it !== decoded) decoded.recycle()
-                }
-            } else {
-                decoded
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
-
-/**
- * 按裁剪框位置从原图截取正方形头像并压缩至 3 MB 以内的 JPEG。
- */
-private suspend fun cropAndCompressAvatar(
-    source: Bitmap,
-    fitScale: Float,
-    zoom: Float,
-    offsetX: Float,
-    offsetY: Float,
-    cropDiameter: Float,
-): ByteArray? =
-    withContext(Dispatchers.IO) {
-        try {
-            val totalScale = (fitScale * zoom).coerceAtLeast(0.0001f)
-            val cropSidePx = (cropDiameter / totalScale).roundToInt().coerceIn(1, min(source.width, source.height))
-            val centerSrcX = source.width / 2f - offsetX / totalScale
-            val centerSrcY = source.height / 2f - offsetY / totalScale
-            val left = (centerSrcX - cropSidePx / 2f).roundToInt().coerceIn(0, (source.width - cropSidePx).coerceAtLeast(0))
-            val top = (centerSrcY - cropSidePx / 2f).roundToInt().coerceIn(0, (source.height - cropSidePx).coerceAtLeast(0))
-
-            val cropped = Bitmap.createBitmap(source, left, top, cropSidePx, cropSidePx)
-            val finalBitmap =
-                if (cropped.width > MAX_AVATAR_OUTPUT_SIDE) {
-                    Bitmap.createScaledBitmap(cropped, MAX_AVATAR_OUTPUT_SIDE, MAX_AVATAR_OUTPUT_SIDE, true).also {
-                        if (it !== cropped) cropped.recycle()
-                    }
-                } else {
-                    cropped
-                }
-
-            try {
-                var quality = 92
-                var bytes: ByteArray
-                do {
-                    val out = ByteArrayOutputStream()
-                    finalBitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)
-                    bytes = out.toByteArray()
-                    quality -= 8
-                } while (bytes.size > MAX_AVATAR_BYTES && quality >= 50)
-                bytes.takeIf { it.isNotEmpty() && it.size <= MAX_AVATAR_BYTES }
-            } finally {
-                if (finalBitmap !== source) finalBitmap.recycle()
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }

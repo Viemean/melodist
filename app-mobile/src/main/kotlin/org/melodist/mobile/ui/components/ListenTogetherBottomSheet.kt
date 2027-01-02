@@ -276,30 +276,13 @@ fun ListenTogetherBottomSheet(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
-                                        Box(
-                                            modifier =
-                                                Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            if (member.headUrl.isNotBlank()) {
-                                                AsyncImage(
-                                                    model = member.headUrl,
-                                                    contentDescription = member.nick,
-                                                    contentScale = ContentScale.Crop,
-                                                    modifier = Modifier.fillMaxSize(),
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                                                    contentDescription = null,
-                                                    modifier = Modifier.size(14.dp),
-                                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                )
-                                            }
-                                        }
+                                        UserAvatarImage(
+                                            url = member.headUrl,
+                                            size = 22.dp,
+                                            contentDescription = member.nick,
+                                            placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+                                            fallbackIconScale = 0.64f,
+                                        )
                                         Text(
                                             text = member.nick.ifBlank { "好友" },
                                             style = MaterialTheme.typography.labelMedium,

@@ -76,59 +76,6 @@ private data class CachedWidgetArtwork(
     @Volatile var darkAcrylic: Bitmap? = null,
 )
 
-private class CachedEncodedOriginCover(
-    val bitmap: Bitmap,
-    val pngBytes: ByteArray,
-)
-
-internal data class WidgetLyricDisplay(
-    val primary: String,
-    val secondary: String,
-)
-
-internal fun resolveExpandedWidgetLyrics(
-    lyrics: List<LyricLine>,
-    positionMs: Long,
-    offsetMs: Long,
-    showBilingualLyrics: Boolean,
-    translationOnly: Boolean,
-): WidgetLyricDisplay {
-    val effectiveMs = (positionMs + offsetMs).coerceAtLeast(0L)
-    val timedIndex =
-        lyrics.indexOfLast { line ->
-            line.isTimed && line.timestampMs <= effectiveMs
-        }
-    val activeIndex =
-        if (timedIndex >= 0) timedIndex else lyrics.indexOfFirst { it.text.isNotBlank() }
-
-    return if (activeIndex < 0) {
-        WidgetLyricDisplay(primary = "", secondary = "")
-    } else {
-        val activeLine = lyrics[activeIndex]
-        val useTransOnly = showBilingualLyrics && translationOnly
-
-        val primary: String
-        val secondary: String
-        when {
-            useTransOnly -> {
-                primary = activeLine.transText.trim().ifBlank { activeLine.text.trim() }
-                secondary = ""
-            }
-
-            showBilingualLyrics -> {
-                primary = activeLine.text.trim()
-                secondary = activeLine.transText.trim()
-            }
-
-            else -> {
-                primary = activeLine.text.trim()
-                secondary = ""
-            }
-        }
-        WidgetLyricDisplay(primary = primary, secondary = secondary)
-    }
-}
-
 /**
  * 负责监听播放状态并异步刷新桌面/智慧桌面音乐小组件。
  */
@@ -137,14 +84,7 @@ object MelodistWidgetUpdater {
     private const val COVER_LOAD_SIZE_PX = 500
     private const val COVER_WIDGET_PX = 300
     private const val COVER_CORNER_DP = 8f
-    private const val HALF_DIVISOR = 2f
     private const val PLAY_ICON_LUMINANCE_THRESHOLD = 0.45
-    private const val ORIGIN_WIDGET_PKG = "com.tme.vivowidget"
-    private const val ORIGIN_WIDGET_RECEIVER = "com.tme.vivowidget.WidgetProvider"
-    private const val ORIGIN_SYNC_AUTHORITY = "com.tme.vivowidget.sync"
-    private const val ORIGIN_SYNC_METHOD = "sync_state"
-    private const val ORIGIN_ACTION_SYNC_STATE = "org.melodist.widget.ACTION_SYNC_STATE"
-    private const val COVER_COMPRESS_QUALITY = 90
     private const val REQ_CODE_PREV = 2
     private const val REQ_CODE_PLAY_PAUSE = 3
     private const val REQ_CODE_NEXT = 4
@@ -162,41 +102,7 @@ object MelodistWidgetUpdater {
     private const val EXPANDED_BASE_LYRIC_SCALE = 0.94f
     private const val EXPANDED_EXTRA_LYRIC_SCALE = 0.42f
     private const val EXPANDED_DEFAULT_MAX_LINES = 2
-    private const val WIDGET_LYRIC_PRIMARY_BILINGUAL_SP = 17f
-    private const val WIDGET_LYRIC_PRIMARY_BILINGUAL_MED_SP = 14.5f
-    private const val WIDGET_LYRIC_PRIMARY_BILINGUAL_LONG_SP = 13f
-    private const val WIDGET_LYRIC_PRIMARY_SINGLE_SP = 20f
-    private const val WIDGET_LYRIC_PRIMARY_SINGLE_MED_SP = 17f
-    private const val WIDGET_LYRIC_PRIMARY_SINGLE_LONG_SP = 14.5f
-    private const val WIDGET_LYRIC_SECONDARY_SP = 14.5f
-    private const val WIDGET_LYRIC_SECONDARY_LONG_SP = 13f
-    private const val WIDGET_LYRIC_MEDIUM_WEIGHT = 28
-    private const val WIDGET_LYRIC_LONG_WEIGHT = 46
-    private const val WIDGET_LYRIC_SECONDARY_LONG_WEIGHT = 34
-    private const val WIDGET_LYRIC_ASCII_MAX = 0x7F
     private const val WIDGET_LYRIC_SECONDARY_ALPHA = 215
-    private const val ACRYLIC_BLUR_SIZE_PX = 96
-    private const val ACRYLIC_BLUR_RADIUS = 16
-    private const val ACRYLIC_BLUR_PASSES = 4
-    private const val ACRYLIC_DARK_TINT_TOP = 0x1AFFFFFF.toInt()
-    private const val ACRYLIC_DARK_TINT_BOTTOM = 0x420E1018.toInt()
-    private const val ACRYLIC_LIGHT_TINT_TOP = 0x3CFFFFFF.toInt()
-    private const val ACRYLIC_LIGHT_TINT_BOTTOM = 0x1CEEF0F6.toInt()
-    private const val ACRYLIC_NEUTRAL_SAT_THRESHOLD = 0.08f
-    private const val ACRYLIC_SAT_MIN_BOOST = 0.04f
-    private const val ACRYLIC_LIGHT_NEUTRAL_BASE_L = 0.80f
-    private const val ACRYLIC_LIGHT_NEUTRAL_RANGE_L = 0.12f
-    private const val ACRYLIC_LIGHT_MID_L = 0.78f
-    private const val ACRYLIC_LIGHT_SPAN_L = 0.16f
-    private const val ACRYLIC_LIGHT_MIN_L = 0.68f
-    private const val ACRYLIC_LIGHT_MAX_L = 0.88f
-    private const val ACRYLIC_LIGHT_SAT_BOOST = 0.85f
-    private const val ACRYLIC_LIGHT_SAT_MAX = 0.56f
-    private const val ACRYLIC_DARK_BASE_L = 0.15f
-    private const val ACRYLIC_DARK_RANGE_L = 0.16f
-    private const val ACRYLIC_DARK_SAT_BOOST = 0.85f
-    private const val ACRYLIC_DARK_SAT_MAX = 0.62f
-    private const val ACRYLIC_HALF_L = 0.5f
     private const val ACRYLIC_DARK_BORDER_RGB = 0xFFFFFFFF.toInt()
     private const val ACRYLIC_LIGHT_BORDER_RGB = 0xFF1A1922.toInt()
     private const val ACRYLIC_DARK_BORDER_ALPHA = 56
@@ -208,17 +114,9 @@ object MelodistWidgetUpdater {
     private const val PROGRESS_MAX = 1000
     private const val PROGRESS_UPDATE_STEP = 5
     private const val PROGRESS_TRACK_ALPHA = 56
-    private const val MILLIS_PER_SECOND = 1000L
-    private const val SECONDS_PER_MINUTE = 60L
-    private const val SECONDS_PER_HOUR = 3600L
-    private const val COLOR_ALPHA_OPAQUE = 0xFF000000.toInt()
-    private const val COLOR_CHANNEL_MASK = 0xFF
-    private const val SHIFT_RED = 16
-    private const val SHIFT_GREEN = 8
     private const val ARTWORK_CACHE_CAPACITY = 6
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
-    private val originSyncDispatcher = Dispatchers.IO.limitedParallelism(1)
     private val artworkCache =
         object : LinkedHashMap<String, CachedWidgetArtwork>(ARTWORK_CACHE_CAPACITY, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CachedWidgetArtwork>?): Boolean = size > ARTWORK_CACHE_CAPACITY
@@ -250,9 +148,6 @@ object MelodistWidgetUpdater {
 
     @Volatile
     private var cachedMonetColors: PlayerMonetColors? = null
-
-    @Volatile
-    private var cachedOriginCover: CachedEncodedOriginCover? = null
 
     @Volatile
     private var lastWidgetLyricKey: String? = null
@@ -1009,53 +904,6 @@ object MelodistWidgetUpdater {
         }
     }
 
-    private fun resolvePrimaryLyricTextSizeSp(
-        text: String,
-        hasSecondary: Boolean,
-    ): Float {
-        val weight = computeLyricVisualWeight(text)
-        return if (hasSecondary) {
-            when {
-                weight <= WIDGET_LYRIC_MEDIUM_WEIGHT -> WIDGET_LYRIC_PRIMARY_BILINGUAL_SP
-                weight <= WIDGET_LYRIC_LONG_WEIGHT -> WIDGET_LYRIC_PRIMARY_BILINGUAL_MED_SP
-                else -> WIDGET_LYRIC_PRIMARY_BILINGUAL_LONG_SP
-            }
-        } else {
-            when {
-                weight <= WIDGET_LYRIC_MEDIUM_WEIGHT -> WIDGET_LYRIC_PRIMARY_SINGLE_SP
-                weight <= WIDGET_LYRIC_LONG_WEIGHT -> WIDGET_LYRIC_PRIMARY_SINGLE_MED_SP
-                else -> WIDGET_LYRIC_PRIMARY_SINGLE_LONG_SP
-            }
-        }
-    }
-
-    private fun resolveSecondaryLyricTextSizeSp(text: String): Float =
-        if (computeLyricVisualWeight(text) > WIDGET_LYRIC_SECONDARY_LONG_WEIGHT) {
-            WIDGET_LYRIC_SECONDARY_LONG_SP
-        } else {
-            WIDGET_LYRIC_SECONDARY_SP
-        }
-
-    private fun formatWidgetTime(timeMs: Long): String {
-        val totalSeconds = (timeMs / MILLIS_PER_SECOND).coerceAtLeast(0L)
-        val hours = totalSeconds / SECONDS_PER_HOUR
-        val minutes = (totalSeconds % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
-        val seconds = totalSeconds % SECONDS_PER_MINUTE
-        return if (hours > 0L) {
-            String.format(java.util.Locale.US, "%d:%02d:%02d", hours, minutes, seconds)
-        } else {
-            String.format(java.util.Locale.US, "%02d:%02d", minutes, seconds)
-        }
-    }
-
-    private fun computeLyricVisualWeight(text: String): Int {
-        var total = 0
-        for (ch in text) {
-            total += if (ch.code <= WIDGET_LYRIC_ASCII_MAX) 1 else 2
-        }
-        return total
-    }
-
     private fun createActionPendingIntent(
         context: Context,
         action: String,
@@ -1077,28 +925,7 @@ object MelodistWidgetUpdater {
         source: Bitmap,
         targetSize: Int,
         cornerRadiusPx: Float,
-    ): Bitmap {
-        val output = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(output)
-        val shader = BitmapShader(source, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val scale = maxOf(targetSize.toFloat() / source.width, targetSize.toFloat() / source.height)
-        val dx = (targetSize - source.width * scale) / HALF_DIVISOR
-        val dy = (targetSize - source.height * scale) / HALF_DIVISOR
-        val matrix =
-            Matrix().apply {
-                setScale(scale, scale)
-                postTranslate(dx, dy)
-            }
-        shader.setLocalMatrix(matrix)
-
-        val paint =
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                this.shader = shader
-            }
-        val rect = RectF(0f, 0f, targetSize.toFloat(), targetSize.toFloat())
-        canvas.drawRoundRect(rect, cornerRadiusPx, cornerRadiusPx, paint)
-        return output
-    }
+    ): Bitmap = WidgetArtworkRenderer.createRoundedCenterCropBitmap(source, targetSize, cornerRadiusPx)
 
     private fun isNightMode(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
@@ -1154,132 +981,12 @@ object MelodistWidgetUpdater {
         return result
     }
 
-    private fun createAcrylicSourceBitmap(source: Bitmap): Bitmap {
-        val size = ACRYLIC_BLUR_SIZE_PX
-        val scaled = Bitmap.createScaledBitmap(source, size, size, true)
-        if (scaled !== source) return scaled
-        return scaled.copy(Bitmap.Config.ARGB_8888, false)
-    }
+    private fun createAcrylicSourceBitmap(source: Bitmap): Bitmap = WidgetArtworkRenderer.createAcrylicSourceBitmap(source)
 
     private fun createAcrylicBackgroundBitmap(
         source: Bitmap,
         isNight: Boolean,
-    ): Bitmap {
-        val size = source.width
-        val pixels = IntArray(size * size)
-        val scratch = IntArray(size * size)
-        source.getPixels(pixels, 0, size, 0, 0, size, size)
-
-        remapAcrylicTone(pixels, isNight)
-
-        repeat(ACRYLIC_BLUR_PASSES) {
-            boxBlurPass(pixels, scratch, size, ACRYLIC_BLUR_RADIUS, horizontal = true)
-            boxBlurPass(scratch, pixels, size, ACRYLIC_BLUR_RADIUS, horizontal = false)
-        }
-
-        val output = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-        output.setPixels(pixels, 0, size, 0, 0, size, size)
-        val canvas = Canvas(output)
-        val topTint = if (isNight) ACRYLIC_DARK_TINT_TOP else ACRYLIC_LIGHT_TINT_TOP
-        val bottomTint = if (isNight) ACRYLIC_DARK_TINT_BOTTOM else ACRYLIC_LIGHT_TINT_BOTTOM
-        val gradientPaint =
-            Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG).apply {
-                shader =
-                    LinearGradient(
-                        0f,
-                        0f,
-                        0f,
-                        size.toFloat(),
-                        topTint,
-                        bottomTint,
-                        Shader.TileMode.CLAMP,
-                    )
-            }
-        canvas.drawRect(0f, 0f, size.toFloat(), size.toFloat(), gradientPaint)
-        return output
-    }
-
-    private fun remapAcrylicTone(
-        pixels: IntArray,
-        isNight: Boolean,
-    ) {
-        val hsl = FloatArray(3)
-        var satSum = 0f
-        for (pixel in pixels) {
-            ColorUtils.colorToHSL(pixel, hsl)
-            satSum += hsl[1]
-        }
-        val isNeutralCover = (satSum / pixels.size) < ACRYLIC_NEUTRAL_SAT_THRESHOLD
-
-        for (i in pixels.indices) {
-            ColorUtils.colorToHSL(pixels[i], hsl)
-            val sat = hsl[1]
-            val lum = hsl[2]
-            if (isNight) {
-                hsl[1] =
-                    if (sat > ACRYLIC_SAT_MIN_BOOST) {
-                        (sat * ACRYLIC_DARK_SAT_BOOST).coerceAtMost(ACRYLIC_DARK_SAT_MAX)
-                    } else {
-                        sat
-                    }
-                hsl[2] = ACRYLIC_DARK_BASE_L + lum * ACRYLIC_DARK_RANGE_L
-            } else if (isNeutralCover) {
-                hsl[2] = ACRYLIC_LIGHT_NEUTRAL_BASE_L + lum * ACRYLIC_LIGHT_NEUTRAL_RANGE_L
-            } else {
-                hsl[1] =
-                    if (sat > ACRYLIC_SAT_MIN_BOOST) {
-                        (sat * ACRYLIC_LIGHT_SAT_BOOST).coerceAtMost(ACRYLIC_LIGHT_SAT_MAX)
-                    } else {
-                        sat
-                    }
-                val compressed = ACRYLIC_LIGHT_MID_L + (lum - ACRYLIC_HALF_L) * ACRYLIC_LIGHT_SPAN_L
-                hsl[2] = compressed.coerceIn(ACRYLIC_LIGHT_MIN_L, ACRYLIC_LIGHT_MAX_L)
-            }
-            pixels[i] = ColorUtils.HSLToColor(hsl)
-        }
-    }
-
-    private fun boxBlurPass(
-        src: IntArray,
-        dst: IntArray,
-        size: Int,
-        radius: Int,
-        horizontal: Boolean,
-    ) {
-        val window = radius * 2 + 1
-        val halfWindow = window / 2
-        val maxIdx = size - 1
-        for (outer in 0 until size) {
-            var sumR = 0
-            var sumG = 0
-            var sumB = 0
-            for (k in -radius..radius) {
-                val clamped = k.coerceIn(0, maxIdx)
-                val pixel = src[if (horizontal) outer * size + clamped else clamped * size + outer]
-                sumR += (pixel shr SHIFT_RED) and COLOR_CHANNEL_MASK
-                sumG += (pixel shr SHIFT_GREEN) and COLOR_CHANNEL_MASK
-                sumB += pixel and COLOR_CHANNEL_MASK
-            }
-            for (inner in 0 until size) {
-                val outIdx = if (horizontal) outer * size + inner else inner * size + outer
-                dst[outIdx] =
-                    COLOR_ALPHA_OPAQUE or
-                    (((sumR + halfWindow) / window) shl SHIFT_RED) or
-                    (((sumG + halfWindow) / window) shl SHIFT_GREEN) or
-                    ((sumB + halfWindow) / window)
-
-                val addIdx = (inner + radius + 1).coerceAtMost(maxIdx)
-                val remIdx = (inner - radius).coerceAtLeast(0)
-                val addPixel = src[if (horizontal) outer * size + addIdx else addIdx * size + outer]
-                val remPixel = src[if (horizontal) outer * size + remIdx else remIdx * size + outer]
-                sumR += ((addPixel shr SHIFT_RED) and COLOR_CHANNEL_MASK) -
-                    ((remPixel shr SHIFT_RED) and COLOR_CHANNEL_MASK)
-                sumG += ((addPixel shr SHIFT_GREEN) and COLOR_CHANNEL_MASK) -
-                    ((remPixel shr SHIFT_GREEN) and COLOR_CHANNEL_MASK)
-                sumB += (addPixel and COLOR_CHANNEL_MASK) - (remPixel and COLOR_CHANNEL_MASK)
-            }
-        }
-    }
+    ): Bitmap = WidgetArtworkRenderer.createAcrylicBackgroundBitmap(source, isNight)
 
     private fun pushOriginWidgetState(
         context: Context,
@@ -1287,153 +994,33 @@ object MelodistWidgetUpdater {
         coverBitmap: Bitmap?,
         theme: WidgetSystemTheme,
     ) {
-        val appContext = context.applicationContext
         val positionMs = if (song == null) 0L else PlaybackManager.currentPositionMs.value
         val durationMs = if (song == null) 0L else PlaybackManager.durationMs.value
-        val progress =
-            if (song == null) {
-                0
-            } else {
-                computeProgressValue(positionMs, durationMs)
-            }
-        val settings = AppSettingsManager.settings.value
-        val lyricDisplay =
-            if (song == null) {
-                WidgetLyricDisplay(primary = "", secondary = "")
-            } else {
-                resolveExpandedWidgetLyrics(
-                    lyrics = PlaybackManager.lyrics.value,
-                    positionMs = PlaybackManager.currentPositionMs.value,
-                    offsetMs = PlaybackManager.currentLyricOffsetMs.value,
-                    showBilingualLyrics = settings.showBilingualLyrics,
-                    translationOnly = settings.islandLyricTransOnly,
-                )
-            }
-        val isPlaying = PlaybackManager.isPlaying.value
-        val hostPkg = appContext.packageName
-        scope.launch(originSyncDispatcher) {
-            val coverBytes = encodeOriginCoverCached(coverBitmap)
-            val payload =
-                Bundle().apply {
-                    putString("title", song?.name.orEmpty())
-                    putString("artist", song?.singer.orEmpty())
-                    putString("lyric_primary", lyricDisplay.primary)
-                    putString("lyric_secondary", lyricDisplay.secondary)
-                    putBoolean("has_song", song != null)
-                    putBoolean("is_playing", isPlaying)
-                    putInt("progress", progress)
-                    putLong("position_ms", positionMs)
-                    putLong("duration_ms", durationMs)
-                    putInt("play_bg_color", theme.playBtnBgColor)
-                    putInt("play_icon_color", theme.playBtnIconColor)
-                    putByteArray("cover_bytes", coverBytes)
-                    putString("host_package", hostPkg)
-                }
-            sendOriginSyncPayloadBlocking(appContext, payload)
-        }
-    }
-
-    private fun encodeOriginCoverCached(coverBitmap: Bitmap?): ByteArray? {
-        if (coverBitmap == null || coverBitmap.isRecycled) {
-            cachedOriginCover = null
-            return null
-        }
-        val cached = cachedOriginCover
-        if (cached != null && cached.bitmap === coverBitmap) {
-            return cached.pngBytes
-        }
-        val encoded =
-            java.io.ByteArrayOutputStream().use { stream ->
-                coverBitmap.compress(Bitmap.CompressFormat.PNG, COVER_COMPRESS_QUALITY, stream)
-                stream.toByteArray()
-            }
-        cachedOriginCover = CachedEncodedOriginCover(bitmap = coverBitmap, pngBytes = encoded)
-        return encoded
+        val progress = if (song == null) 0 else computeProgressValue(positionMs, durationMs)
+        OriginWidgetSyncBridge.pushState(
+            scope = scope,
+            context = context,
+            song = song,
+            coverBitmap = coverBitmap,
+            playBtnBgColor = theme.playBtnBgColor,
+            playBtnIconColor = theme.playBtnIconColor,
+            progress = progress,
+            positionMs = positionMs,
+            durationMs = durationMs,
+        )
     }
 
     private fun pushOriginWidgetLyrics(
         context: Context,
         display: WidgetLyricDisplay,
-    ) {
-        val payload =
-            Bundle().apply {
-                putBoolean("lyric_only", true)
-                putString("lyric_primary", display.primary)
-                putString("lyric_secondary", display.secondary)
-            }
-        dispatchOriginSyncPayload(context.applicationContext, payload)
-    }
+    ) = OriginWidgetSyncBridge.pushLyrics(scope, context, display)
 
     private fun pushOriginWidgetProgress(
         context: Context,
         progress: Int,
         positionMs: Long,
         durationMs: Long,
-    ) {
-        val payload =
-            Bundle().apply {
-                putBoolean("progress_only", true)
-                putInt("progress", progress)
-                putLong("position_ms", positionMs)
-                putLong("duration_ms", durationMs)
-            }
-        dispatchOriginSyncPayload(context.applicationContext, payload)
-    }
+    ) = OriginWidgetSyncBridge.pushProgress(scope, context, progress, positionMs, durationMs)
 
-    private fun dispatchOriginSyncPayload(
-        appContext: Context,
-        payload: Bundle,
-    ) {
-        scope.launch(originSyncDispatcher) {
-            sendOriginSyncPayloadBlocking(appContext, payload)
-        }
-    }
-
-    private fun sendOriginSyncPayloadBlocking(
-        appContext: Context,
-        payload: Bundle,
-    ) {
-        val syncedViaProvider =
-            try {
-                // 使用 unstable 连接，避免小组件进程被系统清理时连带杀掉主进程（DEPENDENCY_DIED）
-                appContext.contentResolver
-                    .acquireUnstableContentProviderClient(ORIGIN_SYNC_AUTHORITY)
-                    ?.use { client ->
-                        client.call(ORIGIN_SYNC_METHOD, null, payload) != null
-                    }
-                    ?: false
-            } catch (e: Exception) {
-                Log.w(TAG, "ContentProvider sync failed, falling back to broadcast", e)
-                false
-            }
-        if (!syncedViaProvider) {
-            val intent =
-                Intent(ORIGIN_ACTION_SYNC_STATE).apply {
-                    component = ComponentName(ORIGIN_WIDGET_PKG, ORIGIN_WIDGET_RECEIVER)
-                    addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
-                    putExtras(payload)
-                }
-            try {
-                appContext.sendBroadcast(intent)
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to sync OriginOS widget state", e)
-            }
-        }
-    }
-
-    private fun isOriginWidgetInstalled(context: Context): Boolean =
-        try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                context.packageManager.getPackageInfo(
-                    ORIGIN_WIDGET_PKG,
-                    PackageManager.PackageInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                context.packageManager.getPackageInfo(ORIGIN_WIDGET_PKG, 0)
-            }
-            true
-        } catch (_: Exception) {
-            false
-        }
+    private fun isOriginWidgetInstalled(context: Context): Boolean = OriginWidgetSyncBridge.isOriginWidgetInstalled(context)
 }

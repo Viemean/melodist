@@ -290,30 +290,13 @@ private fun ListenTogetherHistoryRow(
                     .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                modifier =
-                    Modifier
-                        .size(42.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (record.friendAvatar.isNotBlank()) {
-                    AsyncImage(
-                        model = record.friendAvatar,
-                        contentDescription = record.friendNick,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Icon(
-                        imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(22.dp),
-                    )
-                }
-            }
+            UserAvatarImage(
+                url = record.friendAvatar,
+                size = 42.dp,
+                contentDescription = record.friendNick,
+                placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+                fallbackIconScale = 0.52f,
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 

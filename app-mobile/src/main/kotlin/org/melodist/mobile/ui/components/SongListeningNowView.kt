@@ -417,30 +417,13 @@ private fun ListeningUserAvatarItem(user: ListeningNowUser) {
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.width(56.dp),
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(44.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (user.avatarUrl.isNotBlank()) {
-                AsyncImage(
-                    model = user.avatarUrl,
-                    contentDescription = user.nick,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        UserAvatarImage(
+            url = user.avatarUrl,
+            size = 44.dp,
+            contentDescription = user.nick,
+            placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+            fallbackIconScale = 0.5f,
+        )
         Spacer(modifier = Modifier.height(5.dp))
         Text(
             text = user.listenTimeText,
@@ -470,30 +453,13 @@ private fun ListeningBulletItem(bullet: ListeningBulletMessage) {
                 .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.Top,
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (bullet.avatarUrl.isNotBlank()) {
-                AsyncImage(
-                    model = bullet.avatarUrl,
-                    contentDescription = bullet.nick,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                Icon(
-                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
+        UserAvatarImage(
+            url = bullet.avatarUrl,
+            size = 34.dp,
+            contentDescription = bullet.nick,
+            placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+            fallbackIconScale = 0.53f,
+        )
 
         Spacer(modifier = Modifier.width(10.dp))
 

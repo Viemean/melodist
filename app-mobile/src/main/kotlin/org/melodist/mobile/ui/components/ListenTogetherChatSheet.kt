@@ -562,7 +562,7 @@ private fun RoomChatBubbleItem(
             verticalAlignment = Alignment.Top,
         ) {
             if (!isFromSelf) {
-                ChatAvatar(url = avatarUrl, size = 34.dp)
+                UserAvatarImage(url = avatarUrl, size = 34.dp)
                 Spacer(modifier = Modifier.width(8.dp))
             }
 
@@ -632,39 +632,8 @@ private fun RoomChatBubbleItem(
 
             if (isFromSelf) {
                 Spacer(modifier = Modifier.width(8.dp))
-                ChatAvatar(url = avatarUrl, size = 34.dp)
+                UserAvatarImage(url = avatarUrl, size = 34.dp)
             }
-        }
-    }
-}
-
-@Composable
-private fun ChatAvatar(
-    url: String,
-    size: Dp,
-) {
-    Box(
-        modifier =
-            Modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (url.isNotBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(size * 0.56f),
-            )
         }
     }
 }

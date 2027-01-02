@@ -71,33 +71,12 @@ internal fun SongCommentItem(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
     ) {
-        if (comment.avatarUrl.isNotBlank()) {
-            AsyncImage(
-                model = comment.avatarUrl,
-                contentDescription = comment.nick,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape),
-            )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-        }
+        UserAvatarImage(
+            url = comment.avatarUrl,
+            size = 36.dp,
+            contentDescription = comment.nick,
+            placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+        )
 
         Spacer(modifier = Modifier.width(12.dp))
 
@@ -447,33 +426,12 @@ internal fun SubCommentItem(
         modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
     ) {
-        if (comment.avatarUrl.isNotBlank()) {
-            AsyncImage(
-                model = comment.avatarUrl,
-                contentDescription = comment.nick,
-                contentScale = ContentScale.Crop,
-                modifier =
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape),
-            )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
+        UserAvatarImage(
+            url = comment.avatarUrl,
+            size = 28.dp,
+            contentDescription = comment.nick,
+            placeholderBackground = MaterialTheme.colorScheme.surfaceVariant,
+        )
 
         Spacer(modifier = Modifier.width(8.dp))
 

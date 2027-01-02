@@ -159,17 +159,7 @@ fun SongActionBottomSheet(
         }
     }
 
-    val localFilePath =
-        remember(song) {
-            val directPath = song.localFilePath?.takeIf { it.isNotBlank() }
-            if (directPath != null && File(directPath).exists()) {
-                directPath
-            } else {
-                DownloadManager.completedTasks.value.find { it.song.songMid == song.songMid }?.filePath?.takeIf {
-                    File(it).exists()
-                }
-            }
-        }
+    val localFilePath = remember(song) { resolveSongLocalFilePath(song) }
 
     var probedQualityOptions by remember(song.songMid) { mutableStateOf<List<QualityOption>>(emptyList()) }
     var isProbing by remember(song.songMid) { mutableStateOf(false) }
@@ -221,49 +211,16 @@ fun SongActionBottomSheet(
         }
     }
 
-    val artists =
-        remember(song) {
-            if (song.singerList.isNotEmpty()) {
-                song.singerList
-            } else {
-                song.singer.split("/", "、", "&", ",").map { it.trim() }.filter { it.isNotBlank() }.map { name ->
-                    Artist(id = 0L, mid = "", name = name)
-                }
-            }
-        }
+    val artists = remember(song) { resolveSongActionArtists(song) }
 
     val currentDest = navController.currentDestination
 
     // 处于专辑界面时隐藏“查看专辑”选项
     val isCurrentAlbumPage = currentDest is ScreenDestination.AlbumDetail
 
-    // 处于歌手界面时：仅当歌曲是单个歌手且为当前歌手时才隐藏“查看歌手”；多位歌手合唱时完整保留所有歌手
     val isSingleArtistCurrentPage =
         remember(song, currentDest, artists) {
-            if (currentDest is ScreenDestination.ArtistDetail) {
-                val totalArtistCount =
-                    if (artists.isNotEmpty()) {
-                        artists.size
-                    } else {
-                        song.singer
-                            .split("/", "、", "&", ",")
-                            .map { it.trim() }
-                            .filter { it.isNotBlank() }
-                            .size
-                    }
-                if (totalArtistCount <= 1) {
-                    val singleArtist = artists.firstOrNull()
-                    val isSameMid = singleArtist?.mid?.isNotBlank() == true && singleArtist.mid == currentDest.artistMid
-                    val isSameName =
-                        (singleArtist?.name?.isNotBlank() == true && singleArtist.name == currentDest.artistName) ||
-                            (song.singer.isNotBlank() && song.singer == currentDest.artistName)
-                    isSameMid || isSameName
-                } else {
-                    false
-                }
-            } else {
-                false
-            }
+            isSingleArtistCurrentDestination(song, currentDest, artists)
         }
 
     val isWebDavOrLocal =
@@ -440,258 +397,22 @@ fun SongActionBottomSheet(
                                 },
                             )
 
-                            DropdownMenu(
+                            SongActionCastDropdownMenu(
                                 expanded = showTvMenu,
-                                onDismissRequest = { showTvMenu = false },
-                            ) {
-                                val hasTvConnect = isTvConnected && pairedDevice != null
-                                if (hasTvConnect) {
-                                    if (connectedConnectDevices.size > 1) {
-                                        Text(
-                                            text = "设备列表",
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                        )
-                                        connectedConnectDevices.forEach { dev ->
-                                            val isSelectedDev =
-                                                activeControlTarget is org.melodist.mobile.connect.ActiveControlTarget.Connect &&
-                                                    (activeControlTarget as org.melodist.mobile.connect.ActiveControlTarget.Connect).deviceId == dev.id
-                                            val devIcon =
-                                                if (dev.type == org.melodist.connect.model.DeviceType.MOBILE) {
-                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_smartphone)
-                                                } else {
-                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
-                                                }
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = dev.name,
-                                                        color =
-                                                            if (isSelectedDev) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurface
-                                                            },
-                                                        fontWeight = if (isSelectedDev) FontWeight.SemiBold else FontWeight.Normal,
-                                                    )
-                                                },
-                                                leadingIcon = {
-                                                    Icon(
-                                                        imageVector = devIcon,
-                                                        contentDescription = null,
-                                                        tint =
-                                                            if (isSelectedDev) {
-                                                                MaterialTheme.colorScheme.primary
-                                                            } else {
-                                                                MaterialTheme.colorScheme.onSurfaceVariant
-                                                            },
-                                                    )
-                                                },
-                                                onClick = {
-                                                    MobileConnectManager.switchActiveConnectDevice(dev.id)
-                                                    Toast.makeText(context, "已切换至 ${dev.name}", Toast.LENGTH_SHORT).show()
-                                                },
-                                            )
-                                        }
-                                        HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                                    }
-
-                                    val tvModelName =
-                                        if (pairedDevice.name.contains("(") && pairedDevice.name.contains(")")) {
-                                            pairedDevice.name.substringAfter("(").substringBeforeLast(")")
-                                        } else {
-                                            pairedDevice.name
-                                                .removePrefix("Melodist TV")
-                                                .trim()
-                                                .ifBlank { pairedDevice.name }
-                                        }
-                                    Text(
-                                        text = tvModelName,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("立即在该设备播放") },
-                                        leadingIcon = { Icon(ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_play_arrow), contentDescription = null) },
-                                        onClick = {
-                                            showTvMenu = false
-                                            MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
-                                            MobileConnectManager.playOnTv(song, queue = playlistContext)
-                                            Toast.makeText(context, "已发送至 $tvModelName 播放", Toast.LENGTH_SHORT).show()
-                                            onDismissRequest()
-                                        },
-                                    )
-                                    DropdownMenuItem(
-                                        text = { Text("稍后在该设备播放") },
-                                        leadingIcon = {
-                                            Icon(
-                                                ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_playlist_play),
-                                                contentDescription = null,
-                                            )
-                                        },
-                                        onClick = {
-                                            showTvMenu = false
-                                            MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
-                                            MobileConnectManager.enqueueNextOnTv(song)
-                                            Toast.makeText(context, "已插播至 $tvModelName 队列", Toast.LENGTH_SHORT).show()
-                                            onDismissRequest()
-                                        },
-                                    )
-                                    val currentPlaying = PlaybackManager.currentSong.collectAsState().value
-                                    if (isFromPlayer || song.songMid == currentPlaying?.songMid) {
-                                        val isTakeover =
-                                            MobileConnectManager.remoteControlMode.collectAsState().value ==
-                                                org.melodist.connect.model.RemoteControlMode.TAKEOVER
-                                        DropdownMenuItem(
-                                            text = { Text(if (isTakeover) "接管模式" else "进度接力") },
-                                            leadingIcon = {
-                                                Icon(
-                                                    ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_cast_connected),
-                                                    contentDescription = null,
-                                                )
-                                            },
-                                            onClick = {
-                                                showTvMenu = false
-                                                MobileConnectManager.switchActiveConnectDevice(pairedDevice.id)
-                                                if (isTakeover) {
-                                                    Toast
-                                                        .makeText(
-                                                            context,
-                                                            "当前处于全面接管模式，播放直通 $tvModelName",
-                                                            Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                } else {
-                                                    MobileConnectManager.relayCurrentPlaybackToTv()
-                                                    Toast
-                                                        .makeText(
-                                                            context,
-                                                            "已接力至 $tvModelName 播放",
-                                                            Toast.LENGTH_SHORT,
-                                                        ).show()
-                                                }
-                                                onDismissRequest()
-                                            },
-                                        )
-                                    }
-                                }
-
-                                if (dlnaDevices.isNotEmpty()) {
-                                    Text(
-                                        text = "DLNA 设备",
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                                    )
-                                    dlnaDevices.forEach { dev ->
-                                        val isThisDevCasting = dlnaCastingDevice?.controlUrl == dev.controlUrl
-                                        DropdownMenuItem(
-                                            text = {
-                                                Column {
-                                                    val nameColor =
-                                                        if (isThisDevCasting) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.onSurface
-                                                        }
-                                                    Text(
-                                                        text = dev.name,
-                                                        color = nameColor,
-                                                        fontWeight = if (isThisDevCasting) FontWeight.SemiBold else FontWeight.Normal,
-                                                    )
-                                                    if (isThisDevCasting) {
-                                                        Text(
-                                                            text = "投屏中",
-                                                            style = MaterialTheme.typography.labelSmall,
-                                                            color = MaterialTheme.colorScheme.primary,
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            leadingIcon = {
-                                                val iconTint =
-                                                    if (isThisDevCasting) {
-                                                        MaterialTheme.colorScheme.primary
-                                                    } else {
-                                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                                    }
-                                                Icon(
-                                                    imageVector =
-                                                        if (isThisDevCasting) {
-                                                            ImageVector.vectorResource(
-                                                                CoreUiR.drawable.ic_rounded_cast_connected,
-                                                            )
-                                                        } else {
-                                                            ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv)
-                                                        },
-                                                    contentDescription = null,
-                                                    tint = iconTint,
-                                                )
-                                            },
-                                            trailingIcon = {
-                                                if (isThisDevCasting) {
-                                                    Surface(
-                                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.25f),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        onClick = {
-                                                            coroutineScope.launch {
-                                                                org.melodist.mobile.connect.dlna.DlnaCastManager
-                                                                    .disconnect()
-                                                                Toast.makeText(context, "已断开投屏", Toast.LENGTH_SHORT).show()
-                                                            }
-                                                            showTvMenu = false
-                                                        },
-                                                    ) {
-                                                        Text(
-                                                            text = "断开",
-                                                            color = MaterialTheme.colorScheme.error,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            style = MaterialTheme.typography.labelMedium,
-                                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                                        )
-                                                    }
-                                                }
-                                            },
-                                            onClick = {
-                                                coroutineScope.launch {
-                                                    showTvMenu = false
-                                                    Toast.makeText(context, "正在投至 ${dev.name}...", Toast.LENGTH_SHORT).show()
-                                                    val ok =
-                                                        org.melodist.mobile.connect.dlna.DlnaCastManager
-                                                            .cast(song, dev)
-                                                    if (ok) {
-                                                        Toast.makeText(context, "已投至 ${dev.name} 播放", Toast.LENGTH_SHORT).show()
-                                                        onDismissRequest()
-                                                    } else {
-                                                        Toast.makeText(context, "投屏失败，请检查电视投屏设置", Toast.LENGTH_SHORT).show()
-                                                    }
-                                                }
-                                            },
-                                        )
-                                    }
-                                } else if (!hasTvConnect) {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Text(
-                                                text = if (isDlnaScanning) "正在搜索投屏设备..." else "未发现可用电视设备",
-                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        },
-                                        leadingIcon = {
-                                            Icon(
-                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_tv),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            )
-                                        },
-                                        onClick = {
-                                            org.melodist.mobile.connect.dlna.DlnaCastManager
-                                                .startScan()
-                                        },
-                                    )
-                                }
-                            }
+                                onDismissMenu = { showTvMenu = false },
+                                song = song,
+                                isFromPlayer = isFromPlayer,
+                                playlistContext = playlistContext,
+                                isTvConnected = isTvConnected,
+                                pairedDevice = pairedDevice,
+                                connectedConnectDevices = connectedConnectDevices,
+                                activeControlTarget = activeControlTarget,
+                                dlnaDevices = dlnaDevices,
+                                dlnaCastingDevice = dlnaCastingDevice,
+                                isDlnaScanning = isDlnaScanning,
+                                coroutineScope = coroutineScope,
+                                onDismissSheet = onDismissRequest,
+                            )
                         }
                     }
 
@@ -1043,89 +764,4 @@ fun SongActionBottomSheet(
         onDismissRequest = { showSleepTimerActiveConfirmDialog = false },
         onResetTimer = { showSleepTimerSelectDialog = true },
     )
-}
-
-@Composable
-private fun ActionSheetItem(
-    icon: ImageVector,
-    title: String,
-    subtitle: String? = null,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .clickable(enabled = enabled, onClick = onClick)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = title,
-            tint = tint,
-            modifier = Modifier.size(24.dp),
-        )
-        Spacer(modifier = Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = tint,
-            )
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickActionButton(
-    icon: ImageVector,
-    title: String,
-    modifier: Modifier = Modifier,
-    tint: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface,
-    containerColor: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
-        color = containerColor,
-        modifier = modifier.height(64.dp),
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-            modifier =
-                Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 2.dp, vertical = 4.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = title,
-                tint = tint,
-                modifier = Modifier.size(22.dp),
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }

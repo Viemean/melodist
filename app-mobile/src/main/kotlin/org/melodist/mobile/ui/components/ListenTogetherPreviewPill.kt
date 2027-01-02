@@ -214,52 +214,20 @@ internal fun DualMemberAvatars(
         modifier = modifier.width(totalWidth).height(avatarSize),
         contentAlignment = Alignment.CenterStart,
     ) {
-        SingleSmallAvatar(
+        UserAvatarImage(
             url = selfAvatarUrl,
             size = avatarSize,
-            placeholderBg = placeholderBg,
+            placeholderBackground = placeholderBg,
             placeholderTint = placeholderTint,
+            fallbackIconScale = 0.62f,
         )
-        SingleSmallAvatar(
+        UserAvatarImage(
             url = partnerAvatarUrl,
             size = avatarSize,
-            placeholderBg = placeholderBg,
+            placeholderBackground = placeholderBg,
             placeholderTint = placeholderTint,
+            fallbackIconScale = 0.62f,
             modifier = Modifier.offset(x = step),
         )
-    }
-}
-
-@Composable
-private fun SingleSmallAvatar(
-    url: String,
-    size: Dp,
-    placeholderBg: Color,
-    placeholderTint: Color,
-    modifier: Modifier = Modifier,
-) {
-    Box(
-        modifier =
-            modifier
-                .size(size)
-                .clip(CircleShape)
-                .background(placeholderBg),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (url.isNotBlank()) {
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Icon(
-                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                contentDescription = null,
-                tint = placeholderTint,
-                modifier = Modifier.size(size * 0.62f),
-            )
-        }
     }
 }

@@ -362,30 +362,11 @@ fun RelationUserPickerSheet(
                                             .padding(horizontal = 20.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Box(
-                                        modifier =
-                                            Modifier
-                                                .size(44.dp)
-                                                .clip(CircleShape)
-                                                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        if (user.avatarUrl.isNotBlank()) {
-                                            AsyncImage(
-                                                model = user.avatarUrl,
-                                                contentDescription = null,
-                                                contentScale = ContentScale.Crop,
-                                                modifier = Modifier.fillMaxSize(),
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = ImageVector.vectorResource(CoreUiR.drawable.ic_rounded_person),
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(22.dp),
-                                            )
-                                        }
-                                    }
+                                    UserAvatarImage(
+                                        url = user.avatarUrl,
+                                        size = 44.dp,
+                                        fallbackIconScale = 0.5f,
+                                    )
                                     Spacer(modifier = Modifier.width(12.dp))
                                     Text(
                                         text = user.nick.ifBlank { "未知用户" },
