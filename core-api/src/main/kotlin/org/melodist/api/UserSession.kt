@@ -28,6 +28,8 @@ data class UserProfile(
     var cpLoverExpireAt: String = "",
     var isGroupVip: Boolean = false,
     var groupVipExpireAt: String = "",
+    var hasFreeListen: Boolean = false,
+    var freeListenExpireAt: String = "",
     var musicLevel: Int = 0,
     var musicScore: Int = 0,
     var encryptedUin: String = "",

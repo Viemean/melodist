@@ -49,6 +49,21 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
                 "module": "music.UserInfo.userInfoServer",
                 "method": "GetLoginUserInfo",
                 "param": {}
+              },
+              "freeMode": {
+                "module": "music.stream.TaskFreeListen",
+                "method": "GetFreeModeInfo",
+                "param": {}
+              },
+              "freeProbe1": {
+                "module": "music.pf_song_detail_svr",
+                "method": "get_song_detail_yqq",
+                "param": { "song_mid": "0039MnYb0qxYhV" }
+              },
+              "freeProbe2": {
+                "module": "music.pf_song_detail_svr",
+                "method": "get_song_detail_yqq",
+                "param": { "song_mid": "002VyDYh2zj4ZM" }
               }
             }
             """.trimIndent()
@@ -293,6 +308,22 @@ suspend fun MusicApiService.refreshCurrentUserProfile(): Boolean =
                 }
             }
 
+            // 探测非正式 VIP 账号是否拥有免费听 / 摇一摇免费听权益
+            if (newProfile.isVip || newProfile.isHugeVip || newProfile.isSvip) {
+                if (newProfile.hasFreeListen || newProfile.freeListenExpireAt.isNotEmpty()) {
+                    newProfile.hasFreeListen = false
+                    newProfile.freeListenExpireAt = ""
+                    changed = true
+                }
+            } else {
+                val (detectedFreeListen, detectedExpireAt) = parseFreeListenStatus(root)
+                if (detectedFreeListen != newProfile.hasFreeListen || detectedExpireAt != newProfile.freeListenExpireAt) {
+                    newProfile.hasFreeListen = detectedFreeListen
+                    newProfile.freeListenExpireAt = detectedExpireAt
+                    changed = true
+                }
+            }
+
             if (changed) {
                 if (!UserSession.isLoggedIn || UserSession.profile.uin != uin) {
                     return@withContext false
@@ -340,3 +371,84 @@ fun normalizeHighResAvatar(
 }
 
 private fun String.isFutureDate(): Boolean = PlaybackCredentialsManager.parseExpireTimestamp(this)?.let { it > System.currentTimeMillis() } == true
+
+/**
+ * 解析非正式 VIP 账号的免费听 / 摇一摇免费听权益状态。
+ *
+ * 结合 `GetFreeModeInfo` 倒计时与常驻 VIP 标志曲的 `action.switch` bit 1（标准音质完整可播位）综合判定，
+ * 返回 `(hasFreeListen, expireAtText)`。
+ */
+internal fun parseFreeListenStatus(
+    root: JsonObject,
+    nowSec: Long = System.currentTimeMillis() / 1000L,
+): Pair<Boolean, String> {
+    var freeModeActive = false
+    var expireAtText = ""
+
+    val fmObj = root["freeMode"]?.jsonObject
+    if ((fmObj?.get("code")?.jsonPrimitive?.intOrNull ?: -1) == 0) {
+        val fmData = fmObj?.get("data")?.jsonObject
+        val endTs = fmData?.get("endTs")?.jsonPrimitive?.longOrNull ?: 0L
+        val expireSec = fmData?.get("expire")?.jsonPrimitive?.longOrNull ?: 0L
+        val remainSec =
+            when {
+                endTs > nowSec -> endTs - nowSec
+                expireSec > 0L -> expireSec
+                else -> 0L
+            }
+        if (remainSec > 0L) {
+            freeModeActive = true
+            val targetEpochSec = if (endTs > nowSec) endTs else nowSec + remainSec
+            val formatter = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT)
+            expireAtText = formatter.format(java.util.Date(targetEpochSec * 1000L))
+        }
+    }
+
+    var validPaidProbeCount = 0
+    var playablePaidProbeCount = 0
+    for (probeKey in listOf("freeProbe1", "freeProbe2")) {
+        val track =
+            root[probeKey]
+                ?.jsonObject
+                ?.get("data")
+                ?.jsonObject
+                ?.get("track_info")
+                ?.jsonObject ?: continue
+        val payPlay = track["pay"]?.jsonObject?.get("pay_play")?.jsonPrimitive?.intOrNull ?: 0
+        if (payPlay != 1) continue
+        validPaidProbeCount++
+        val actionSwitch = track["action"]?.jsonObject?.get("switch")?.jsonPrimitive?.longOrNull ?: 0L
+        if (((actionSwitch ushr 1) and 1L) == 1L) {
+            playablePaidProbeCount++
+        }
+    }
+
+    val probeActive = validPaidProbeCount > 0 && playablePaidProbeCount == validPaidProbeCount
+    val active = freeModeActive || probeActive
+    return active to if (active) expireAtText else ""
+}
+
+/**
+ * 将免费听截止时间格式化为剩余时长文案；无截止时间时返回「生效中」。
+ */
+fun formatFreeListenRemaining(
+    expireAt: String,
+    nowMs: Long = System.currentTimeMillis(),
+): String {
+    if (expireAt.isBlank()) return "生效中"
+    val expireMs = PlaybackCredentialsManager.parseExpireTimestamp(expireAt) ?: return expireAt
+    val remainSec = (expireMs - nowMs) / 1000L
+    if (remainSec <= 0L) return "已到期"
+    val days = remainSec / 86_400L
+    val hours = (remainSec % 86_400L) / 3_600L
+    val minutes = (remainSec % 3_600L) / 60L
+    val seconds = remainSec % 60L
+    return when {
+        days > 0L && hours > 0L -> "剩余 $days 天 $hours 小时"
+        days > 0L -> "剩余 $days 天"
+        hours > 0L && minutes > 0L -> "剩余 $hours 小时 $minutes 分钟"
+        hours > 0L -> "剩余 $hours 小时"
+        minutes > 0L -> "剩余 $minutes 分 $seconds 秒"
+        else -> "剩余 $seconds 秒"
+    }
+}

@@ -25,7 +25,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,9 +45,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.melodist.api.MusicApiService
 import org.melodist.api.UserProfile
+import org.melodist.api.formatFreeListenRemaining
 import org.melodist.api.refreshCurrentUserProfile
 import org.melodist.data.UserSessionManager
 import org.melodist.mobile.ui.settings.SettingsGroupCard
@@ -192,7 +196,23 @@ fun SettingsAccountCard(
         if (userProfile.isVip && !userProfile.isHugeVip && !userProfile.isSvip) activeTiers.add("普通绿钻$levelStr")
         if (userProfile.isCpLover) activeTiers.add("情侣会员")
         if (userProfile.isGroupVip) activeTiers.add("亲情会员")
-        val vipTierDisplay = if (activeTiers.isEmpty()) "未开通" else activeTiers.joinToString("\n")
+        val hasFreeListenOnly = activeTiers.isEmpty() && userProfile.hasFreeListen
+        var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+        LaunchedEffect(hasFreeListenOnly, userProfile.freeListenExpireAt) {
+            nowMs = System.currentTimeMillis()
+            if (hasFreeListenOnly && userProfile.freeListenExpireAt.isNotBlank()) {
+                while (true) {
+                    delay(1_000L)
+                    nowMs = System.currentTimeMillis()
+                }
+            }
+        }
+        val vipTierDisplay =
+            when {
+                activeTiers.isNotEmpty() -> activeTiers.joinToString("\n")
+                hasFreeListenOnly -> "免费听权益"
+                else -> "未开通"
+            }
 
         AlertDialog(
             onDismissRequest = { showVipDetailDialog = false },
@@ -257,7 +277,12 @@ fun SettingsAccountCard(
                             value = userProfile.groupVipExpireAt.ifBlank { "已开通" },
                         )
                     }
-                    if (activeTiers.isEmpty()) {
+                    if (hasFreeListenOnly) {
+                        VipDetailRow(
+                            label = "免费听状态",
+                            value = formatFreeListenRemaining(userProfile.freeListenExpireAt, nowMs),
+                        )
+                    } else if (activeTiers.isEmpty()) {
                         VipDetailRow(label = "会员有效期", value = "无")
                     }
 
@@ -376,6 +401,7 @@ private fun getTopVipBadgeText(userProfile: UserProfile): String? {
         userProfile.isCpLover -> "情侣会员"
         userProfile.isGroupVip -> "亲情会员"
         userProfile.isVip -> "绿钻$levelStr"
+        userProfile.hasFreeListen -> "免费听"
         else -> null
     }
 }

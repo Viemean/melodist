@@ -167,13 +167,15 @@ fun FullPlayerSheet(
 
     val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
     val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
+    val effectiveVipTier by org.melodist.api.PlaybackCredentialsManager.effectiveVipTierFlow
+        .collectAsState()
 
     val prevSong =
-        remember(playlist, currentIndex, loopMode, song?.songMid, isRemoteActive, remotePrevSong, isBothVip, currentRoom) {
+        remember(playlist, currentIndex, loopMode, song?.songMid, isRemoteActive, remotePrevSong, isBothVip, currentRoom, effectiveVipTier) {
             PlaybackManager.getPreviousSong()
         }
     val nextSong =
-        remember(playlist, currentIndex, loopMode, song?.songMid, isRemoteActive, remoteNextSong, isBothVip, currentRoom) {
+        remember(playlist, currentIndex, loopMode, song?.songMid, isRemoteActive, remoteNextSong, isBothVip, currentRoom, effectiveVipTier) {
             PlaybackManager.getNextSong()
         }
 

@@ -229,7 +229,11 @@ fun SongItemRow(
                     val effectiveVipTier by PlaybackCredentialsManager.effectiveVipTierFlow.collectAsState()
                     val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
                     val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
-                    (currentRoom != null && !isBothVip) || effectiveVipTier == PlaybackVipTier.NONE
+                    if (currentRoom != null) {
+                        !effectiveVipTier.isFormalVip || !isBothVip
+                    } else {
+                        !effectiveVipTier.canPlayVipFull
+                    }
                 }
 
             Row(

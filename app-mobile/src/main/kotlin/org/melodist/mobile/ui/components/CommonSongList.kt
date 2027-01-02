@@ -114,7 +114,11 @@ fun CommonSongList(
     val currentRoom by ListenTogetherManager.currentRoom.collectAsState()
     val isBothVip by ListenTogetherManager.isBothVip.collectAsState()
     val showVipForPaidSongs =
-        (currentRoom != null && !isBothVip) || effectiveVipTier == PlaybackVipTier.NONE
+        if (currentRoom != null) {
+            !effectiveVipTier.isFormalVip || !isBothVip
+        } else {
+            !effectiveVipTier.canPlayVipFull
+        }
 
     var internalActionSong by remember { mutableStateOf<Song?>(null) }
     var isFloatingButtonsVisible by remember { mutableStateOf(false) }

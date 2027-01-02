@@ -39,9 +39,9 @@ class PlaybackPolicyCoordinator(
                     )
             val isRestricted =
                 if (room != null) {
-                    vipTier == PlaybackVipTier.NONE || !bothVip
+                    !vipTier.isFormalVip || !bothVip
                 } else {
-                    vipTier == PlaybackVipTier.NONE
+                    !vipTier.canPlayVipFull
                 }
             song != null && !isLocalOrWebDav && song.isVip && isRestricted
         }.stateIn(

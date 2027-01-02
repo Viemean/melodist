@@ -27,8 +27,16 @@ enum class PlaybackVipTier(
     val displayName: String,
 ) {
     NONE(0, "普通用户"),
-    GREEN(1, "绿钻 / VIP"),
-    SVIP(2, "超级会员"),
+    FREE_LISTEN(1, "免费听"),
+    GREEN(2, "绿钻 / VIP"),
+    SVIP(3, "超级会员"),
+    ;
+
+    val isFormalVip: Boolean
+        get() = this >= GREEN
+
+    val canPlayVipFull: Boolean
+        get() = this >= FREE_LISTEN
 }
 
 @Serializable
@@ -60,6 +68,7 @@ val UserProfile.vipTier: PlaybackVipTier
         when {
             isSvip -> PlaybackVipTier.SVIP
             isHugeVip || isVip -> PlaybackVipTier.GREEN
+            hasFreeListen -> PlaybackVipTier.FREE_LISTEN
             else -> PlaybackVipTier.NONE
         }
 
@@ -185,22 +194,37 @@ object PlaybackCredentialsManager {
         }
         return try {
             val trimmed = dateStr.trim()
-            if (trimmed.length == 10) {
-                java.time.LocalDate
-                    .parse(trimmed)
-                    .atTime(23, 59, 59)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toInstant()
-                    .toEpochMilli()
-            } else {
-                val formatter =
-                    java.time.format.DateTimeFormatter
-                        .ofPattern("yyyy-MM-dd HH:mm:ss")
-                java.time.LocalDateTime
-                    .parse(trimmed, formatter)
-                    .atZone(java.time.ZoneId.systemDefault())
-                    .toInstant()
-                    .toEpochMilli()
+            when (trimmed.length) {
+                10 -> {
+                    java.time.LocalDate
+                        .parse(trimmed)
+                        .atTime(23, 59, 59)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }
+
+                16 -> {
+                    val formatter =
+                        java.time.format.DateTimeFormatter
+                            .ofPattern("yyyy-MM-dd HH:mm")
+                    java.time.LocalDateTime
+                        .parse(trimmed, formatter)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }
+
+                else -> {
+                    val formatter =
+                        java.time.format.DateTimeFormatter
+                            .ofPattern("yyyy-MM-dd HH:mm:ss")
+                    java.time.LocalDateTime
+                        .parse(trimmed, formatter)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }
             }
         } catch (_: Exception) {
             null

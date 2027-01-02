@@ -420,7 +420,7 @@ object ListenTogetherManager {
             if (room != null) {
                 resetChatState()
                 selfCreatedRoomIds.add(room.showId)
-                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
                 _currentRoom.value = room
                 lastObservedSongId = currentSongId
                 lastObservedPlayMode = initialPlayMode
@@ -501,7 +501,7 @@ object ListenTogetherManager {
                         usersCount = 2,
                         isValid = true,
                     )
-                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                _isBothVip.value = PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
                 _currentRoom.value = room
                 lastObservedSongId = initialSongId
 
@@ -722,7 +722,7 @@ object ListenTogetherManager {
                         }
 
                         // 好友空间统计拉取与2分钟周期对齐
-                        val selfIsVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                        val selfIsVip = PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
                         if (state.usersCount >= 2) {
                             val myEnc = UserSession.profileFlow.value.encryptedUin
                             val partnerEnc =
@@ -756,7 +756,7 @@ object ListenTogetherManager {
                                             val vipStatus = apiService.fetchUserIsVip(partnerEnc)
                                             partnerVipCache[partnerEnc] = vipStatus
                                             val latestSelfVip =
-                                                PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                                                PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
                                             _isBothVip.value = latestSelfVip && vipStatus
                                         } finally {
                                             pendingPartnerVipFetches.remove(partnerEnc)

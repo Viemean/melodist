@@ -75,9 +75,9 @@ class PlaybackPolicyCoordinatorTest {
             ListenTogetherTrialPolicy(
                 isVipRestrictedProvider = {
                     if (roomFlow.value != null) {
-                        !bothVipFlow.value
+                        !vipTierFlow.value.isFormalVip || !bothVipFlow.value
                     } else {
-                        vipTierFlow.value == PlaybackVipTier.NONE
+                        !vipTierFlow.value.canPlayVipFull
                     }
                 },
             )
@@ -116,13 +116,26 @@ class PlaybackPolicyCoordinatorTest {
         assertTrue(coordinator.isForceTrial(vipSong))
         assertEquals("试听", coordinator.resolveTierBadgeText(vipSong, AudioQualityTier.Standard))
 
+        // 场景 1.5：单人免费听（摇一摇 / 免费模式）播放 VIP 歌曲，不受试听限制
+        vipTierFlow.value = PlaybackVipTier.FREE_LISTEN
+        assertFalse(coordinator.isTrialActive(vipSong))
+        assertFalse(coordinator.isListenTogetherTrialActive.value)
+        assertFalse(coordinator.isForceTrial(vipSong))
+
         // 场景 2：单人 VIP 播放 VIP 歌曲
         vipTierFlow.value = PlaybackVipTier.GREEN
         assertFalse(coordinator.isTrialActive(vipSong))
         assertFalse(coordinator.isListenTogetherTrialActive.value)
 
-        // 场景 3：一起听非双 VIP 播放 VIP 歌曲（即使自己为 VIP）
+        // 场景 2.5：一起听房间内仅免费听权益，仍受试听限制
         roomFlow.value = "room_1"
+        bothVipFlow.value = true
+        vipTierFlow.value = PlaybackVipTier.FREE_LISTEN
+        assertTrue(coordinator.isTrialActive(vipSong))
+        assertTrue(coordinator.isListenTogetherTrialActive.value)
+
+        // 场景 3：一起听非双 VIP 播放 VIP 歌曲（即使自己为 VIP）
+        vipTierFlow.value = PlaybackVipTier.GREEN
         bothVipFlow.value = false
         assertTrue(coordinator.isTrialActive(vipSong))
         assertTrue(coordinator.isListenTogetherTrialActive.value)

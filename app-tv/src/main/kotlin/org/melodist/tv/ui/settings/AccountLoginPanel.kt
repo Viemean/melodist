@@ -111,6 +111,7 @@ fun AccountLoginPanel(menuRequester: FocusRequester? = null) {
                 when {
                     currentUserProfile.isSvip -> "超级会员"
                     currentUserProfile.isHugeVip || currentUserProfile.isVip -> "豪华绿钻"
+                    currentUserProfile.hasFreeListen -> "免费听"
                     else -> "普通用户"
                 }
 

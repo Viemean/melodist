@@ -185,11 +185,11 @@ object PlaybackManager {
     private var lastNotifiedTrialSongMid: String? = null
 
     private fun isVipPlaybackRestricted(): Boolean {
-        val selfIsVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+        val tier = PlaybackCredentialsManager.getEffectiveVipTier()
         return if (ListenTogetherManager.isInRoom) {
-            !selfIsVip || !ListenTogetherManager.isBothVip.value
+            !tier.isFormalVip || !ListenTogetherManager.isBothVip.value
         } else {
-            !selfIsVip
+            !tier.canPlayVipFull
         }
     }
 
@@ -236,7 +236,7 @@ object PlaybackManager {
                 lastNotifiedTrialSongMid = target.songMid
                 val hint =
                     if (ListenTogetherManager.isInRoom) {
-                        val isSelfVip = PlaybackCredentialsManager.getEffectiveVipTier() != PlaybackVipTier.NONE
+                        val isSelfVip = PlaybackCredentialsManager.getEffectiveVipTier().isFormalVip
                         if (isSelfVip) {
                             "对方不是 VIP，正在播放试听片段"
                         } else {
